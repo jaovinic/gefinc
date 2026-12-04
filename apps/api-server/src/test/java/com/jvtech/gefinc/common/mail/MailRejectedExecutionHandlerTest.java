@@ -60,12 +60,12 @@ class MailRejectedExecutionHandlerTest {
     return registry.counter(MailMetrics.DROPPED, "reason", reason).count();
   }
 
-  private List<ILoggingEvent> warnings() {
-    return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+  private List<ILoggingEvent> infos() {
+    return appender.list.stream().filter(e -> e.getLevel() == Level.INFO).toList();
   }
 
   @Test
-  void descartaComAvisoEContaQuandoAFilaEstaCheia() {
+  void adiaComLogInformativoEContaQuandoAFilaEstaCheia() {
     pool.execute(this::block); // ocupa a única thread
     pool.execute(this::block); // ocupa a única vaga da fila
 
@@ -73,24 +73,26 @@ class MailRejectedExecutionHandlerTest {
 
     assertThat(drops("queue_full")).isEqualTo(1);
     assertThat(drops("shutdown")).isZero();
-    assertThat(warnings()).hasSize(1);
-    assertThat(warnings().get(0).getFormattedMessage())
+    assertThat(infos()).hasSize(1);
+    assertThat(infos().get(0).getFormattedMessage())
         .contains("fila de envio cheia")
+        .contains("agendador")
         .doesNotContain("@")
         .doesNotContain("token");
   }
 
   @Test
-  void descartaComAvisoEContaQuandoOPoolEstaEmShutdown() {
+  void adiaComLogInformativoEContaQuandoOPoolEstaEmShutdown() {
     pool.shutdown();
 
     pool.execute(this::block);
 
     assertThat(drops("shutdown")).isEqualTo(1);
     assertThat(drops("queue_full")).isZero();
-    assertThat(warnings()).hasSize(1);
-    assertThat(warnings().get(0).getFormattedMessage())
+    assertThat(infos()).hasSize(1);
+    assertThat(infos().get(0).getFormattedMessage())
         .contains("encerramento")
+        .contains("fila persistente")
         .doesNotContain("@")
         .doesNotContain("token");
   }

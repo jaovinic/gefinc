@@ -7,6 +7,7 @@ import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import com.jvtech.gefinc.auth.LoginAttemptLimiter;
 import com.jvtech.gefinc.auth.PasswordResetRateLimiter;
+import com.jvtech.gefinc.common.mail.EmailOutboxWorker;
 import com.jvtech.gefinc.common.ratelimit.PerKeyRateLimiter;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -77,6 +78,7 @@ public abstract class IntegrationTestBase {
   @Autowired private PasswordResetRateLimiter passwordResetRateLimiter;
   @Autowired private LoginAttemptLimiter loginAttemptLimiter;
   @Autowired private ThreadPoolTaskExecutor mailExecutor;
+  @Autowired protected EmailOutboxWorker emailOutboxWorker;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private List<PerKeyRateLimiter> perKeyRateLimiters;
   @Autowired private PasswordEncoder passwordEncoder;
@@ -104,6 +106,7 @@ public abstract class IntegrationTestBase {
   @BeforeEach
   void resetState() throws Exception {
     seed = new AdminSeed(jdbc, passwordEncoder, transactionManager);
+    emailOutboxWorker.start();
     // E-mails são enviados em segundo plano: aguarda os do teste anterior para não vazarem.
     awaitPendingMails();
     clock.set(TestClockConfig.START);
@@ -157,12 +160,20 @@ public abstract class IntegrationTestBase {
   @AfterEach
   void drainMailExecutor() {
     // Garante que envios em segundo plano terminem antes de o GreenMail encerrar ou outro teste
-    // começar.
+    // começar, e para o worker deste contexto para que contextos cacheados inativos não façam
+    // polling no banco compartilhado.
     awaitPendingMails();
+    emailOutboxWorker.stop();
   }
 
   protected void awaitPendingMails() {
     ThreadPoolExecutor pool = mailExecutor.getThreadPoolExecutor();
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> pool.getCompletedTaskCount() == pool.getTaskCount());
+    for (int i = 0; i < 20 && emailOutboxWorker.drainOnce() > 0; i++) {
+      // Drena eventuais itens prontos na fila persistente.
+    }
     await()
         .atMost(Duration.ofSeconds(15))
         .until(() -> pool.getCompletedTaskCount() == pool.getTaskCount());

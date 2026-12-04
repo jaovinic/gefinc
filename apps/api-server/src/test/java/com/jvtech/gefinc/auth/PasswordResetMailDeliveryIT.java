@@ -16,11 +16,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.jvtech.gefinc.common.mail.MailService;
+import com.jvtech.gefinc.common.mail.EmailOutboxRepository;
+import com.jvtech.gefinc.common.mail.EmailOutboxWorker;
+import com.jvtech.gefinc.common.mail.MailKind;
 import com.jvtech.gefinc.common.mail.PasswordResetMailRequested;
 import com.jvtech.gefinc.support.IntegrationTestBase;
 import com.jvtech.gefinc.support.TestUsers;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -51,25 +54,28 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
 
   @MockitoBean private JavaMailSenderImpl sender;
   @Autowired private PasswordResetService service;
+  @Autowired private EmailOutboxRepository outboxRepository;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ApplicationEventPublisher publisher;
 
   private ListAppender<ILoggingEvent> appender;
-  private Logger mailLogger;
+  private Logger workerLogger;
+  private long userId;
 
   @BeforeEach
   void init() throws Exception {
     new TestUsers(mockMvc, objectMapper).registerAndLogin(EMAIL);
-    mailLogger = (Logger) LoggerFactory.getLogger(MailService.class);
+    userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, EMAIL);
+    workerLogger = (Logger) LoggerFactory.getLogger(EmailOutboxWorker.class);
     appender = new ListAppender<>();
     appender.list = new CopyOnWriteArrayList<>();
     appender.start();
-    mailLogger.addAppender(appender);
+    workerLogger.addAppender(appender);
   }
 
   @AfterEach
   void releaseLogs() {
-    mailLogger.detachAppender(appender);
+    workerLogger.detachAppender(appender);
   }
 
   private void requestReset() throws Exception {
@@ -100,6 +106,7 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
         .untilAsserted(() -> verifyNoInteractions(sender));
     assertThat(jdbc.queryForObject("SELECT count(*) FROM password_reset_tokens", Integer.class))
         .isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox", Integer.class)).isZero();
   }
 
   @Test
@@ -115,7 +122,10 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
             status -> {
-              publisher.publishEvent(new PasswordResetMailRequested(EMAIL, "http://x/?token=t"));
+              Instant now = clock.instant();
+              outboxRepository.enqueue(
+                  MailKind.PASSWORD_RESET.name(), userId, now, now.plus(Duration.ofMinutes(30)));
+              publisher.publishEvent(new PasswordResetMailRequested());
               // Ainda dentro da transação: nada pode ter sido enviado.
               await()
                   .during(Duration.ofMillis(300))
@@ -128,7 +138,14 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
 
   @Test
   void semTransacaoAtivaEnviaNaHoraEmVezDeDescartarOEvento() {
-    publisher.publishEvent(new PasswordResetMailRequested(EMAIL, "http://x/?token=t"));
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              Instant now = clock.instant();
+              outboxRepository.enqueue(
+                  MailKind.PASSWORD_RESET.name(), userId, now, now.plus(Duration.ofMinutes(30)));
+            });
+    publisher.publishEvent(new PasswordResetMailRequested());
 
     verify(sender, timeout(5000)).send(any(SimpleMailMessage.class));
   }
@@ -169,13 +186,20 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
         .send(any(SimpleMailMessage.class));
 
     requestReset();
-
-    verify(sender, timeout(5000).times(3)).send(any(SimpleMailMessage.class));
+    verify(sender, timeout(5000).times(1)).send(any(SimpleMailMessage.class));
     awaitPendingMails();
+
+    clock.advance(Duration.ofMinutes(1));
+    assertThat(emailOutboxWorker.drainOnce()).isEqualTo(1);
+    clock.advance(Duration.ofMinutes(2));
+    assertThat(emailOutboxWorker.drainOnce()).isEqualTo(1);
+
+    verify(sender, times(3)).send(any(SimpleMailMessage.class));
     assertThat(errors()).isEmpty();
     assertThat(jdbc.queryForMap("SELECT status, attempts FROM email_deliveries"))
         .containsEntry("status", "SENT")
         .containsEntry("attempts", 3);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox", Integer.class)).isZero();
   }
 
   @Test
@@ -194,7 +218,7 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
     awaitPendingMails();
     assertThat(errors()).hasSize(1);
     assertThat(errors().get(0).getFormattedMessage())
-        .contains("MailAuthenticationException")
+        .contains("AUTHENTICATION")
         .doesNotContain(EMAIL);
     assertThat(jdbc.queryForMap("SELECT status, failure_reason, attempts FROM email_deliveries"))
         .containsEntry("status", "FAILED")
@@ -207,18 +231,23 @@ class PasswordResetMailDeliveryIT extends IntegrationTestBase {
     doThrow(new MailSendException("indisponivel")).when(sender).send(any(SimpleMailMessage.class));
 
     requestReset();
-
-    verify(sender, timeout(5000).times(3)).send(any(SimpleMailMessage.class));
-    await().atMost(Duration.ofSeconds(5)).until(() -> !errors().isEmpty());
+    verify(sender, timeout(5000).times(1)).send(any(SimpleMailMessage.class));
     awaitPendingMails();
+
+    for (int i = 0; i < 4; i++) {
+      clock.advance(Duration.ofMinutes(5));
+      assertThat(emailOutboxWorker.drainOnce()).isEqualTo(1);
+    }
+
+    verify(sender, times(5)).send(any(SimpleMailMessage.class));
     assertThat(errors()).hasSize(1);
     assertThat(errors().get(0).getFormattedMessage())
-        .contains("MailSendException", "3 tentativa(s)")
+        .contains("TRANSIENT_EXHAUSTED", "5 tentativa(s)")
         .doesNotContain(EMAIL);
     assertThat(jdbc.queryForMap("SELECT status, failure_reason, attempts FROM email_deliveries"))
         .containsEntry("status", "FAILED")
         .containsEntry("failure_reason", "TRANSIENT_EXHAUSTED")
-        .containsEntry("attempts", 3);
+        .containsEntry("attempts", 5);
   }
 
   @Test

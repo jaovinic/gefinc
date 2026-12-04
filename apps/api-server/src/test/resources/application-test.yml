@@ -9,6 +9,8 @@ app:
   pseudonym-secret: segredo-de-pseudonimizacao-so-para-testes-0123456789
   mail:
     retry-backoff: 10ms
+    outbox:
+      poll-interval: 24h
   security:
     jwt-secret: segredo-de-teste-com-pelo-menos-32-caracteres-ok
     bcrypt-strength: 4
