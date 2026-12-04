@@ -13,7 +13,8 @@ import { OfflineWarmup, WARMUP_MIN_INTERVAL_MS } from './offline-warmup';
 import { UserScope } from './user-scope';
 
 const API = 'http://api.test/api/v1';
-const month = currentMonth();
+const NOW = new Date(2026, 10, 3, 12, 0);
+const month = currentMonth(NOW);
 const IDLE_MS = 1_000;
 
 const accounts = [
@@ -41,7 +42,7 @@ describe('OfflineWarmup (aquece a cópia local com a rede)', () => {
     locked.set(false);
     user.id = '7';
     jest.useFakeTimers();
-    jest.setSystemTime(new Date(2026, 10, 3, 12, 0));
+    jest.setSystemTime(NOW);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
