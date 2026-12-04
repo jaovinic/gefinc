@@ -33,7 +33,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
           <p class="gef-alert-error mb-4" role="alert" data-testid="accept-error">{{ message }}</p>
         }
         @if (preview(); as inv) {
-          <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
+          <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
             <div>
               <label class="gef-label" for="email">E-mail</label>
               <input id="email" class="gef-input bg-gefinc-bg-alt opacity-80" type="email" [value]="inv.email" disabled />

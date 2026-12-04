@@ -17,7 +17,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
       @if (error(); as message) {
         <p class="gef-alert-error mb-4" role="alert">{{ message }}</p>
       }
-      <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
+      <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
         <div>
           <label class="gef-label" for="email">E-mail</label>
           <input id="email" class="gef-input" type="email" autocomplete="username" formControlName="email" />
@@ -45,7 +45,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
         </div>
         <button type="submit" class="gef-btn-primary" [disabled]="busy()">Criar conta</button>
       </form>
-      <div class="mt-4 space-y-3 border-t border-gefinc-border pt-4 text-center">
+      <div class="mt-3 space-y-2 border-t border-gefinc-border pt-3 text-center sm:mt-4 sm:space-y-3 sm:pt-4">
         <p class="text-caption text-gefinc-muted">Já tem conta?</p>
         <a class="gef-btn-secondary block w-full text-center" routerLink="/login">Entrar</a>
       </div>

@@ -59,7 +59,7 @@ import { AuthCard } from '../auth-card';
       @if (error(); as message) {
         <p class="gef-alert-error mb-4" role="alert">{{ message }}</p>
       }
-      <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
+      <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
         <div>
           <label class="gef-label" for="email">E-mail</label>
           <input id="email" class="gef-input" type="email" autocomplete="username" formControlName="email" />
@@ -76,12 +76,12 @@ import { AuthCard } from '../auth-card';
         </div>
         <button type="submit" class="gef-btn-primary" [disabled]="busy()">Entrar</button>
       </form>
-      <a class="gef-btn-secondary mt-3 block w-full text-center" routerLink="/forgot-password">Esqueci a senha</a>
-      <div class="mt-3 space-y-3 border-t border-gefinc-border pt-5 text-center">
+      <a class="gef-btn-secondary mt-2.5 block w-full text-center sm:mt-3" routerLink="/forgot-password">Esqueci a senha</a>
+      <div class="mt-3 space-y-2 border-t border-gefinc-border pt-3 text-center sm:space-y-3 sm:pt-5">
         <p class="text-caption text-gefinc-muted">Ainda não tem conta?</p>
         <a class="gef-btn-secondary block w-full text-center" routerLink="/register">Criar conta</a>
       </div>
-      <div class="mt-4 flex justify-center">
+      <div class="mt-2 flex justify-center sm:mt-4">
         <a
           class="gef-link inline-flex min-h-11 items-center gap-2 text-body-base font-medium no-underline hover:underline"
           routerLink="/privacidade"
