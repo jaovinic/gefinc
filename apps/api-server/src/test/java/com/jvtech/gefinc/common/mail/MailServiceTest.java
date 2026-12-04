@@ -624,6 +624,25 @@ class MailServiceTest {
         .doesNotContain(DESTINATARIO);
   }
 
+  @Test
+  void attemptFazTentativaUnicaSemNotificarOuvintesNemContarFalhaFinal() {
+    RecordingListener listener = new RecordingListener();
+    ScriptedSender failing = new ScriptedSender(n -> new MailSendException("indisponivel"));
+
+    MailOutcome failed =
+        service(failing, REMETENTE, listener)
+            .send(mail(MailKind.PASSWORD_RESET), DeliveryMode.ATTEMPT);
+    MailOutcome sent =
+        service(new ScriptedSender(n -> null), REMETENTE, listener)
+            .send(mail(MailKind.PASSWORD_RESET), DeliveryMode.ATTEMPT);
+
+    assertThat(failing.attempts).hasValue(1);
+    assertThat(failed).isEqualTo(MailOutcome.failed(MailFailureReason.TRANSIENT_EXHAUSTED, 1));
+    assertThat(sent).isEqualTo(MailOutcome.sent(1));
+    assertThat(listener.outcomes).isEmpty();
+    assertThat(registry.find(MailMetrics.FAILED).counters()).isEmpty();
+  }
+
   @FunctionalInterface
   private interface SenderConsumer {
     void accept(JavaMailSenderImpl sender) throws Exception;

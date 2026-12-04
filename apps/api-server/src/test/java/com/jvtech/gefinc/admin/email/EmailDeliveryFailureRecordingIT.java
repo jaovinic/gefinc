@@ -14,7 +14,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.jvtech.gefinc.common.mail.MailKind;
 import com.jvtech.gefinc.common.mail.MailService;
-import com.jvtech.gefinc.common.mail.PasswordResetMailRequested;
 import com.jvtech.gefinc.support.IntegrationTestBase;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
@@ -27,7 +26,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
@@ -45,7 +43,7 @@ class EmailDeliveryFailureRecordingIT extends IntegrationTestBase {
 
   @MockitoBean private JavaMailSenderImpl sender;
   @MockitoSpyBean private EmailDeliveryRepository repository;
-  @Autowired private ApplicationEventPublisher publisher;
+  @Autowired private MailService mailService;
 
   private ListAppender<ILoggingEvent> appender;
   private Logger recorderLogger;
@@ -69,7 +67,7 @@ class EmailDeliveryFailureRecordingIT extends IntegrationTestBase {
   }
 
   private void send() {
-    publisher.publishEvent(new PasswordResetMailRequested(EMAIL, "http://x/?token=segredo", null));
+    mailService.sendPasswordReset(EMAIL, "http://x/?token=segredo", null);
   }
 
   private Map<String, Object> awaitRow() {

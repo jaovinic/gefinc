@@ -14,6 +14,8 @@ public class MailMetrics {
 
   public static final String DROPPED = "gefinc.mail.dropped";
   public static final String FAILED = "gefinc.mail.failed";
+  public static final String OUTBOX_RETRIED = "gefinc.mail.outbox.retried";
+  public static final String OUTBOX_EXPIRED = "gefinc.mail.outbox.expired";
 
   /** Motivo do descarte antes do envio. */
   public enum DropReason {
@@ -42,6 +44,14 @@ public class MailMetrics {
 
   public void failed(FailureReason reason) {
     registry.counter(FAILED, "reason", tag(reason)).increment();
+  }
+
+  public void outboxRetried(MailFailureReason reason) {
+    registry.counter(OUTBOX_RETRIED, "reason", tag(reason)).increment();
+  }
+
+  public void outboxExpired() {
+    registry.counter(OUTBOX_EXPIRED).increment();
   }
 
   private static String tag(Enum<?> reason) {

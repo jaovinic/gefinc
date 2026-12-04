@@ -76,9 +76,46 @@ public class MailService {
 
   /** Envia e devolve o resultado final; nunca lança por falha de e-mail. */
   public MailOutcome send(OutgoingMail mail, DeliveryMode mode) {
+    if (mode == DeliveryMode.ATTEMPT) {
+      return deliverAttempt(mail);
+    }
     MailOutcome outcome = deliver(mail, mode);
     notifyListeners(mail, outcome);
     return outcome;
+  }
+
+  /** Notifica os ouvintes registrados com o resultado final de um envio gerenciado externamente. */
+  public void notifyDelivery(OutgoingMail mail, MailOutcome outcome) {
+    notifyListeners(mail, outcome);
+  }
+
+  /**
+   * Tentativa única sem efeitos colaterais: não notifica ouvintes nem incrementa a métrica de falha
+   * final. Usada pelo {@link EmailOutboxWorker}, que controla re-tentativas, métricas e histórico.
+   */
+  private MailOutcome deliverAttempt(OutgoingMail mail) {
+    if (notConfigured()) {
+      return MailOutcome.failed(MailFailureReason.NOT_CONFIGURED, 0);
+    }
+    SimpleMailMessage message = toSimpleMessage(mail);
+    try {
+      sender.send(message);
+      return MailOutcome.sent(1);
+    } catch (MailException e) {
+      boolean transientFailure = e instanceof MailSendException && !isPermanentRejection(e);
+      return MailOutcome.failed(historyReason(e, transientFailure), 1);
+    } catch (RuntimeException e) {
+      return MailOutcome.failed(MailFailureReason.OTHER, 1);
+    }
+  }
+
+  private SimpleMailMessage toSimpleMessage(OutgoingMail mail) {
+    SimpleMailMessage message = new SimpleMailMessage();
+    message.setFrom(properties.mailFrom());
+    message.setTo(mail.to());
+    message.setSubject(mail.subject());
+    message.setText(mail.body());
+    return message;
   }
 
   private MailOutcome deliver(OutgoingMail mail, DeliveryMode mode) {
@@ -87,11 +124,7 @@ public class MailService {
       log.error("E-mail não enviado: o envio de e-mail não está configurado.");
       return MailOutcome.failed(MailFailureReason.NOT_CONFIGURED, 0);
     }
-    SimpleMailMessage message = new SimpleMailMessage();
-    message.setFrom(properties.mailFrom());
-    message.setTo(mail.to());
-    message.setSubject(mail.subject());
-    message.setText(mail.body());
+    SimpleMailMessage message = toSimpleMessage(mail);
     String label = describe(mail.kind());
     for (int attempt = 1; ; attempt++) {
       try {

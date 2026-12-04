@@ -3,6 +3,8 @@ package com.jvtech.gefinc.auth;
 import com.jvtech.gefinc.common.config.AppProperties;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
+import com.jvtech.gefinc.common.mail.EmailOutboxProperties;
+import com.jvtech.gefinc.common.mail.EmailOutboxRepository;
 import com.jvtech.gefinc.common.mail.MailKind;
 import com.jvtech.gefinc.common.mail.MailTemplates;
 import com.jvtech.gefinc.common.mail.OutgoingMail;
@@ -33,6 +35,8 @@ public class PasswordResetService {
   private final PasswordPolicy policy;
   private final PasswordEncoder encoder;
   private final TokenService tokens;
+  private final EmailOutboxRepository outbox;
+  private final EmailOutboxProperties outboxProperties;
   private final ApplicationEventPublisher events;
   private final AppProperties properties;
   private final Clock clock;
@@ -44,6 +48,8 @@ public class PasswordResetService {
       PasswordPolicy policy,
       PasswordEncoder encoder,
       TokenService tokens,
+      EmailOutboxRepository outbox,
+      EmailOutboxProperties outboxProperties,
       ApplicationEventPublisher events,
       AppProperties properties,
       Clock clock) {
@@ -53,15 +59,18 @@ public class PasswordResetService {
     this.policy = policy;
     this.encoder = encoder;
     this.tokens = tokens;
+    this.outbox = outbox;
+    this.outboxProperties = outboxProperties;
     this.events = events;
     this.properties = properties;
     this.clock = clock;
   }
 
   /**
-   * Resposta sempre igual, exista a conta ou não. Para contas existentes, invalida os links
-   * anteriores e agenda o envio de um novo; o e-mail só sai de forma assíncrona depois do commit,
-   * sem segurar a conexão do banco durante o SMTP e sem diferença de tempo observável por conta.
+   * Resposta sempre igual, exista a conta ou não. Para contas existentes, grava o pedido na fila
+   * persistente ({@code email_outbox}) na mesma transação e emite um gatilho leve pós-commit; o
+   * token em claro só é gerado no momento do envio pelo {@code EmailOutboxWorker}, sem segurar a
+   * conexão do banco durante o SMTP.
    */
   @Transactional
   public void request(String email) {
@@ -71,16 +80,12 @@ public class PasswordResetService {
         .ifPresent(
             user -> {
               Instant now = clock.instant();
-              resetTokens.invalidateOpenTokens(user.getId(), now);
-              String raw = TokenService.newRawToken();
-              resetTokens.save(
-                  new PasswordResetToken(
-                      user.getId(), TokenService.hash(raw), now.plus(LINK_VALIDITY), now));
-              events.publishEvent(
-                  new PasswordResetMailRequested(
-                      user.getEmail(),
-                      properties.baseUrl() + "/reset-password?token=" + raw,
-                      user.getId()));
+              outbox.enqueue(
+                  MailKind.PASSWORD_RESET.name(),
+                  user.getId(),
+                  now,
+                  now.plus(outboxProperties.maxAge()));
+              events.publishEvent(new PasswordResetMailRequested());
             });
   }
 

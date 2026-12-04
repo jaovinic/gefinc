@@ -199,32 +199,50 @@ APP_BASE_URL=<URL pública do front, sem barra final>
 - O domínio do remetente precisa estar autenticado no Brevo (registros SPF, DKIM e DMARC no DNS) e o remetente
   validado; caso contrário o e-mail é recusado ou cai em spam.
 - A API responde `202` ao pedido de redefinição mesmo quando o envio falha (evita revelar quais e-mails existem).
-- O e-mail é enviado **de forma assíncrona, depois do commit** da transação que grava o link: a resposta não
-  espera o SMTP e, se a transação desfizer, nada é enviado. O envio roda num executor dedicado (2 threads, fila
-  de 100; se a fila encher, o e-mail é descartado com um aviso no log).
-- **O envio é best-effort.** E-mails em fila ou em re-tentativa podem se perder em reinício, deploy ou queda do
-  servidor (a fila é só em memória). Nesse caso basta o usuário solicitar a redefinição novamente (limite de 3
-  pedidos por hora por e-mail). O serviço `api-server` usa `stop_grace_period: 40s` nos composes, para o
-  encerramento aguardar até 30 s pelos envios pendentes antes de o Docker enviar `SIGKILL`; ainda assim não há
-  garantia de entrega.
-- **Descartes**: quando a fila está cheia ou o servidor está encerrando, o e-mail é descartado com um WARN
-  (`E-mail descartado: fila de envio cheia` ou `E-mail descartado: servidor em encerramento`), sem e-mail nem
-  token no log. Cada descarte também incrementa o contador interno `gefinc.mail.dropped` (rótulo `reason`:
-  `queue_full` ou `shutdown`) e cada falha final de envio incrementa `gefinc.mail.failed` (rótulo `reason`:
-  `permanent_rejection`, `authentication`, `retries_exhausted`, `other` ou `interrupted`). Os contadores são
-  Micrometer, sem dependência nova, e **não são expostos**: o actuator publica apenas `health` e `info`. Use os
-  logs (WARN/ERROR) para alertas.
-- Falhas transitórias de envio (`MailSendException`, como timeout ou conexão recusada) são re-tentadas até 3
-  vezes, com espera crescente (1 s, 2 s); falha de autenticação (`MailAuthenticationException`, chave SMTP errada)
-  e rejeição permanente do destinatário ou do servidor (resposta SMTP 5xx, como `550 mailbox unavailable`) não
-  são re-tentadas, e respostas 4xx continuam sendo re-tentadas. Há timeouts de 10 s de conexão, leitura e escrita no SMTP.
-- A resposta é sempre `202` com o mesmo corpo, exista a conta ou não. Resta uma diferença de tempo de
-  milissegundos entre conta existente (que grava o link no banco) e inexistente; ela é conhecida e aceita,
-  porque o envio do e-mail é assíncrono, fora da requisição, e não depende do SMTP.
-- As falhas ficam só no log da aplicação (`docker compose logs api-server`): procure por
-  `Falha ao enviar e-mail de redefinição de senha após N tentativa(s)` (nível ERROR, uma por pedido), que traz a
-  classe da exceção e a causa raiz resumida, sem o e-mail do destinatário, o link nem segredos. As tentativas
-  intermediárias aparecem como `Falha transitória ao enviar e-mail de redefinição de senha` (WARN).
+- O e-mail de redefinição de senha usa **fila persistente (`email_outbox`)** gravada na mesma transação do pedido.
+  A resposta `202` não espera o SMTP e, se a transação desfizer, nada entra na fila nem é enviado. O token em claro
+  só é gerado no momento do envio pelo consumidor (`EmailOutboxWorker`), nunca persistido na tabela da fila.
+- **Persistência e reinício (garantia *at-least-once*):** reinício, deploy ou queda do servidor não perdem pedidos
+  pendentes — ao subir novamente, o agendador retoma as linhas em `email_outbox` (com arrendamento `lease` de 60 s e
+  `FOR UPDATE SKIP LOCKED` para evitar envios duplicados entre threads ou instâncias). Em caso raro de queda abrupta
+  entre o aceite do SMTP e a remoção da linha, o mesmo pedido pode ser reenviado após o vencimento do arrendamento
+  (um novo link é gerado e invalida o anterior). O serviço `api-server` usa `stop_grace_period: 40s` nos composes, e o
+  encerramento aguarda até 35 s (`spring.task.scheduling.shutdown.await-termination-period=35s`) para finalizar o lote
+  em andamento sem reivindicar novos itens.
+- **Acionamento imediato e fila do executor:** após o commit, um gatilho leve acorda o consumidor no executor dedicado
+  (`mailExecutor`, 2 threads, fila de 100) para entrega com baixa latência. Se a fila do executor encher ou o servidor
+  estiver encerrando, o acionamento imediato é apenas adiado com log `INFO` (`Acionamento imediato de e-mail adiado`)
+  e contador `gefinc.mail.dropped` (rótulo `reason`: `queue_full` ou `shutdown`, mantido por compatibilidade) — o
+  pedido continua salvo em `email_outbox` e é entregue pelo agendador periódico.
+- **Re-tentativas, backoff e expiração (`app.mail.outbox.*`):**
+  - `poll-interval: 5s`, `batch-size: 10`, `max-attempts: 5`, `base-backoff: 30s`, `max-backoff: 15m`, `lease: 60s`,
+    `max-age: 30m`.
+  - Falhas transitórias (`MailSendException` de conexão, timeout ou SMTP 4xx) reagendam a linha com backoff exponencial
+    (`30s`, `60s`, `120s`, `240s`, limitado a `15m`, com jitter) e incrementam `gefinc.mail.outbox.retried` (rótulo
+    `reason`). Após esgotar `max-attempts`, a linha é removida, uma entrada `FAILED` é gravada em `email_deliveries` e
+    `gefinc.mail.failed{reason=retries_exhausted}` é incrementado.
+  - Falha de autenticação (`MailAuthenticationException`), rejeição permanente (SMTP 5xx) e SMTP não configurado não
+    são re-tentados: removem a linha, gravam `FAILED` em `email_deliveries` e incrementam `gefinc.mail.failed`
+    (`authentication`, `permanent_rejection`, `other`).
+  - Pedidos cujo `expires_at` (`max-age`) vence ou cuja conta foi removida são descartados sem envio e incrementam
+    `gefinc.mail.outbox.expired`.
+  - Os contadores são Micrometer, sem dependência nova, e **não são expostos**: o actuator publica apenas `health` e
+    `info`. Use os logs (`WARN`/`ERROR`) e a tabela `email_outbox` para diagnóstico.
+  - Demais e-mails transacionais síncronos/assíncronos fora do outbox seguem com timeouts de 10 s de conexão, leitura e
+    escrita no SMTP.
+- **Inspeção operacional sem PII:** `email_outbox` não guarda endereço de e-mail, link, token, assunto, corpo nem a
+  mensagem do servidor SMTP (apenas o código curto em `last_failure`). Para verificar a fila pendente:
+  ```sql
+  SELECT id, kind, attempts, next_attempt_at, locked_until, last_failure, created_at, expires_at
+  FROM email_outbox
+  ORDER BY next_attempt_at;
+  ```
+- A resposta é sempre `202` com o mesmo corpo, exista a conta ou não. Resta uma diferença de tempo de milissegundos
+  entre conta existente (que grava na fila `email_outbox`) e inexistente; ela é conhecida e aceita, porque o envio do
+  e-mail é assíncrono, fora da requisição, e não depende do SMTP.
+- As falhas ficam no log da aplicação (`docker compose logs api-server`): procure por
+  `Falha ao enviar e-mail` (nível ERROR, uma por pedido no estado final), sem o e-mail do destinatário, o link nem
+  segredos. As tentativas intermediárias aparecem em nível `WARN` (`Falha transitória ao enviar e-mail`).
 
 ## Segredo de pseudonimização (`PSEUDONYM_SECRET`)
 
