@@ -182,7 +182,7 @@ export const REASON_MESSAGE_MAX = 500;
             }
           </div>
 
-          <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button
               type="button"
               class="gef-btn-secondary gef-btn-inline"
