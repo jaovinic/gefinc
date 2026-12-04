@@ -28,7 +28,7 @@ const IDEMPOTENCY_WARNING_MS = 6 * 86_400_000;
             @for (op of waiting(); track op.id) {
               <li class="gef-card p-3">
                 <p class="font-medium">{{ op.label }}</p>
-                <p class="text-caption text-gefinc-muted">Será enviado quando houver conexão.</p>
+                <p class="text-caption text-gefinc-muted">Será enviado assim que houver conexão e o sistema estiver disponível.</p>
                 @if (isOld(op)) {
                   <p class="text-caption text-gefinc-warning">Na fila há mais de 6 dias: depois do envio, confira se o resultado não ficou repetido.</p>
                 }

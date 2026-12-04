@@ -468,8 +468,11 @@ export class NewEntryPage implements OnInit, OnDestroy {
         void this.defaults.remember(accountId, categoryId, quickKind(value.kind));
         // Sem conexão (ou com a rede caindo no meio do envio) o lançamento só foi para a fila do aparelho.
         const savedOnDevice = !this.network.online() || this.offline.queuedCount() > queuedBefore;
+        const inMaintenance = savedOnDevice && this.network.online() && this.offline.lastQueueReason() === 'maintenance';
         this.notices.toast(
-          savedOnDevice
+          inMaintenance
+            ? 'Sistema em manutenção. Lançamento guardado no aparelho; será enviado assim que o sistema voltar.'
+            : savedOnDevice
             ? 'Salvo no aparelho; será enviado quando houver conexão.'
             : income ? 'Receita registrada.' : installment ? `Despesa registrada em ${count}x.` : payNow ? 'Despesa registrada e paga.' : 'Despesa registrada.',
         );

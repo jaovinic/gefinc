@@ -48,36 +48,33 @@ test.describe('modo de manutenção no aplicativo móvel', () => {
     await expect(banner).toHaveCount(0);
   });
 
-  test('lançamento tentado durante a manutenção mostra o aviso, mantém o que foi digitado e é registrado ao repetir depois do término', async ({
+  test('lançamento feito durante a manutenção vai para a fila do aparelho e é enviado uma só vez, com a mesma chave, quando o sistema volta', async ({
     page,
     request,
   }) => {
     let inMaintenance = true;
+    const keys: (string | undefined)[] = [];
 
     await page.route('**/system/status', (route) => {
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          maintenance: inMaintenance,
-          message: 'Manutenção programada.',
-          signupsOpen: true,
-        }),
+        body: JSON.stringify({ maintenance: inMaintenance, message: 'Manutenção programada.', signupsOpen: true }),
       });
     });
 
     await page.route('**/transaction-groups', async (route) => {
-      if (inMaintenance && route.request().method() === 'POST') {
+      if (route.request().method() !== 'POST') {
+        await route.continue();
+        return;
+      }
+      keys.push(route.request().headers()['idempotency-key']);
+      if (inMaintenance) {
         await route.fulfill({
           status: 503,
           contentType: 'application/problem+json',
           headers: { 'Retry-After': '300' },
-          body: JSON.stringify({
-            status: 503,
-            code: 'MAINTENANCE',
-            title: 'Service Unavailable',
-            detail: 'Sistema em manutenção.',
-          }),
+          body: JSON.stringify({ status: 503, code: 'MAINTENANCE', title: 'Service Unavailable', detail: 'Sistema em manutenção.' }),
         });
       } else {
         await route.continue();
@@ -87,12 +84,8 @@ test.describe('modo de manutenção no aplicativo móvel', () => {
     const user = await newUser(request);
     await apiPost(request, user, '/accounts', { name: 'Carteira', type: 'CASH' });
     await signIn(page, user.email);
+    await expect(page.getByTestId('maintenance-banner')).toBeVisible();
 
-    // Banner de manutenção visível no app
-    const maintBanner = page.getByTestId('maintenance-banner');
-    await expect(maintBanner).toBeVisible();
-
-    // Tenta lançar uma despesa pela tela de novo lançamento (rota /novo): o envio recebe 503 MAINTENANCE
     await page.getByRole('link', { name: 'Novo lançamento' }).click();
     await expect(page.getByLabel('Valor', { exact: true })).toBeFocused(); // a tela carrega sob demanda: espera abrir
     await page.keyboard.type('3500');
@@ -101,21 +94,33 @@ test.describe('modo de manutenção no aplicativo móvel', () => {
     await chooseOption(page, page, 'Categoria', 'Alimentação');
     await page.getByRole('button', { name: 'Salvar' }).click();
 
-    // A fila do aparelho só guarda lançamentos quando falta rede (status 0); a manutenção (503) é recusada com
-    // aviso, e a tela mantém tudo o que foi digitado para repetir o envio.
-    await expect(page.getByRole('alert').filter({ hasText: 'Sistema em manutenção.' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Novo lançamento' })).toBeVisible();
-    await expect(page.getByLabel('Valor', { exact: true })).toHaveValue(/35,00/);
-    await expect(page.getByLabel('Descrição (opcional)')).toHaveValue('Almoço');
-
-    // Manutenção é encerrada no servidor: repetir o envio, sem redigitar, registra o lançamento
-    inMaintenance = false;
-    await page.getByRole('button', { name: 'Salvar' }).click();
+    // A manutenção (503 MAINTENANCE) vai para a fila do aparelho: aviso próprio, volta ao painel, sem alerta de erro.
+    await expect(
+      page.getByText('Sistema em manutenção. Lançamento guardado no aparelho; será enviado assim que o sistema voltar.'),
+    ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Painel do mês' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Sistema em manutenção.' })).toHaveCount(0);
+    expect(keys).toHaveLength(1);
 
     await openTab(page, 'Lançamentos');
     const card = page.getByTestId('transaction-card').filter({ hasText: 'Almoço' });
     await expect(card).toBeVisible();
-    await expect(card).not.toContainText('Pendente de envio');
+    await expect(card).toContainText('Pendente de envio');
+
+    // A fila sobrevive ao recarregamento do app.
+    await page.reload();
+    await openTab(page, 'Lançamentos');
+    await expect(page.getByTestId('transaction-card').filter({ hasText: 'Almoço' })).toContainText('Pendente de envio');
+
+    // Manutenção encerrada: a fila é enviada, uma única vez, com a MESMA Idempotency-Key da primeira tentativa.
+    inMaintenance = false;
+    await page.reload();
+    await openTab(page, 'Lançamentos');
+    await expect(page.getByTestId('transaction-card').filter({ hasText: 'Almoço' })).not.toContainText('Pendente de envio');
+    await expect(page.getByTestId('transaction-card').filter({ hasText: 'Almoço' })).toHaveCount(1);
+
+    const succeeded = keys.filter((k) => k !== undefined);
+    expect(succeeded.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(succeeded).size).toBe(1);
   });
 });

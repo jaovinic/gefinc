@@ -1,5 +1,6 @@
 import { HttpErrorResponse, HttpEvent, HttpInterceptorFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { ADMIN_ERROR_CODES } from '@gefinc/core-models';
 import type { CategoryType, RecurrenceType, TransactionPage, TransactionStatus } from '@gefinc/core-models';
 import { API_BASE_URL, NoticeService, ReferenceData } from '@gefinc/ui-shared';
 import { formatBRL, isoToBR, todayIso } from '@gefinc/utils';
@@ -75,6 +76,9 @@ function queueable(req: HttpRequest<unknown>, base: string): NewPendingOp | null
   return null;
 }
 
+const isMaintenance = (e: unknown): boolean =>
+  e instanceof HttpErrorResponse && e.status === 503 && (e.error as { code?: string } | null)?.code === ADMIN_ERROR_CODES.maintenance;
+
 const isNetworkError = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 0;
 
 function queryOf(req: HttpRequest<unknown>): OverlayQuery {
@@ -136,10 +140,10 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
   const key = crypto.randomUUID();
   const enqueue = (attempted: boolean): Observable<HttpEvent<unknown>> =>
     from(queue.enqueue({ ...op, id: key, ...(attempted ? { attempted: true } : {}) })).pipe(switchMap(() => of(new HttpResponse({ status: 202, body: {} }))));
-  const enqueueAndNotify = (attempted: boolean): Observable<HttpEvent<unknown>> =>
+  const enqueueAndNotify = (attempted: boolean, reason: 'offline' | 'maintenance' = 'offline'): Observable<HttpEvent<unknown>> =>
     enqueue(attempted).pipe(
       tap(() => {
-        state.queued();
+        state.queued(reason);
         state.mutated();
       }),
     );
@@ -150,7 +154,13 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
   }
   return next(req.clone({ setHeaders: { 'Idempotency-Key': key } })).pipe(
     tap((event) => event instanceof HttpResponse && state.mutated()),
-    catchError((error: unknown) => (isNetworkError(error) ? enqueueAndNotify(true) : throwError(() => error))),
+    catchError((error: unknown) => {
+      if (isNetworkError(error)) {
+        return enqueueAndNotify(true);
+      }
+      // Só o 503 com o código de manutenção vai para a fila; um 503 genérico (proxy, por exemplo) segue como erro.
+      return isMaintenance(error) ? enqueueAndNotify(false, 'maintenance') : throwError(() => error);
+    }),
   );
 };
 
@@ -189,6 +199,10 @@ function get(
   const fromCache = (): Observable<HttpEvent<unknown>> =>
     from(cache.get<unknown>(req.urlWithParams)).pipe(switchMap((hit) => (hit ? of(serve(hit)) : throwError(() => missing()))));
 
+  // Manutenção: usa a cópia local se houver; sem ela, relança o 503 original (não é "sem dados").
+  const fromCacheOrRethrow = (original: unknown): Observable<HttpEvent<unknown>> =>
+    from(cache.get<unknown>(req.urlWithParams)).pipe(switchMap((hit) => (hit ? of(serve(hit)) : throwError(() => original))));
+
   if (!network.online()) {
     return fromCache();
   }
@@ -221,7 +235,12 @@ function get(
       }),
       // A cópia guardada é a resposta original do servidor; o efeito das pendências é aplicado na saída.
       switchMap((event) => (event instanceof HttpResponse && event.status === 200 ? of(event.clone({ body: overlay(event.body) })) : of(event))),
-      catchError((error: unknown) => (isNetworkError(error) ? (detached ? EMPTY : fromCache()) : throwError(() => error))),
+      catchError((error: unknown) => {
+        if (isNetworkError(error)) {
+          return detached ? EMPTY : fromCache();
+        }
+        return isMaintenance(error) && !detached ? fromCacheOrRethrow(error) : throwError(() => error);
+      }),
     );
 
     // Rede lenta: se a resposta não chegar em CACHE_FALLBACK_MS e houver cópia local, a cópia responde. O pedido segue

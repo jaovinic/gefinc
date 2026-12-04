@@ -2,6 +2,7 @@ import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@a
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ADMIN_ERROR_CODES } from '@gefinc/core-models';
 import { API_BASE_URL, NoticeService, ReferenceData } from '@gefinc/ui-shared';
 import { todayIso } from '@gefinc/utils';
 import { BACKGROUND_READ_MAX_MS, offlineInterceptor } from './offline.interceptor';
@@ -433,6 +434,81 @@ describe('offlineInterceptor', () => {
 
       expect(await result).toMatchObject({ status: 409 });
       expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('manutenção (503 com code=MAINTENANCE)', () => {
+    const maintenance = { code: ADMIN_ERROR_CODES.maintenance };
+    const refuse = (request: ReturnType<HttpTestingController['expectOne']>, body: unknown = maintenance, status = 503) =>
+      request.flush(body, { status, statusText: 'Refused' });
+
+    it.each([
+      ['CREATE_GROUP', 'POST', '/transaction-groups', {}],
+      ['PAY', 'POST', '/transactions/8/pay', {}],
+      ['DELETE_GROUP', 'DELETE', '/transaction-groups/5?confirm=true', null],
+    ])('%s é enfileirada com a MESMA chave, sem marcar como tentada, e responde como aceito', async (kind, method, path, body) => {
+      const result = new Promise((resolve) => http.request(method, `${API}${path}`, { body, observe: 'response' }).subscribe(resolve));
+      const request = backend.expectOne(`${API}${path}`);
+      const key = request.request.headers.get('Idempotency-Key');
+      refuse(request);
+
+      expect(await result).toMatchObject({ status: 202 });
+      expect(queue.enqueue).toHaveBeenCalledTimes(1);
+      const arg = queue.enqueue.mock.calls[0][0] as Record<string, unknown>;
+      expect(arg).toMatchObject({ id: key, kind });
+      expect(arg['attempted']).not.toBe(true);
+      expect(state.lastQueueReason()).toBe('maintenance');
+      expect(state.queuedCount()).toBe(1);
+    });
+
+    it.each([
+      ['503 sem code', { detail: 'x' }, 503],
+      ['503 de outro code', { code: 'OTHER' }, 503],
+      ['500', maintenance, 500],
+      ['422', { code: 'VALIDATION' }, 422],
+      ['409', { code: 'CONFLICT' }, 409],
+    ])('%s é relançado e nada entra na fila', async (_name, body, status) => {
+      const result = new Promise((resolve) => http.post(`${API}/transaction-groups`, {}).subscribe({ error: resolve }));
+      refuse(backend.expectOne(`${API}/transaction-groups`), body, status);
+
+      expect(await result).toMatchObject({ status });
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('transferência recusada por manutenção é relançada (sem fila)', async () => {
+      const result = new Promise((resolve) => http.post(`${API}/transfers`, {}).subscribe({ error: resolve }));
+      refuse(backend.expectOne(`${API}/transfers`));
+
+      expect(await result).toMatchObject({ status: 503 });
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('GET em manutenção com cópia local devolve a cópia, marcada como antiga', async () => {
+      const syncedAt = new Date('2026-11-09T20:00:00Z');
+      cache.get.mockResolvedValue({ value: [{ id: 1 }], syncedAt });
+      const result = new Promise((resolve) => http.get(`${API}/accounts`).subscribe(resolve));
+      refuse(backend.expectOne(`${API}/accounts`));
+
+      expect(await result).toEqual([{ id: 1 }]);
+      expect(state.staleSince()).toEqual(syncedAt);
+    });
+
+    it('GET em manutenção sem cópia local relança o 503 original', async () => {
+      const result = new Promise((resolve) => http.get(`${API}/accounts`).subscribe({ error: resolve }));
+      refuse(backend.expectOne(`${API}/accounts`));
+
+      expect(await result).toMatchObject({ status: 503, error: maintenance });
+    });
+
+    it('operação da mesma entidade já na fila entra atrás, sem ir à rede', async () => {
+      http.post(`${API}/transactions/8/pay`, {}).subscribe();
+      refuse(backend.expectOne(`${API}/transactions/8/pay`));
+      await new Promise((r) => setTimeout(r, 0));
+
+      http.post(`${API}/transactions/8/unpay`, null).subscribe();
+      await new Promise((r) => setTimeout(r, 0));
+      backend.expectNone(`${API}/transactions/8/unpay`);
+      expect(queue.enqueue).toHaveBeenCalledTimes(2);
     });
   });
 
