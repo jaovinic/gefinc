@@ -6,9 +6,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Descarta o envio rejeitado pelo executor (fila cheia ou pool em encerramento) sem afetar a
- * resposta da API. Registra um aviso e conta o descarte; nunca loga a tarefa, que carrega o
- * destinatário e o link com o token.
+ * Trata a rejeição do acionamento imediato pelo executor (fila cheia ou pool em encerramento) sem
+ * afetar a resposta da API. Os pedidos de envio ficam persistidos em {@code email_outbox} e são
+ * retomados pelo agendador; nunca loga a tarefa.
  */
 public class MailRejectedExecutionHandler implements RejectedExecutionHandler {
 
@@ -24,14 +24,14 @@ public class MailRejectedExecutionHandler implements RejectedExecutionHandler {
   public void rejectedExecution(Runnable task, ThreadPoolExecutor pool) {
     if (pool.isShutdown()) {
       metrics.dropped(MailMetrics.DropReason.SHUTDOWN);
-      log.warn(
-          "E-mail descartado: servidor em encerramento. Se era uma redefinição de senha, o usuário"
-              + " precisa solicitar novamente");
+      log.info(
+          "Acionamento imediato de e-mail adiado: servidor em encerramento; envios pendentes"
+              + " permanecem na fila persistente");
     } else {
       metrics.dropped(MailMetrics.DropReason.QUEUE_FULL);
-      log.warn(
-          "E-mail descartado: fila de envio cheia ({} aguardando). O usuário precisa solicitar"
-              + " novamente",
+      log.info(
+          "Acionamento imediato de e-mail adiado: fila de envio cheia ({} aguardando); envios"
+              + " pendentes serão retomados pelo agendador",
           pool.getQueue().size());
     }
   }
