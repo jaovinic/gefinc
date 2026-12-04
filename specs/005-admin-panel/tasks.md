@@ -557,7 +557,7 @@ description: "Lista de tarefas da feature Painel administrativo (papéis, usuár
 - [x] T162 [P] Conferir que o painel não vaza para o app móvel: `node tools/check-prod-bundle.mjs` (o pacote do `mobile-app` não contém `apps/web-app/src/app/admin`), `npx nx build web-app mobile-app` e `npx nx affected -t lint test`
 - [x] T163 Executar o roteiro de `specs/005-admin-panel/quickstart.md` de ponta a ponta (inclui criar o raiz pelo roteiro de banco, IP real atrás do túnel e aviso no login) e marcar os critérios SC-001 a SC-021
 - [x] T164 [P] Revisar o texto de privacidade (FR-061) com o dono do produto antes do lançamento (R7); registrar a decisão; fora do escopo de código
-- [ ] T165 Abrir o PR da feature (sem `Co-Authored-By` nem menção a IA), com o resumo das migrações V14 a V20, a dependência da emenda 1.4.0 e as variáveis de ambiente novas
+- [x] T165 Abrir o PR da feature (sem `Co-Authored-By` nem menção a IA), com o resumo das migrações V14 a V20, a dependência da emenda 1.4.0 e as variáveis de ambiente novas
 
 **Notas de implementação da Fase 15 (Polish & Cross-Cutting Concerns)**:
 
