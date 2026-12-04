@@ -38,6 +38,13 @@ spring:
     serialization:
       write-dates-as-timestamps: false
     default-property-inclusion: non_null
+  task:
+    scheduling:
+      pool:
+        size: 2
+      shutdown:
+        await-termination: true
+        await-termination-period: 35s
 
 server:
   # Mantenha `none`: o IP real do cliente vem de app.security.client-ip-header e só é aceito quando a
@@ -60,6 +67,15 @@ app:
   timezone: America/Sao_Paulo
   base-url: ${APP_BASE_URL:http://localhost:4200}
   mail-from: ${MAIL_FROM:no-reply@gefinc.local}
+  mail:
+    outbox:
+      poll-interval: 5s
+      batch-size: 10
+      max-attempts: 5
+      base-backoff: 30s
+      max-backoff: 15m
+      lease: 60s
+      max-age: 30m
   # Chave HMAC dos identificadores pseudonimizados (auditoria, histórico de envios): mínimo de 32 bytes,
   # distinta do JWT_SECRET. Sem valor padrão: a aplicação não sobe sem ela.
   pseudonym-secret: ${PSEUDONYM_SECRET}
