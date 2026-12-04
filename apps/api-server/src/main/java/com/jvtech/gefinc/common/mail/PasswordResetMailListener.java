@@ -8,31 +8,30 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Envia o e-mail de redefinição somente após o commit da transação que gravou o token, fora da
- * thread da requisição e em executor dedicado e limitado. Com transação ativa, rollback não envia;
- * sem transação ativa, {@code fallbackExecution} envia na hora em vez de descartar o evento em
- * silêncio.
+ * Gatilho leve pós-commit que acorda o {@link EmailOutboxWorker} no executor dedicado para manter
+ * baixa latência no envio de redefinição de senha. Se o acionamento for rejeitado ou o processo
+ * reiniciar, o agendador periódico do worker retoma a linha persistida em {@code email_outbox}.
  */
 @Component
 public class PasswordResetMailListener {
 
   private static final Logger log = LoggerFactory.getLogger(PasswordResetMailListener.class);
 
-  private final MailService mail;
+  private final EmailOutboxWorker worker;
 
-  public PasswordResetMailListener(MailService mail) {
-    this.mail = mail;
+  public PasswordResetMailListener(EmailOutboxWorker worker) {
+    this.worker = worker;
   }
 
   @Async("mailExecutor")
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void on(PasswordResetMailRequested event) {
     try {
-      mail.sendPasswordReset(event.to(), event.link(), event.userId());
+      worker.drainOnce();
     } catch (RuntimeException e) {
-      // Sem a mensagem da exceção: ela poderia conter o destinatário ou o link.
+      // Sem a mensagem da exceção: nunca vaza destinatário ou link.
       log.error(
-          "Falha inesperada ao processar e-mail de redefinição de senha: {}",
+          "Falha inesperada ao acionar fila de e-mail de redefinição de senha: {}",
           e.getClass().getSimpleName());
     }
   }
