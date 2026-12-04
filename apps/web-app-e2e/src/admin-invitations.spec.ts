@@ -47,8 +47,11 @@ test.describe('painel: convidar e editar usuários', () => {
     await expect(row).toBeVisible();
     await expect(row.getByTestId('inv-status')).toContainText('Pendente');
 
-    // 4. Reenvia o convite
+    // 4. Reenvia o convite (com confirmação)
     await row.getByTestId('resend-btn').click();
+    const resendConfirm = page.getByRole('alertdialog', { name: 'Reenviar convite' });
+    await expect(resendConfirm).toContainText(invitedEmail);
+    await resendConfirm.getByTestId('confirm-confirm').click();
     await expect(page.getByText('Convite reenviado com sucesso.')).toBeVisible();
 
     // 5. Cancela o convite

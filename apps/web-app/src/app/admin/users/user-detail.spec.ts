@@ -655,13 +655,28 @@ describe('UserDetail', () => {
       expect(field(el, 'email')).toBe('confirmado@teste.com');
     });
 
-    it('cancelar troca de e-mail pendente via botão exibe toast e recarrega', async () => {
+    it('cancelar troca de e-mail pendente exige confirmação, permite voltar e recarrega ao confirmar', async () => {
       const { harness, el } = await setup({
         ...base,
         pendingEmailChange: { newEmail: 'cancelar@teste.com', expiresAt: '2026-11-14T20:00:00Z', attemptsLeft: 5 },
       });
 
       (el.querySelector('[data-testid="cancel-email-change-btn"]') as HTMLElement).click();
+      await settle(harness);
+
+      const dialog = el.querySelector('[data-testid="cancel-email-change-dialog"]') as HTMLElement;
+      expect(dialog.querySelector('[role="alertdialog"]')?.textContent).toContain('cancelar@teste.com');
+      http.expectNone((r) => r.method === 'DELETE' && r.url === `${URL}/email-change`);
+
+      // Voltar fecha sem chamar a API
+      (dialog.querySelector('[data-testid="confirm-cancel"]') as HTMLElement).click();
+      await settle(harness);
+      expect(dialog.querySelector('[role="alertdialog"]')).toBeNull();
+
+      // Abre novamente e confirma
+      (el.querySelector('[data-testid="cancel-email-change-btn"]') as HTMLElement).click();
+      await settle(harness);
+      (dialog.querySelector('[data-testid="confirm-confirm"]') as HTMLElement).click();
       const req = http.expectOne((r) => r.method === 'DELETE' && r.url === `${URL}/email-change`);
       req.flush(null, { status: 204, statusText: 'No Content' });
       await afterAction(harness, {
@@ -670,6 +685,26 @@ describe('UserDetail', () => {
       });
 
       expect(toast).toHaveBeenCalledWith('Troca de e-mail cancelada.');
+    });
+
+    it('erro ao cancelar troca de e-mail mantém diálogo aberto com mensagem interna (sem toast)', async () => {
+      const { harness, el } = await setup({
+        ...base,
+        pendingEmailChange: { newEmail: 'cancelar@teste.com', expiresAt: '2026-11-14T20:00:00Z', attemptsLeft: 5 },
+      });
+
+      (el.querySelector('[data-testid="cancel-email-change-btn"]') as HTMLElement).click();
+      await settle(harness);
+      const dialog = el.querySelector('[data-testid="cancel-email-change-dialog"]') as HTMLElement;
+      (dialog.querySelector('[data-testid="confirm-confirm"]') as HTMLElement).click();
+      http
+        .expectOne((r) => r.method === 'DELETE' && r.url === `${URL}/email-change`)
+        .flush({ code: 'INTERNAL_ERROR', status: 500 }, { status: 500, statusText: 'Error' });
+      await settle(harness);
+
+      expect(dialog.querySelector('[role="alertdialog"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="confirm-error"]')?.textContent?.trim()).not.toBe('');
+      expect(toast).not.toHaveBeenCalled();
     });
   });
 
@@ -798,6 +833,13 @@ describe('UserDetail', () => {
       expect(btnCancel.textContent).toContain('Cancelar exclusão');
 
       btnCancel.click();
+      await settle(harness);
+
+      const dialog = el.querySelector('[data-testid="cancel-deletion-dialog"]') as HTMLElement;
+      expect(dialog.querySelector('[role="alertdialog"]')?.textContent).toContain(base.email);
+      http.expectNone('/api/v1/admin/users/7/deletion');
+
+      (dialog.querySelector('[data-testid="confirm-confirm"]') as HTMLElement).click();
       await settle(harness);
 
       const reqCancel = http.expectOne('/api/v1/admin/users/7/deletion');

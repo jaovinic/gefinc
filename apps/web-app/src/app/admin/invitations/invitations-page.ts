@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, Select, Sheet, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
 import { AdminApi, type AdminInvitationView, type InvitationStatus } from '../admin.api';
@@ -92,8 +92,8 @@ const STATUS_OPTIONS: SelectOption[] = [
                           type="button"
                           class="gef-btn-sm gap-1.5"
                           data-testid="resend-btn"
-                          [disabled]="actionBusy() === inv.id"
-                          (click)="resend(inv.id)"
+                          [disabled]="resendBusy() || cancelBusy()"
+                          (click)="askResend(inv)"
                         >
                           <gef-icon name="mail" [size]="14" />
                           Reenviar
@@ -102,7 +102,7 @@ const STATUS_OPTIONS: SelectOption[] = [
                           type="button"
                           class="gef-btn-sm gef-btn-sm-danger"
                           data-testid="cancel-btn"
-                          [disabled]="actionBusy() === inv.id"
+                          [disabled]="resendBusy() || cancelBusy()"
                           (click)="askCancel(inv)"
                         >
                           Cancelar
@@ -145,7 +145,13 @@ const STATUS_OPTIONS: SelectOption[] = [
             />
           </div>
 
-          <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          @if (hasPendingInvite()) {
+            <p class="gef-alert-warning" role="status" data-testid="invite-pending-warning">
+              Já existe um convite pendente para este e-mail. Enviar novamente substitui o link anterior por um novo, válido por 7 dias.
+            </p>
+          }
+
+          <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button
               type="button"
               class="gef-btn-secondary gef-btn-inline"
@@ -168,6 +174,25 @@ const STATUS_OPTIONS: SelectOption[] = [
         </div>
       }
     </gef-sheet>
+
+    <gef-confirm-dialog
+      data-testid="resend-dialog"
+      [open]="resendTarget() !== null"
+      heading="Reenviar convite"
+      confirmLabel="Reenviar convite"
+      confirmIcon="mail"
+      busyLabel="Reenviando…"
+      cancelLabel="Voltar"
+      tone="primary"
+      [busy]="resendBusy()"
+      [error]="resendError()"
+      (confirmed)="confirmResend()"
+      (cancelled)="closeResend()"
+    >
+      <p>
+        Um novo convite será enviado para <strong class="text-gefinc-text">{{ resendTarget()?.email }}</strong>, válido por 7 dias. O link enviado antes deixa de funcionar.
+      </p>
+    </gef-confirm-dialog>
 
     <gef-confirm-dialog
       data-testid="cancel-dialog"
@@ -201,10 +226,18 @@ export class InvitationsPage implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly offline = signal(false);
 
-  protected readonly actionBusy = signal<number | null>(null);
+  protected readonly resendTarget = signal<AdminInvitationView | null>(null);
+  protected readonly resendBusy = signal(false);
+  protected readonly resendError = signal<string | null>(null);
   protected readonly cancelTarget = signal<AdminInvitationView | null>(null);
   protected readonly cancelBusy = signal(false);
   protected readonly cancelError = signal<string | null>(null);
+
+  private readonly pendingEmails = signal<ReadonlySet<string>>(new Set());
+  protected readonly hasPendingInvite = computed(() => {
+    const email = this.inviteEmail().trim().toLowerCase();
+    return email !== '' && this.pendingEmails().has(email);
+  });
 
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
@@ -221,9 +254,13 @@ export class InvitationsPage implements OnInit {
   load(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.api.listInvitations(this.selectedStatus() || undefined).subscribe({
+    const currentFilter = this.selectedStatus();
+    this.api.listInvitations(currentFilter || undefined).subscribe({
       next: (list) => {
         this.invitations.set(list);
+        if (currentFilter === '' || currentFilter === 'PENDING') {
+          this.updatePendingEmails(list);
+        }
         this.loading.set(false);
       },
       error: (err: unknown) => {
@@ -244,6 +281,23 @@ export class InvitationsPage implements OnInit {
     this.inviteEmail.set('');
     this.modalError.set(null);
     this.modalOpen.set(true);
+    const currentFilter = this.selectedStatus();
+    if (currentFilter !== '' && currentFilter !== 'PENDING') {
+      this.api.listInvitations('PENDING').subscribe({
+        next: (list) => this.updatePendingEmails(list),
+        error: () => undefined,
+      });
+    }
+  }
+
+  private updatePendingEmails(list: readonly AdminInvitationView[]): void {
+    const next = new Set<string>();
+    for (const inv of list) {
+      if (inv.status === 'PENDING' && inv.email) {
+        next.add(inv.email.trim().toLowerCase());
+      }
+    }
+    this.pendingEmails.set(next);
   }
 
   closeInviteModal(): void {
@@ -280,25 +334,40 @@ export class InvitationsPage implements OnInit {
     });
   }
 
-  resend(id: number): void {
-    if (this.actionBusy() !== null) return;
-    this.actionBusy.set(id);
+  askResend(inv: AdminInvitationView): void {
+    if (this.resendBusy() || this.cancelBusy()) return;
+    this.resendError.set(null);
+    this.resendTarget.set(inv);
+  }
 
-    this.api.resendInvitation(id).subscribe({
+  closeResend(): void {
+    if (this.resendBusy()) return;
+    this.resendTarget.set(null);
+    this.resendError.set(null);
+  }
+
+  confirmResend(): void {
+    const inv = this.resendTarget();
+    if (!inv || this.resendBusy()) return;
+    this.resendBusy.set(true);
+    this.resendError.set(null);
+
+    this.api.resendInvitation(inv.id).subscribe({
       next: () => {
-        this.actionBusy.set(null);
+        this.resendBusy.set(false);
+        this.resendTarget.set(null);
         this.notices.toast('Convite reenviado com sucesso.');
         this.load();
       },
       error: (err: unknown) => {
-        this.actionBusy.set(null);
-        this.notices.toast(messageFor(toProblem(err)));
+        this.resendBusy.set(false);
+        this.resendError.set(messageFor(toProblem(err)));
       },
     });
   }
 
   askCancel(inv: AdminInvitationView): void {
-    if (this.actionBusy() !== null) return;
+    if (this.resendBusy() || this.cancelBusy()) return;
     this.cancelError.set(null);
     this.cancelTarget.set(inv);
   }

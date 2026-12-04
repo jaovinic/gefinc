@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, signal }
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { EmailConfig, EmailDelivery, EmailFailureReason, EmailKind, EmailTestResult } from '@gefinc/core-models';
-import { EmptyView, ErrorView, Icon, LoadingView, NoticeService, Select, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
+import { ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, Select, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
 import type { Subscription } from 'rxjs';
 import { AdminApi, type AdminEmailDeliveryParams } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
@@ -52,7 +52,7 @@ interface StatusBadge {
  */
 @Component({
   selector: 'gef-admin-email-page',
-  imports: [EmptyView, ErrorView, FormsModule, Icon, LoadingView, RouterLink, Select],
+  imports: [ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, RouterLink, Select],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-6" aria-labelledby="email-heading">
@@ -157,8 +157,8 @@ interface StatusBadge {
                     </td>
                     <td class="text-right">
                       @if (canResend(item)) {
-                        <button type="button" class="gef-btn-sm" data-testid="resend" [disabled]="resendingId() === item.id" (click)="resend(item)">
-                          {{ resendingId() === item.id ? 'Reenviando…' : 'Reenviar' }}
+                        <button type="button" class="gef-btn-sm" data-testid="resend" [disabled]="resendBusy()" (click)="askResend(item)">
+                          Reenviar
                         </button>
                       }
                     </td>
@@ -181,6 +181,25 @@ interface StatusBadge {
         }
       </div>
     </section>
+
+    <gef-confirm-dialog
+      data-testid="resend-dialog"
+      [open]="resendTarget() !== null"
+      heading="Reenviar redefinição de senha"
+      confirmLabel="Reenviar redefinição"
+      confirmIcon="mail"
+      busyLabel="Reenviando…"
+      cancelLabel="Voltar"
+      tone="primary"
+      [busy]="resendBusy()"
+      [error]="resendError()"
+      (confirmed)="confirmResend()"
+      (cancelled)="closeResend()"
+    >
+      <p>
+        Um novo link de redefinição será enviado para <strong class="text-gefinc-text">{{ resendTarget()?.recipient?.label }}</strong>. Qualquer link de redefinição enviado antes deixa de funcionar, inclusive o de um e-mail que o usuário já tenha recebido.
+      </p>
+    </gef-confirm-dialog>
   `,
 })
 export class EmailPage implements OnInit, OnDestroy {
@@ -210,7 +229,9 @@ export class EmailPage implements OnInit, OnDestroy {
   protected readonly loadOffline = signal(false);
   protected readonly moreError = signal<string | null>(null);
   protected readonly announcement = signal('');
-  protected readonly resendingId = signal<number | null>(null);
+  protected readonly resendTarget = signal<EmailDelivery | null>(null);
+  protected readonly resendBusy = signal(false);
+  protected readonly resendError = signal<string | null>(null);
   protected readonly actionMessage = signal('');
 
   private request: Subscription | null = null;
@@ -332,22 +353,41 @@ export class EmailPage implements OnInit, OnDestroy {
     return item.kind === 'PASSWORD_RESET' && item.status === 'FAILED' && item.recipient.userId != null;
   }
 
-  protected resend(item: EmailDelivery): void {
-    if (this.resendingId() !== null) {
+  protected askResend(item: EmailDelivery): void {
+    if (this.resendBusy()) {
       return;
     }
-    this.resendingId.set(item.id);
+    this.resendError.set(null);
+    this.resendTarget.set(item);
+  }
+
+  protected closeResend(): void {
+    if (this.resendBusy()) {
+      return;
+    }
+    this.resendTarget.set(null);
+    this.resendError.set(null);
+  }
+
+  protected confirmResend(): void {
+    const item = this.resendTarget();
+    if (!item || this.resendBusy()) {
+      return;
+    }
+    this.resendBusy.set(true);
+    this.resendError.set(null);
     this.actionMessage.set('');
     this.resendRequest = this.api.resendEmailDelivery(item.id).subscribe({
       next: () => {
-        this.resendingId.set(null);
+        this.resendBusy.set(false);
+        this.resendTarget.set(null);
         this.actionMessage.set('Redefinição reenviada com um novo link.');
         this.notices.toast('Redefinição reenviada.');
         this.load();
       },
       error: (error: unknown) => {
-        this.resendingId.set(null);
-        this.actionMessage.set(messageFor(toProblem(error)));
+        this.resendBusy.set(false);
+        this.resendError.set(messageFor(toProblem(error)));
       },
     });
   }
