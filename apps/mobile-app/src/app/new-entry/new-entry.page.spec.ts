@@ -859,6 +859,20 @@ describe('NewEntryPage - parcelamento no cartão', () => {
       expect(TestBed.inject(NoticeService).toasts()[0].message).toBe('Salvo no aparelho; será enviado quando houver conexão.');
     });
 
+    it('com conexão e fila por manutenção, o aviso é o de sistema em manutenção', async () => {
+      const { el, http, fixture } = await setupOffline(true);
+      type(el, 'gef-money-input input', '2550');
+      submit(el);
+      const post = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+      TestBed.inject(OfflineState).queued('maintenance');
+      post.flush({}, { status: 202, statusText: 'Accepted' });
+      await fixture.whenStable();
+
+      expect(TestBed.inject(NoticeService).toasts()[0].message).toBe(
+        'Sistema em manutenção. Lançamento guardado no aparelho; será enviado assim que o sistema voltar.',
+      );
+    });
+
     it('com conexão e envio direto, o aviso continua sendo o de registrado', async () => {
       const { el, http, fixture } = await setupOffline(true);
       type(el, 'gef-money-input input', '2550');

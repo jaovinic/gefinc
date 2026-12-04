@@ -10,7 +10,11 @@ export class OfflineState {
   /** Cresce a cada operação que foi para a fila no aparelho em vez de ir ao servidor. */
   readonly queuedCount = signal(0);
 
-  queued(): void {
+  /** Motivo da última operação enfileirada: sem conexão ou sistema em manutenção. */
+  readonly lastQueueReason = signal<'offline' | 'maintenance'>('offline');
+
+  queued(reason: 'offline' | 'maintenance' = 'offline'): void {
+    this.lastQueueReason.set(reason);
     this.queuedCount.update((n) => n + 1);
   }
 

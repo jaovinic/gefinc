@@ -126,7 +126,7 @@ describe('PendingListPage (pendências de envio)', () => {
       const waiting = el.querySelector('[data-testid="waiting"]') as HTMLElement;
       expect(waiting.textContent).toContain('Editar lançamento 9 (valor R$ 20,00)');
       expect(waiting.textContent).toContain('Excluir lançamento do grupo 4');
-      expect(waiting.textContent).toContain('Será enviado quando houver conexão.');
+      expect(waiting.textContent).toContain('Será enviado assim que houver conexão e o sistema estiver disponível.');
       expect(waiting.textContent).not.toContain('há mais de 6 dias');
     });
 
