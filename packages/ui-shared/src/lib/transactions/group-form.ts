@@ -7,6 +7,7 @@ import { AccountPicker } from '../accounts/account-picker';
 import { DateField } from '../date-field/date-field';
 import { AmountModeSwitch } from './amount-mode-switch';
 import { MoneyInput } from '../money-input/money-input';
+import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
 import { incomeDateHint } from './income-hint';
 import { KindSwitch } from './kind-switch';
@@ -37,7 +38,7 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
-  imports: [AccountPicker, AmountModeSwitch, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, Select],
+  imports: [AccountPicker, AmountModeSwitch, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4 gef-card gef-form-card" novalidate>
       <h2 class="text-title-md font-semibold">Novo lançamento</h2>
@@ -110,15 +111,12 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
         @if (recurrence() === 'INSTALLMENT') {
           <div>
             <label class="gef-label" for="totalInstallments">Quantidade de parcelas</label>
-            <input
-              id="totalInstallments"
-              class="gef-input"
-              type="number"
-              min="1"
-              max="120"
+            <gef-number-input
+              inputId="totalInstallments"
+              [maxLength]="3"
               formControlName="totalInstallments"
-              [attr.aria-invalid]="installmentsInvalid() ? 'true' : null"
-              [attr.aria-describedby]="installmentsInvalid() ? 'totalInstallments-error' : null"
+              [ariaInvalid]="installmentsInvalid()"
+              [ariaDescribedBy]="installmentsInvalid() ? 'totalInstallments-error' : null"
             />
             @if (installmentsInvalid()) {
               <p id="totalInstallments-error" class="gef-field-error" role="alert">Informe de 1 a 120 parcelas.</p>
@@ -254,7 +252,13 @@ export class GroupForm implements OnInit {
     return this.amountMode() === 'INSTALLMENT' ? 'Valor da parcela' : 'Valor total';
   });
   /** Total que vai ao servidor: no modo parcela, valor × quantidade (centavos em bigint). */
-  private readonly installmentTotal = computed(() => effectiveTotal(this.amount(), this.count(), this.amountMode()));
+  private readonly installmentTotal = computed(() => {
+    const count = this.count();
+    if (!Number.isInteger(count) || count < 1) {
+      return null;
+    }
+    return effectiveTotal(this.amount(), count, this.amountMode());
+  });
   protected readonly cardSelected = computed(() => this.selectedAccount()?.type === 'CREDIT_CARD');
   /** Aviso no campo de valor quando o total não cobre um centavo por parcela. */
   protected readonly amountError = computed(() => {
@@ -406,7 +410,7 @@ export class GroupForm implements OnInit {
       }
     });
     this.form.controls.totalAmount.valueChanges.subscribe((v) => this.amount.set(v));
-    this.form.controls.totalInstallments.valueChanges.subscribe((v) => this.count.set(Number(v)));
+    this.form.controls.totalInstallments.valueChanges.subscribe((v) => this.count.set(v === null ? 0 : Number(v)));
     this.form.controls.firstDueDate.valueChanges.subscribe((v) => this.firstDueDate.set(v));
   }
 

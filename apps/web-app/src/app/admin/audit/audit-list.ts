@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, On
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { AuditAction, AuditEntry, AuditResult } from '@gefinc/core-models';
-import { DateField, EmptyView, ErrorView, Icon, LoadingView, Select, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
+import { DateField, EmptyView, ErrorView, Icon, LoadingView, NumberInput, Select, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
 import type { Subscription } from 'rxjs';
 import { AdminApi, type AdminAuditListParams } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
@@ -71,7 +71,7 @@ interface ResultBadge {
  */
 @Component({
   selector: 'gef-admin-audit-list',
-  imports: [AuditDetail, DateField, EmptyView, ErrorView, FormsModule, Icon, LoadingView, RouterLink, Select],
+  imports: [AuditDetail, DateField, EmptyView, ErrorView, FormsModule, Icon, LoadingView, NumberInput, RouterLink, Select],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4" aria-labelledby="audit-heading">
@@ -96,26 +96,22 @@ interface ResultBadge {
         />
         <div>
           <label class="gef-label" [attr.for]="actorIdInput">Autor (ID)</label>
-          <input
-            type="number"
-            min="1"
-            class="gef-input"
-            [id]="actorIdInput"
-            [value]="actorId()"
-            (change)="onActorId($event)"
-            data-testid="filter-actor"
+          <gef-number-input
+            [inputId]="actorIdInput"
+            inputTestId="filter-actor"
+            [ngModel]="actorId()"
+            (ngModelChange)="actorId.set($event)"
+            (committed)="onActorId($event)"
           />
         </div>
         <div>
           <label class="gef-label" [attr.for]="targetIdInput">Alvo (ID do usuário)</label>
-          <input
-            type="number"
-            min="1"
-            class="gef-input"
-            [id]="targetIdInput"
-            [value]="targetUserId()"
-            (change)="onTargetUserId($event)"
-            data-testid="filter-target"
+          <gef-number-input
+            [inputId]="targetIdInput"
+            inputTestId="filter-target"
+            [ngModel]="targetUserId()"
+            (ngModelChange)="targetUserId.set($event)"
+            (committed)="onTargetUserId($event)"
           />
         </div>
       </div>
@@ -231,6 +227,7 @@ export class AuditList implements OnInit, OnDestroy {
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('resultsHeading');
   private readonly dateFields = viewChildren(DateField);
+  private readonly numberInputs = viewChildren(NumberInput);
 
   protected readonly fromId = `admin-audit-from-${nextId++}`;
   protected readonly toId = `admin-audit-to-${nextId++}`;
@@ -243,8 +240,8 @@ export class AuditList implements OnInit, OnDestroy {
   protected readonly result = signal<'' | AuditResult>('');
   protected readonly fromDate = signal('');
   protected readonly toDate = signal('');
-  protected readonly actorId = signal('');
-  protected readonly targetUserId = signal('');
+  protected readonly actorId = signal<number | null>(null);
+  protected readonly targetUserId = signal<number | null>(null);
 
   protected readonly items = signal<AuditEntry[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
@@ -295,13 +292,13 @@ export class AuditList implements OnInit, OnDestroy {
     this.load();
   }
 
-  protected onActorId(event: Event): void {
-    this.actorId.set((event.target as HTMLInputElement).value.trim());
+  protected onActorId(value: number | null): void {
+    this.actorId.set(value);
     this.load();
   }
 
-  protected onTargetUserId(event: Event): void {
-    this.targetUserId.set((event.target as HTMLInputElement).value.trim());
+  protected onTargetUserId(value: number | null): void {
+    this.targetUserId.set(value);
     this.load();
   }
 
@@ -312,8 +309,9 @@ export class AuditList implements OnInit, OnDestroy {
     this.toDate.set('');
     // Texto parcial ("12/0") já deixa o sinal em '': o [ngModel] não muda e não reescreveria o campo.
     this.dateFields().forEach((field) => field.writeValue(''));
-    this.actorId.set('');
-    this.targetUserId.set('');
+    this.actorId.set(null);
+    this.targetUserId.set(null);
+    this.numberInputs().forEach((field) => field.writeValue(null));
     this.load();
   }
 
@@ -407,12 +405,12 @@ export class AuditList implements OnInit, OnDestroy {
     if (to) {
       params.to = to;
     }
-    const actor = Number(this.actorId());
-    if (this.actorId() && Number.isInteger(actor) && actor > 0) {
+    const actor = this.actorId();
+    if (actor !== null && Number.isInteger(actor) && actor > 0) {
       params.actorId = actor;
     }
-    const target = Number(this.targetUserId());
-    if (this.targetUserId() && Number.isInteger(target) && target > 0) {
+    const target = this.targetUserId();
+    if (target !== null && Number.isInteger(target) && target > 0) {
       params.targetUserId = target;
     }
     return params;

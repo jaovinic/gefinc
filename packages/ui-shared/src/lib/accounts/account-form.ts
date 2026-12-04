@@ -6,6 +6,7 @@ import { AccountsApi, messageFor, toProblem } from '../api';
 import { ColorSwatch } from '../color-swatch/color-swatch';
 import { Icon } from '../icons/icon';
 import { MoneyInput } from '../money-input/money-input';
+import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
 import { ACCOUNT_COLORS, accountColor } from './account-colors';
 import { IconPicker } from './icon-picker';
@@ -66,7 +67,7 @@ function openingToField(opening: string | undefined): { amount: string | null; s
 @Component({
   selector: 'gef-account-form',
   host: { class: 'block' },
-  imports: [ReactiveFormsModule, ColorSwatch, Icon, IconPicker, AccountPicker, MoneyInput, Select],
+  imports: [ReactiveFormsModule, ColorSwatch, Icon, IconPicker, AccountPicker, MoneyInput, NumberInput, Select],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
       @if (error(); as message) {
@@ -127,14 +128,14 @@ function openingToField(opening: string | undefined): { amount: string | null; s
           </div>
           <div>
             <label class="gef-label" for="closingDay">Dia de fechamento da fatura</label>
-            <input id="closingDay" class="gef-input" type="number" min="1" max="31" formControlName="closingDay" />
+            <gef-number-input inputId="closingDay" [maxLength]="2" formControlName="closingDay" />
             @if (submitted() && form.errors?.['closingDay']) {
               <p class="gef-field-error">Informe um dia entre 1 e 31.</p>
             }
           </div>
           <div>
             <label class="gef-label" for="dueDay">Dia de vencimento da fatura</label>
-            <input id="dueDay" class="gef-input" type="number" min="1" max="31" formControlName="dueDay" />
+            <gef-number-input inputId="dueDay" [maxLength]="2" formControlName="dueDay" />
             @if (submitted() && form.errors?.['dueDay']) {
               <p class="gef-field-error">Informe um dia entre 1 e 31.</p>
             }

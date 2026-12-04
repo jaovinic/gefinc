@@ -155,8 +155,12 @@ describe('AuditList', () => {
     byTo.flush(page([entryRefused]));
     await settle(fixture);
 
+    expect(el.querySelector('input[type="number"]')).toBeNull();
     const actorInput = el.querySelector('[data-testid="filter-actor"]') as HTMLInputElement;
     actorInput.value = '2';
+    actorInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    http.expectNone((r) => r.url.endsWith('/admin/audit'));
     actorInput.dispatchEvent(new Event('change'));
     const byActor = listRequest();
     expect(byActor.request.params.get('actorId')).toBe('2');
