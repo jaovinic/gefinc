@@ -564,7 +564,7 @@ Fazer isso na **Borda da Cloudflare (CDN Edge)** via **Redirect Rules** garante 
    - **Rule name:** `Redirecionar Celular para m.gefinc.tech`
    - Em **When incoming requests match...**, selecione **Custom filter expression** e clique em **Edit expression**:
      ```text
-     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone")
+     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone") and not (http.request.uri.query contains "view=desktop" or http.cookie contains "gefinc_view=desktop")
      ```
    - Em **Then... (URL Redirect)**:
      - **Type:** `Dynamic`
@@ -602,6 +602,7 @@ Quando o usuário toca em "Para computador" no Chrome ou Safari, o navegador nã
 - **Acesso normal no celular:** O usuário acessa `app.gefinc.tech` -> Regra 1 ativa -> redireciona para `m.gefinc.tech`. Em `m.gefinc.tech`, o User-Agent é mobile, logo a Regra 2 **não** ativa (o usuário navega normalmente).
 - **Ativação de "Site para computador":** No menu do navegador mobile, o usuário ativa "Para computador". O navegador recarrega `m.gefinc.tech` com User-Agent de computador -> Regra 2 ativa -> redireciona para `app.gefinc.tech`. Em `app.gefinc.tech`, a Regra 1 **não** ativa porque o User-Agent agora é de desktop.
 - **Desativação de "Site para computador":** Se o usuário desmarcar a opção, o navegador recarrega `app.gefinc.tech` com User-Agent mobile -> Regra 1 ativa -> volta suavemente para `m.gefinc.tech`.
+- **Alternador explícito "Versão Desktop" (`view=desktop`):** No navegador do celular (nunca no APK nativo), o menu "Mais" de `m.gefinc.tech` exibe o link **"Versão Desktop"** apontando para `https://app.gefinc.tech/?view=desktop`. A Regra 1 ignora a requisição por causa de `view=desktop`; ao carregar, o web-app grava o cookie `gefinc_view=desktop` (30 dias, `Domain=.gefinc.tech`, `SameSite=Lax`, `Secure`) e remove o parâmetro da URL. Nas visitas seguintes em `app.gefinc.tech`, a Regra 1 continua liberando o acesso enquanto o cookie existir. Para voltar, basta tocar em **"Versão mobile"** no rodapé do menu lateral do web-app, que expira o cookie e redireciona para `https://m.gefinc.tech`.
 
 ---
 
