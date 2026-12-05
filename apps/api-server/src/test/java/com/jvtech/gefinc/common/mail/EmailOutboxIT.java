@@ -139,24 +139,37 @@ class EmailOutboxIT extends IntegrationTestBase {
 
   @Test
   void executorSaturadoNaoPerdeOEmailEOAgendadorEntrega() throws Exception {
+    int workers = mailExecutor.getMaxPoolSize();
+    CountDownLatch started = new CountDownLatch(workers);
     CountDownLatch release = new CountDownLatch(1);
-    double droppedBefore = counter(MailMetrics.DROPPED, "reason", "queue_full");
-    // Ocupa as 2 threads e as 100 vagas da fila do mailExecutor para forçar rejeição do listener.
-    int capacity =
-        mailExecutor.getMaxPoolSize()
-            + mailExecutor.getThreadPoolExecutor().getQueue().remainingCapacity();
-    for (int i = 0; i < capacity; i++) {
-      mailExecutor.execute(
-          () -> {
-            try {
-              release.await(15, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-              Thread.currentThread().interrupt();
-            }
-          });
-    }
+    Runnable block =
+        () -> {
+          try {
+            release.await(15, TimeUnit.SECONDS);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        };
 
     try {
+      // 1. Ocupa deterministicamente todas as threads do pool e aguarda iniciarem.
+      for (int i = 0; i < workers; i++) {
+        mailExecutor.execute(
+            () -> {
+              started.countDown();
+              block.run();
+            });
+      }
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // 2. Preenche todas as vagas restantes da fila antes de medir droppedBefore.
+      int queueSlots = mailExecutor.getThreadPoolExecutor().getQueue().remainingCapacity();
+      for (int i = 0; i < queueSlots; i++) {
+        mailExecutor.execute(block);
+      }
+
+      double droppedBefore = counter(MailMetrics.DROPPED, "reason", "queue_full");
+
       mockMvc
           .perform(
               post("/auth/password-reset/request")
@@ -164,7 +177,7 @@ class EmailOutboxIT extends IntegrationTestBase {
                   .content(objectMapper.writeValueAsString(Map.of("email", EMAIL))))
           .andExpect(status().isAccepted());
 
-      assertThat(counter(MailMetrics.DROPPED, "reason", "queue_full")).isGreaterThan(droppedBefore);
+      assertThat(counter(MailMetrics.DROPPED, "reason", "queue_full")).isEqualTo(droppedBefore + 1);
       assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox", Integer.class))
           .isEqualTo(1);
       assertThat(GREEN_MAIL.getReceivedMessages()).isEmpty();
@@ -344,6 +357,60 @@ class EmailOutboxIT extends IntegrationTestBase {
     assertThat(((Timestamp) row.get("locked_until")).toInstant()).isEqualTo(secondWorkerLease);
     assertThat(row).containsEntry("attempts", 2);
     assertThat(row.get("last_failure")).isNull();
+  }
+
+  @Test
+  void novoPedidoDuranteEnvioEmVooNaoEhApagadoPeloWorkerAnteriorEEhEntregue() throws Exception {
+    CountDownLatch inFlight = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (calls.incrementAndGet() == 1) {
+                inFlight.countDown();
+                release.await(10, TimeUnit.SECONDS);
+              }
+              return invocation.callRealMethod();
+            })
+        .when(sender)
+        .send(any(SimpleMailMessage.class));
+
+    Instant now = clock.instant();
+    insertPendingRow(now, now.plus(Duration.ofMinutes(30)), now);
+
+    ExecutorService pool = Executors.newSingleThreadExecutor();
+    try {
+      Future<Integer> firstWorker = pool.submit(() -> emailOutboxWorker.drainOnce());
+      assertThat(inFlight.await(5, TimeUnit.SECONDS)).isTrue();
+
+      // Chega um segundo pedido para o mesmo (user_id, kind) enquanto o 1º ainda está no SMTP.
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(
+              status ->
+                  outboxRepository.enqueue(
+                      MailKind.PASSWORD_RESET.name(),
+                      userId,
+                      now.plusSeconds(1),
+                      now.plus(Duration.ofMinutes(30))));
+
+      release.countDown();
+      assertThat(firstWorker.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+    } finally {
+      pool.shutdownNow();
+    }
+
+    // O 1º worker não apagou o novo pedido (locked_until foi zerado pelo enqueue).
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox", Integer.class))
+        .isEqualTo(1);
+
+    // Próximo ciclo envia o 2º e-mail.
+    clock.advance(Duration.ofSeconds(2));
+    assertThat(emailOutboxWorker.drainOnce()).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM email_outbox", Integer.class)).isZero();
+    assertThat(GREEN_MAIL.waitForIncomingEmail(5000, 2)).isTrue();
+    assertThat(GREEN_MAIL.getReceivedMessages()).hasSize(2);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM email_deliveries", Integer.class))
+        .isEqualTo(2);
   }
 
   @Test

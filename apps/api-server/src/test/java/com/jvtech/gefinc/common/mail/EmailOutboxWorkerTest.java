@@ -138,7 +138,7 @@ class EmailOutboxWorkerTest {
 
     assertThat(claimed).isEqualTo(1);
     assertThat(sender.attempts).hasValue(1);
-    verify(outbox).deleteById(1L);
+    verify(outbox).deleteByIdAndLease(1L, START.plusSeconds(60));
     verify(outbox, never()).reschedule(eq(1L), any(), any(), any());
     assertThat(listener.outcomes).containsExactly(MailOutcome.sent(1));
     assertThat(registry.find(MailMetrics.FAILED).counters()).isEmpty();
@@ -173,7 +173,7 @@ class EmailOutboxWorkerTest {
             expectedLease,
             START.plusSeconds(120),
             MailFailureReason.TRANSIENT_EXHAUSTED.name());
-    verify(outbox, never()).deleteById(1L);
+    verify(outbox, never()).deleteByIdAndLease(eq(1L), any());
     assertThat(listener.outcomes).isEmpty();
     assertThat(counter(MailMetrics.OUTBOX_RETRIED, "reason", "transient_exhausted")).isEqualTo(3);
     assertThat(registry.find(MailMetrics.FAILED).counters()).isEmpty();
@@ -207,7 +207,7 @@ class EmailOutboxWorkerTest {
 
     worker(sender).drainOnce();
 
-    verify(outbox).deleteById(1L);
+    verify(outbox).deleteByIdAndLease(1L, START.plusSeconds(60));
     verify(outbox, never()).reschedule(eq(1L), any(), any(), any());
     assertThat(counter(MailMetrics.FAILED, "reason", "retries_exhausted")).isEqualTo(1);
     assertThat(listener.outcomes)
@@ -225,8 +225,8 @@ class EmailOutboxWorkerTest {
 
     worker(sender).drainOnce();
 
-    verify(outbox).deleteById(1L);
-    verify(outbox).deleteById(2L);
+    verify(outbox).deleteByIdAndLease(1L, START.plusSeconds(60));
+    verify(outbox).deleteByIdAndLease(2L, START.plusSeconds(60));
     verify(outbox, never()).reschedule(any(Long.class), any(), any(), any());
     assertThat(counter(MailMetrics.FAILED, "reason", "authentication")).isEqualTo(1);
     assertThat(counter(MailMetrics.FAILED, "reason", "permanent_rejection")).isEqualTo(1);
@@ -244,7 +244,7 @@ class EmailOutboxWorkerTest {
 
     worker(sender).drainOnce();
 
-    verify(outbox).deleteById(1L);
+    verify(outbox).deleteByIdAndLease(1L, START.plusSeconds(60));
     verifyNoInteractions(passwordResetService);
     assertThat(sender.attempts).hasValue(0);
     assertThat(listener.outcomes).isEmpty();
@@ -260,7 +260,7 @@ class EmailOutboxWorkerTest {
 
     worker(sender).drainOnce();
 
-    verify(outbox).deleteById(1L);
+    verify(outbox).deleteByIdAndLease(1L, START.plusSeconds(60));
     assertThat(sender.attempts).hasValue(0);
     assertThat(listener.outcomes).isEmpty();
     assertThat(counter(MailMetrics.OUTBOX_EXPIRED)).isEqualTo(1);
@@ -277,7 +277,7 @@ class EmailOutboxWorkerTest {
     int claimed = worker(sender).drainOnce();
 
     assertThat(claimed).isEqualTo(2);
-    verify(outbox).deleteById(2L);
+    verify(outbox).deleteByIdAndLease(2L, START.plusSeconds(60));
     assertThat(listener.outcomes).containsExactly(MailOutcome.sent(1));
   }
 
