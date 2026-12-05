@@ -6,7 +6,7 @@ import { API_BASE_URL, NoticeService } from '@gefinc/ui-shared';
 import { NetworkStatus } from './network-status';
 import { BYPASS_OFFLINE } from './offline-context';
 import { NewPendingOp, PENDING_SCHEMA, PendingEntity, PendingOp, PendingQueue, followsVersion } from './pending-queue';
-import { SEND_TIMEOUT_MS, SyncEngine } from './sync-engine';
+import { MAX_RETRY_AFTER_MS, SEND_TIMEOUT_MS, SyncEngine, parseRetryAfterMs } from './sync-engine';
 
 const API = 'http://api.test/api/v1';
 
@@ -459,5 +459,64 @@ describe('SyncEngine (envio das operações pendentes)', () => {
 
     expect(await done).toEqual({ sent: 2, rejected: 0, stopped: null });
     expect(queue.ops()).toEqual([]);
+  });
+
+  describe('Retry-After em 429 e 503', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('parseRetryAfterMs interpreta segundos, HTTP-date, data no passado e valores inválidos', () => {
+      const now = Date.UTC(2026, 11, 4, 12, 0, 0);
+      expect(parseRetryAfterMs('120', now)).toBe(120_000);
+      expect(parseRetryAfterMs('0', now)).toBe(0);
+      expect(parseRetryAfterMs('Fri, 04 Dec 2026 12:01:30 GMT', now)).toBe(90_000);
+      expect(parseRetryAfterMs('Fri, 04 Dec 2026 11:59:00 GMT', now)).toBe(0);
+      expect(parseRetryAfterMs('', now)).toBeNull();
+      expect(parseRetryAfterMs(null, now)).toBeNull();
+      expect(parseRetryAfterMs('invalido', now)).toBeNull();
+      expect(parseRetryAfterMs('-5', now)).toBeNull();
+    });
+
+    it('respeita Retry-After em segundos maior que o backoff', async () => {
+      jest.useFakeTimers();
+      await queue.enqueue(create('A'));
+
+      const done = engine.flush();
+      await jest.advanceTimersByTimeAsync(0);
+      http.expectOne(`${API}/transaction-groups`).flush({}, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '10' } });
+      expect((await done).stopped).toBe('retry');
+
+      await jest.advanceTimersByTimeAsync(9_999);
+      http.expectNone(`${API}/transaction-groups`);
+      await jest.advanceTimersByTimeAsync(2);
+      http.expectOne(`${API}/transaction-groups`).flush({}, { status: 201, statusText: 'Created' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(queue.ops()).toEqual([]);
+    });
+
+    it('limita Retry-After ao teto MAX_RETRY_AFTER_MS e usa backoff quando Retry-After é menor', async () => {
+      jest.useFakeTimers();
+      await queue.enqueue(create('A'));
+
+      // Acima do teto (1 hora -> teto de 15 min)
+      const first = engine.flush();
+      await jest.advanceTimersByTimeAsync(0);
+      http.expectOne(`${API}/transaction-groups`).flush({}, { status: 503, statusText: 'Unavailable', headers: { 'Retry-After': '3600' } });
+      await first;
+
+      await jest.advanceTimersByTimeAsync(MAX_RETRY_AFTER_MS - 1);
+      http.expectNone(`${API}/transaction-groups`);
+      await jest.advanceTimersByTimeAsync(2);
+
+      // Menor que o backoff (2ª tentativa tem backoff de 4s; Retry-After de 1s não reduz)
+      http.expectOne(`${API}/transaction-groups`).flush({}, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '1' } });
+      await jest.advanceTimersByTimeAsync(0);
+
+      await jest.advanceTimersByTimeAsync(3_999);
+      http.expectNone(`${API}/transaction-groups`);
+      await jest.advanceTimersByTimeAsync(2);
+      http.expectOne(`${API}/transaction-groups`).flush({}, { status: 201, statusText: 'Created' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(queue.ops()).toEqual([]);
+    });
   });
 });

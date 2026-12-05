@@ -19,9 +19,33 @@ export interface SyncResult {
  * operação volta a pendente e é repetida depois, com a mesma chave (o servidor não duplica).
  */
 export const SEND_TIMEOUT_MS = 30_000;
+/** Teto para o cabeçalho `Retry-After` (15 minutos), evitando travar o sync indefinidamente. */
+export const MAX_RETRY_AFTER_MS = 15 * 60_000;
 
 const BASE_DELAY_MS = 2_000;
 const MAX_DELAY_MS = 60_000;
+
+/**
+ * Interpreta o cabeçalho HTTP `Retry-After` em milissegundos (inteiros em segundos ou HTTP-date).
+ * Retorna `null` se ausente ou inválido; datas no passado retornam `0`.
+ */
+export function parseRetryAfterMs(header: string | null, nowMs = Date.now()): number | null {
+  if (!header) {
+    return null;
+  }
+  const trimmed = header.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (/^-?\d+$/.test(trimmed)) {
+    return trimmed.startsWith('-') ? null : Number(trimmed) * 1_000;
+  }
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) {
+    return null;
+  }
+  return Math.max(0, parsed - nowMs);
+}
 
 /**
  * Envia as operações pendentes na ordem em que foram feitas. Cada uma leva a própria chave de
@@ -59,6 +83,7 @@ export class SyncEngine {
     let sent = 0;
     let rejected = 0;
     let stopped: SyncResult['stopped'] = null;
+    let retryAfterMs: number | null = null;
     try {
       // Sempre a primeira pendente da fila: o que for enfileirado durante o envio sai na mesma rodada.
       for (;;) {
@@ -99,6 +124,9 @@ export class SyncEngine {
           }
           if (isTemporary(problem.status, problem.code)) {
             await this.queue.markPending(op.id);
+            if (problem.status === 429 || problem.status === 503) {
+              retryAfterMs = parseRetryAfterMs(error.headers.get('Retry-After'));
+            }
             stopped = 'retry';
             break;
           }
@@ -115,7 +143,7 @@ export class SyncEngine {
     // "Sem conexão" com o aparelho ainda conectado (portal cativo, sem dados): nada avisará quando a internet
     // voltar, então tenta de novo sozinho. Com o aparelho desconectado, a volta da conexão dispara o envio.
     if (stopped === 'retry' || (stopped === 'offline' && this.network.online())) {
-      this.scheduleRetry();
+      this.scheduleRetry(retryAfterMs);
     } else {
       this.attempts = 0;
     }
@@ -135,9 +163,11 @@ export class SyncEngine {
     }
   }
 
-  private scheduleRetry(): void {
+  private scheduleRetry(retryAfterMs: number | null = null): void {
     this.attempts++;
-    const delay = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** (this.attempts - 1));
+    const backoff = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** (this.attempts - 1));
+    const delay =
+      retryAfterMs !== null ? Math.min(MAX_RETRY_AFTER_MS, Math.max(backoff, retryAfterMs)) : backoff;
     this.retryTimer = setTimeout(() => void this.flush(), delay);
   }
 
