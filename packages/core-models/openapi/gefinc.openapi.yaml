@@ -3152,6 +3152,16 @@ components:
               accountId: { type: integer, format: int64 }
               name: { type: string }
               amount: { $ref: '#/components/schemas/Money' }
+        byStoreCredit:
+          type: array
+          description: "Despesas do mês agrupadas por conta de crediário (`STORE_CREDIT`), ordenadas por valor decrescente e nome. Campo aditivo: cópias locais antigas podem não trazê-lo (trate como lista vazia)."
+          items:
+            type: object
+            required: [accountId, name, amount]
+            properties:
+              accountId: { type: integer, format: int64 }
+              name: { type: string }
+              amount: { $ref: '#/components/schemas/Money' }
     AccountBalance:
       type: object
       required: [accountId, name, type, active, includeInBalance, balance, openingBalance]

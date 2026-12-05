@@ -15,14 +15,14 @@ import { ChartSlice } from './chart-slice';
   host: { class: 'block' },
   imports: [Icon],
   template: `
-    <ul class="space-y-4" aria-label="Legenda do gráfico por cartão" data-testid="card-share">
+    <ul class="space-y-4" [attr.aria-label]="listLabel()" [attr.data-testid]="testId()">
       @for (row of rows(); track row.label) {
-        <li data-testid="card-share-row">
+        <li [attr.data-testid]="testId() + '-row'">
           <div class="mb-1.5 flex items-center justify-between gap-3">
             <span class="flex min-w-0 items-center gap-2">
               <span
                 class="gef-account-tile"
-                [class.text-gefinc-accent]="!row.tile"
+                [class]="row.tile ? '' : defaultTileTone()"
                 [attr.data-color]="row.tile"
                 [style.background-color]="row.tile"
                 [style.color]="row.mark"
@@ -37,7 +37,7 @@ import { ChartSlice } from './chart-slice';
             <div
               class="h-2.5 flex-1 overflow-hidden rounded-full bg-gefinc-bg"
               role="img"
-              [attr.aria-label]="row.label + ': ' + row.percent + '% do total em cartões'"
+              [attr.aria-label]="row.label + ': ' + row.percent + '% ' + barAriaSuffix()"
             >
               <div class="h-full rounded-full" [style.width.%]="row.width" [style.background]="row.color"></div>
             </div>
@@ -48,7 +48,7 @@ import { ChartSlice } from './chart-slice';
     </ul>
     @if (rows().length > 1) {
       <p class="mt-4 flex items-center justify-between border-t border-gefinc-border pt-3 text-body-base text-gefinc-muted">
-        <span>Total nos cartões</span>
+        <span>{{ totalLabel() }}</span>
         <span class="financial-value font-semibold text-gefinc-text">{{ total() }}</span>
       </p>
     }
@@ -56,18 +56,25 @@ import { ChartSlice } from './chart-slice';
 })
 export class CardBars {
   readonly slices = input.required<ChartSlice[]>();
+  readonly listLabel = input('Legenda do gráfico por cartão');
+  readonly totalLabel = input('Total nos cartões');
+  readonly barAriaSuffix = input('do total em cartões');
+  readonly defaultIcon = input('card');
+  readonly defaultTileTone = input('text-gefinc-accent');
+  readonly testId = input('card-share');
 
   private readonly sum = computed(() => this.slices().reduce((acc, s) => acc + Number(s.value), 0));
 
   protected readonly total = computed(() => formatBRL(this.sum().toFixed(2)));
   protected readonly rows = computed(() => {
     const sum = this.sum();
+    const fallbackIcon = this.defaultIcon();
     return this.slices().map((s) => {
       const share = sum > 0 ? (Number(s.value) / sum) * 100 : 0;
       const tile = accountColor(s.colorHex);
       return {
         label: s.label,
-        icon: s.icon ?? 'card',
+        icon: s.icon ?? fallbackIcon,
         /** Cor personalizada da conta (ou `null`: tile no visual padrão). */
         tile,
         mark: tile ? markColor(tile) : null,

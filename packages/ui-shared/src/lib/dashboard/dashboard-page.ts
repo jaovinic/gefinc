@@ -100,6 +100,28 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     <p class="text-body-base text-gefinc-muted">Nenhum gasto em cartão neste mês.</p>
                   }
                 </div>
+                <div class="gef-card p-4">
+                  <h2 class="mb-3 text-title-md font-semibold">Distribuição por crediário</h2>
+                  @if (storeCreditSlices().length > 0) {
+                    @defer (on viewport) {
+                      <gef-card-bars
+                        [slices]="storeCreditSlices()"
+                        listLabel="Legenda do gráfico por crediário"
+                        totalLabel="Total nos crediários"
+                        barAriaSuffix="do total em crediários"
+                        defaultIcon="shopping-bag"
+                        defaultTileTone="text-gefinc-secondary"
+                        testId="store-credit-share"
+                      />
+                    } @placeholder {
+                      <div class="h-32 rounded-lg bg-gefinc-border/70" data-testid="chart-placeholder" aria-hidden="true"></div>
+                    } @error {
+                      <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
+                    }
+                  } @else {
+                    <p class="text-body-base text-gefinc-muted">Nenhum gasto em crediário neste mês.</p>
+                  }
+                </div>
               </div>
           }
         }
@@ -151,6 +173,18 @@ export class DashboardPage {
         value: c.amount,
         color: CARD_COLORS[i % CARD_COLORS.length],
         icon: account?.icon ?? 'card',
+        colorHex: account?.colorHex ?? null,
+      };
+    }),
+  );
+  protected readonly storeCreditSlices = computed<ChartSlice[]>(() =>
+    (this.data()?.byStoreCredit ?? []).map((c, i) => {
+      const account = this.reference.account(c.accountId);
+      return {
+        label: c.name,
+        value: c.amount,
+        color: CARD_COLORS[i % CARD_COLORS.length],
+        icon: account?.icon ?? 'shopping-bag',
         colorHex: account?.colorHex ?? null,
       };
     }),

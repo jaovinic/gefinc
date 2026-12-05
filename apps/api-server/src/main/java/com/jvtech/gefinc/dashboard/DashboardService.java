@@ -62,6 +62,14 @@ public class DashboardService {
     }
   }
 
+  public record StoreCreditAmount(long accountId, String name, BigDecimal amount) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "StoreCreditAmount[REDACTED]";
+    }
+  }
+
   public record Dashboard(
       YearMonth month,
       BigDecimal totalMonth,
@@ -71,7 +79,8 @@ public class DashboardService {
       BigDecimal totalIncome,
       BigDecimal totalReceived,
       List<CategoryAmount> byCategory,
-      List<CardAmount> byCard) {
+      List<CardAmount> byCard,
+      List<StoreCreditAmount> byStoreCredit) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -124,6 +133,7 @@ public class DashboardService {
     BigDecimal overdue = BigDecimal.ZERO;
     Map<Long, BigDecimal> byCategory = new HashMap<>();
     Map<Long, BigDecimal> byCard = new HashMap<>();
+    Map<Long, BigDecimal> byStoreCredit = new HashMap<>();
 
     for (Object[] row : expenseRows(userId, first)) {
       long accountId = (Long) row[0];
@@ -138,6 +148,8 @@ public class DashboardService {
       byCategory.merge(categoryId, sum, BigDecimal::add);
       if (account.isCreditCard()) {
         byCard.merge(accountId, sum, BigDecimal::add);
+      } else if (account.isStoreCredit()) {
+        byStoreCredit.merge(accountId, sum, BigDecimal::add);
       }
       if (status == TransactionStatus.PAID && !settledByInvoice) {
         totalPaid = totalPaid.add(sum);
@@ -204,6 +216,17 @@ public class DashboardService {
             .sorted(
                 Comparator.comparing(CardAmount::amount).reversed().thenComparing(CardAmount::name))
             .toList();
+    List<StoreCreditAmount> storeCreditList =
+        byStoreCredit.entrySet().stream()
+            .map(
+                e ->
+                    new StoreCreditAmount(
+                        e.getKey(), accountsById.get(e.getKey()).getName(), scale(e.getValue())))
+            .sorted(
+                Comparator.comparing(StoreCreditAmount::amount)
+                    .reversed()
+                    .thenComparing(StoreCreditAmount::name))
+            .toList();
     return new Dashboard(
         month,
         scale(totalMonth),
@@ -213,7 +236,8 @@ public class DashboardService {
         scale(totalIncome),
         scale(totalReceived),
         categoryList,
-        cardList);
+        cardList,
+        storeCreditList);
   }
 
   /**

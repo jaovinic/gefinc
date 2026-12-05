@@ -266,7 +266,8 @@ class StoreCreditIT extends IntegrationTestBase {
     assertThat(api.balanceOf(ana, wallet)).isEqualTo("-500.00");
     assertThat(api.balanceOf(ana, itau)).isEqualTo("0.00");
 
-    // Dashboard de 2026-11: totalMonth = 500.00, totalPaid = 500.00, byCard vazio
+    // Dashboard de 2026-11: totalMonth = 500.00, totalPaid = 500.00, byCard vazio, byStoreCredit
+    // com Casas Bahia = 500.00
     JsonNode dash =
         api.json(
             api.call(ana, HttpMethod.GET, "/dashboard?month=2026-11", null)
@@ -275,6 +276,10 @@ class StoreCreditIT extends IntegrationTestBase {
     assertThat(dash.get("totalMonth").asText()).isEqualTo("500.00");
     assertThat(dash.get("totalPaid").asText()).isEqualTo("500.00");
     assertThat(dash.get("byCard")).isEmpty();
+    assertThat(dash.get("byStoreCredit")).hasSize(1);
+    assertThat(dash.get("byStoreCredit").get(0).get("accountId").asLong()).isEqualTo(crediario);
+    assertThat(dash.get("byStoreCredit").get(0).get("name").asText()).isEqualTo("Casas Bahia");
+    assertThat(dash.get("byStoreCredit").get(0).get("amount").asText()).isEqualTo("500.00");
 
     // Faturas: crediário não é cartão (404 em /invoices e ausente em /invoices/projection)
     api.call(ana, HttpMethod.GET, "/accounts/" + crediario + "/invoices/2026-11", null)

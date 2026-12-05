@@ -98,6 +98,72 @@ class DashboardIT extends IntegrationTestBase {
     assertThat(cards).hasSize(1);
     assertThat(cards.get(0).get("name").asText()).isEqualTo("Nubank");
     assertThat(cards.get(0).get("amount").asText()).isEqualTo("100.00");
+
+    assertThat(november.get("byStoreCredit")).isEmpty();
+  }
+
+  @Test
+  void gastosPorCrediarioOrdenadosPorValorENomeSemEntrarEmByCardEIsoladosPorUsuario()
+      throws Exception {
+    long casasBahia = api.storeCredit(ana, "Casas Bahia");
+    long magalu = api.storeCredit(ana, "Magalu");
+    long lojasCem = api.storeCredit(ana, "Lojas Cem");
+
+    // Casas Bahia: 150 pendente + 100 paga = 250.00
+    api.createGroup(
+        ana, api.variableBody("Sofá", "150.00", casasBahia, shopping, "2026-11-02", "2026-11-18"));
+    JsonNode paga =
+        api.createGroup(
+            ana,
+            api.variableBody(
+                "Liquidificador", "100.00", casasBahia, shopping, "2026-11-03", "2026-11-09"));
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transactions/" + paga.get("transactions").get(0).get("id").asLong() + "/pay",
+            Map.of("paymentDate", "2026-11-09", "paidFromAccountId", checking))
+        .andExpect(status().isOk());
+
+    // Empate em 120.00 para testar desempate alfabético: Lojas Cem antes de Magalu
+    api.createGroup(
+        ana,
+        api.variableBody("Ventilador", "120.00", magalu, shopping, "2026-11-04", "2026-11-20"));
+    api.createGroup(
+        ana,
+        api.variableBody("Cafeteira", "120.00", lojasCem, shopping, "2026-11-04", "2026-11-21"));
+
+    // Outro mês não entra em 2026-11
+    api.createGroup(
+        ana, api.variableBody("TV", "900.00", magalu, shopping, "2026-11-05", "2026-12-10"));
+
+    // Outro usuário não interfere
+    TestUser bia = users.registerAndLogin("bia-cred@example.com");
+    long biaCred = api.storeCredit(bia, "Loja da Bia");
+    long biaCat = api.category(bia, "Compras");
+    api.createGroup(
+        bia, api.variableBody("Mesa", "800.00", biaCred, biaCat, "2026-11-05", "2026-11-15"));
+
+    JsonNode november =
+        api.json(
+            api.call(ana, HttpMethod.GET, "/dashboard?month=2026-11", null)
+                .andExpect(status().isOk())
+                .andExpect(matchesContract()));
+
+    JsonNode storeCredits = november.get("byStoreCredit");
+    assertThat(storeCredits).hasSize(3);
+    assertThat(storeCredits.get(0).get("accountId").asLong()).isEqualTo(casasBahia);
+    assertThat(storeCredits.get(0).get("name").asText()).isEqualTo("Casas Bahia");
+    assertThat(storeCredits.get(0).get("amount").asText()).isEqualTo("250.00");
+    assertThat(storeCredits.get(1).get("accountId").asLong()).isEqualTo(lojasCem);
+    assertThat(storeCredits.get(1).get("name").asText()).isEqualTo("Lojas Cem");
+    assertThat(storeCredits.get(1).get("amount").asText()).isEqualTo("120.00");
+    assertThat(storeCredits.get(2).get("accountId").asLong()).isEqualTo(magalu);
+    assertThat(storeCredits.get(2).get("name").asText()).isEqualTo("Magalu");
+    assertThat(storeCredits.get(2).get("amount").asText()).isEqualTo("120.00");
+
+    // byCard continua trazendo apenas o cartão Nubank
+    assertThat(november.get("byCard")).hasSize(1);
+    assertThat(november.get("byCard").get(0).get("name").asText()).isEqualTo("Nubank");
   }
 
   @Test
@@ -169,7 +235,8 @@ class DashboardIT extends IntegrationTestBase {
         .andExpect(jsonPath("$.totalPaid").value("0.00"))
         .andExpect(jsonPath("$.overdueTotal").value("0.00"))
         .andExpect(jsonPath("$.byCategory.length()").value(0))
-        .andExpect(jsonPath("$.byCard.length()").value(0));
+        .andExpect(jsonPath("$.byCard.length()").value(0))
+        .andExpect(jsonPath("$.byStoreCredit.length()").value(0));
   }
 
   @Test

@@ -297,6 +297,84 @@ describe('DashboardPage', () => {
     expect(el.textContent).toContain('Nenhum gasto em cartão neste mês.');
   });
 
+  describe('distribuição por crediário', () => {
+    const casasBahia = { id: 20, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 };
+    const magalu = { id: 21, name: 'Magalu', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 };
+
+    async function withStoreCredit(body: object, accounts: object[] = [casasBahia, magalu]) {
+      const ctx = configureHttpTesting();
+      const fixture = TestBed.createComponent(DashboardPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(accounts);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush([]);
+      ctx.http.expectOne((r) => r.url === `${API}/dashboard`).flush(body);
+      ctx.http.expectOne((r) => r.method === 'GET' && r.url === `${API}/balances`).flush(balances);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    it('com 1 crediário mostra 100%, ícone e sem rodapé de total', async () => {
+      const el = await withStoreCredit({
+        ...full,
+        byStoreCredit: [{ accountId: 20, name: 'Casas Bahia', amount: '250.00' }],
+      });
+      expect(el.textContent).toContain('Distribuição por crediário');
+      const list = el.querySelector('[data-testid="store-credit-share"]') as HTMLElement;
+      expect(list).not.toBeNull();
+      expect(list.getAttribute('aria-label')).toBe('Legenda do gráfico por crediário');
+      const rows = el.querySelectorAll('[data-testid="store-credit-share-row"]');
+      expect(rows).toHaveLength(1);
+      expect(rows[0].textContent).toContain('Casas Bahia');
+      expect(rows[0].textContent).toContain('R$ 250,00');
+      expect(rows[0].textContent).toContain('100%');
+      expect(rows[0].querySelector('svg')).not.toBeNull();
+      expect(el.textContent).not.toContain('Total nos crediários');
+    });
+
+    it('com 2 crediários mostra barras proporcionais, rodapé Total nos crediários e respeita cor personalizada vs tom padrão', async () => {
+      const el = await withStoreCredit(
+        {
+          ...full,
+          byStoreCredit: [
+            { accountId: 20, name: 'Casas Bahia', amount: '300.00' },
+            { accountId: 21, name: 'Magalu', amount: '100.00' },
+          ],
+        },
+        [{ ...casasBahia, colorHex: '#16A34A' }, magalu],
+      );
+      const rows = el.querySelectorAll('[data-testid="store-credit-share-row"]');
+      expect(rows).toHaveLength(2);
+      expect(rows[0].textContent).toContain('75%');
+      expect(rows[1].textContent).toContain('25%');
+      expect(el.textContent).toContain('Total nos crediários');
+      expect(el.textContent).toContain('R$ 400,00');
+
+      const tileCustom = rows[0].querySelector('.gef-account-tile') as HTMLElement;
+      expect(tileCustom.dataset['color']).toBe('#16A34A');
+      expect(tileCustom.style.backgroundColor).toBe('rgb(22, 163, 74)');
+
+      const tileDefault = rows[1].querySelector('.gef-account-tile') as HTMLElement;
+      expect(tileDefault.classList.contains('text-gefinc-secondary')).toBe(true);
+      expect(tileDefault.style.backgroundColor).toBe('');
+    });
+
+    it('sem gastos em crediário ou quando byStoreCredit está ausente (cópia offline antiga) mostra estado vazio', async () => {
+      const elEmpty = await withStoreCredit({ ...full, byStoreCredit: [] });
+      expect(elEmpty.textContent).toContain('Nenhum gasto em crediário neste mês.');
+      expect(elEmpty.querySelector('[data-testid="store-credit-share"]')).toBeNull();
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [provideRouter([])] });
+      const elLegacy = await withStoreCredit(full); // sem propriedade byStoreCredit
+      expect(elLegacy.textContent).toContain('Nenhum gasto em crediário neste mês.');
+      expect(elLegacy.querySelector('[data-testid="store-credit-share"]')).toBeNull();
+    });
+  });
+
   describe('cor da conta nos cartões', () => {
     async function withAccounts(accounts: object[]) {
       const ctx = configureHttpTesting();
@@ -306,6 +384,8 @@ describe('DashboardPage', () => {
       ctx.http.expectOne((r) => r.url === `${API}/categories`).flush([]);
       ctx.http.expectOne((r) => r.url === `${API}/dashboard`).flush(full);
       ctx.http.expectOne((r) => r.method === 'GET' && r.url === `${API}/balances`).flush(balances);
+      fixture.detectChanges();
+      await fixture.whenStable();
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();

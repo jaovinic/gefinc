@@ -187,4 +187,43 @@ describe('distribuição por cartão (barras em HTML)', () => {
     const el = render([{ label: 'Nubank', value: '10.00', color: '#7c3aed' }]);
     expect(el.querySelector('li [role="img"]')?.getAttribute('aria-label')).toBe('Nubank: 100% do total em cartões');
   });
+
+  it('permite customizar textos, ícone padrão, tom do tile e testId (ex.: crediário)', () => {
+    @Component({
+      imports: [CardBars],
+      template: `
+        <gef-card-bars
+          [slices]="slices"
+          listLabel="Legenda do gráfico por crediário"
+          totalLabel="Total nos crediários"
+          barAriaSuffix="do total em crediários"
+          defaultIcon="shopping-bag"
+          defaultTileTone="text-gefinc-secondary"
+          testId="store-credit-share"
+        />
+      `,
+    })
+    class StoreCreditHost {
+      slices: ChartSlice[] = [
+        { label: 'Casas Bahia', value: '300.00', color: '#00b4d8' },
+        { label: 'Magalu', value: '100.00', color: '#7c3aed' },
+      ];
+    }
+
+    const fixture = TestBed.createComponent(StoreCreditHost);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const list = el.querySelector('ul[data-testid="store-credit-share"]') as HTMLElement;
+    expect(list).not.toBeNull();
+    expect(list.getAttribute('aria-label')).toBe('Legenda do gráfico por crediário');
+    const rows = el.querySelectorAll('[data-testid="store-credit-share-row"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('.gef-account-tile')?.classList.contains('text-gefinc-secondary')).toBe(true);
+    expect(rows[0].querySelector('li [role="img"], [role="img"]')?.getAttribute('aria-label')).toBe(
+      'Casas Bahia: 75% do total em crediários',
+    );
+    expect(el.textContent).toContain('Total nos crediários');
+    expect(el.textContent).toContain('R$ 400,00');
+  });
 });

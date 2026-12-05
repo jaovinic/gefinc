@@ -5059,6 +5059,13 @@ export interface components {
                 name: string;
                 amount: components["schemas"]["Money"];
             }[];
+            /** @description Despesas do mês agrupadas por conta de crediário (`STORE_CREDIT`), ordenadas por valor decrescente e nome. Campo aditivo: cópias locais antigas podem não trazê-lo (trate como lista vazia). */
+            byStoreCredit?: {
+                /** Format: int64 */
+                accountId: number;
+                name: string;
+                amount: components["schemas"]["Money"];
+            }[];
         };
         AccountBalance: {
             /** Format: int64 */
