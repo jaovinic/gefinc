@@ -874,3 +874,66 @@ Execute este checklist prático para assegurar que todo o ecossistema está oper
      sudo apt install -y smartmontools
      sudo smartctl -H /dev/sda
      ```
+
+---
+
+## 13. Deploy da Landing Page Institucional no Cloudflare Pages (gefinc.tech)
+
+A landing page institucional (`apps/landing`) é um site estático leve (HTML semântico, Tailwind CSS 4 reutilizando os tokens de `packages/ui-shared/src/styles/theme.css`, fontes locais e JavaScript mínimo) hospedado no **Cloudflare Pages** no domínio raiz `https://gefinc.tech`.
+
+### 13.1. Configuração do Projeto no Cloudflare Dashboard
+
+1. No painel da Cloudflare, navegue até **Workers & Pages** > **Overview** > **Create application** > **Pages** > **Connect to Git**.
+2. Conecte ao mesmo repositório do GEFINC no GitHub/GitLab.
+3. Defina as configurações de compilação:
+   - **Project name:** `gefinc-landing`
+   - **Production branch:** `main` (ou a sua branch padrão)
+   - **Framework preset:** `None`
+   - **Build command:** `npx nx build landing`
+   - **Build output directory:** `dist/apps/landing`
+4. Em **Environment variables** (Variáveis de ambiente do build):
+   - Adicione: `NODE_VERSION` = `22`
+5. Clique em **Save and Deploy**.
+
+> [!NOTE]
+> O script `tools/landing/build.mjs` compila e minifica o CSS, copia fontes (`@fontsource-variable/plus-jakarta-sans`), imagens, `robots.txt`, `sitemap.xml` e injeta automaticamente o hash SHA-256 do script inline anti-flash na diretiva `Content-Security-Policy` do arquivo `dist/apps/landing/_headers`. Como a landing é uma página estática pura, **não** utiliza `_redirects` de SPA nem se comunica com a API.
+
+### 13.2. Associação de Domínios Personalizados
+
+No projeto `gefinc-landing` do Cloudflare Pages, acesse a aba **Custom domains** e associe ambos os domínios:
+
+- **`gefinc.tech`** (domínio apex canônico)
+- **`www.gefinc.tech`** (necessário para que o TLS da borda atenda requisições `https://www.gefinc.tech` antes do redirecionamento)
+
+### 13.3. Regra de Redirecionamento 301 (`www.gefinc.tech` -> `https://gefinc.tech`)
+
+Para consolidar SEO e evitar conteúdo duplicado entre `www.` e o domínio apex, crie uma **Redirect Rule** na borda da Cloudflare:
+
+1. No **Cloudflare Dashboard**, selecione a zona `gefinc.tech`.
+2. Acesse **Rules** > **Redirect Rules** > **Create rule**.
+3. Configure os campos:
+   - **Rule name:** `Redirecionar www.gefinc.tech para gefinc.tech`
+   - Em **When incoming requests match...**, selecione **Custom filter expression** e informe:
+     ```text
+     http.host eq "www.gefinc.tech"
+     ```
+   - Em **Then... (URL Redirect)**:
+     - **Type:** `Dynamic`
+     - **Expression:**
+       ```text
+       concat("https://gefinc.tech", http.request.uri.path)
+       ```
+     - **Status code:** `301` (*Permanent Redirect*).
+     - Marque a caixa **Preserve query string**.
+4. Clique em **Deploy**.
+
+### 13.4. Validação Pós-Deploy
+
+```bash
+# Confirmar resposta 200 e cabeçalhos de segurança no domínio apex
+curl -I https://gefinc.tech/
+
+# Confirmar redirecionamento 301 preservando caminho e query string
+curl -I "https://www.gefinc.tech/?utm_source=test"
+# Deve retornar: HTTP/2 301 e location: https://gefinc.tech/?utm_source=test
+```

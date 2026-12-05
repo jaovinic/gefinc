@@ -126,6 +126,58 @@ for (const app of ['web-app', 'mobile-app']) {
   );
 }
 
+// ---------------------------------------------------------------- landing (gefinc.tech)
+{
+  const pub = 'apps/landing/public';
+  const favicons = [];
+  for (const size of [16, 32, 48]) {
+    favicons.push({ size, png: await renderPng(`${pub}/favicon-${size}.png`, tile({ size, shape: 'rounded', scale: 0.8 }), size) });
+  }
+  add(`${pub}/favicon.ico`, buildIco(favicons));
+  add(`${pub}/favicon.svg`, tile({ size: 64, shape: 'rounded', scale: 0.8, border: true }));
+  await renderPng(`${pub}/apple-touch-icon.png`, tile({ size: 180, shape: 'full', scale: 0.62 }), 180, 180, false);
+
+  const ogSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="og-a" cx="12%" cy="8%" r="55%">
+      <stop offset="0%" stop-color="#00E599" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#00E599" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-b" cx="92%" cy="18%" r="50%">
+      <stop offset="0%" stop-color="#00B4D8" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#00B4D8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-c" cx="48%" cy="100%" r="48%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="og-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00E599"/>
+      <stop offset="100%" stop-color="#00B4D8"/>
+    </linearGradient>
+  </defs>
+  <style>@font-face{font-family:'Plus Jakarta Sans Variable';src:url(data:font/woff2;base64,${fontBase64}) format('woff2');font-weight:200 800}</style>
+  <rect width="1200" height="630" fill="${BG}"/>
+  <rect width="1200" height="630" fill="url(#og-a)"/>
+  <rect width="1200" height="630" fill="url(#og-b)"/>
+  <rect width="1200" height="630" fill="url(#og-c)"/>
+  <rect x="48" y="48" width="1104" height="534" rx="28" fill="${SURFACE}" fill-opacity="0.65" stroke="#94A3B8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <g transform="translate(96 108) scale(0.72)">${symbolInner}</g>
+  <text x="206" y="168" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="48" font-weight="800" letter-spacing="4" fill="${WORDMARK_TEXT}">GEFINC</text>
+  <text x="96" y="292" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="56" font-weight="800" fill="${WORDMARK_TEXT}">Gestão financeira pessoal</text>
+  <text x="96" y="362" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="56" font-weight="800" fill="url(#og-accent)">clara, rápida e sem ruído.</text>
+  <text x="96" y="432" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="26" font-weight="500" fill="#94A3B8">Contas, cartões, faturas, crediário e fluxo de caixa no desktop e no celular.</text>
+  <rect x="96" y="486" width="196" height="44" rx="22" fill="#00E599" fill-opacity="0.14" stroke="#00E599" stroke-opacity="0.45"/>
+  <text x="194" y="515" text-anchor="middle" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="18" font-weight="700" fill="#00E599">Open Source MIT</text>
+  <rect x="308" y="486" width="176" height="44" rx="22" fill="#00B4D8" fill-opacity="0.14" stroke="#00B4D8" stroke-opacity="0.45"/>
+  <text x="396" y="515" text-anchor="middle" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="18" font-weight="700" fill="#00B4D8">Offline-First</text>
+  <rect x="500" y="486" width="152" height="44" rx="22" fill="#7C3AED" fill-opacity="0.18" stroke="#A78BFA" stroke-opacity="0.45"/>
+  <text x="576" y="515" text-anchor="middle" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="18" font-weight="700" fill="#C4B5FD">Web &amp; Mobile</text>
+  <text x="1104" y="516" text-anchor="end" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="22" font-weight="700" fill="#94A3B8">gefinc.tech</text>
+</svg>`;
+  await renderPng(`${pub}/og-image.png`, ogSvg, 1200, 630, false);
+}
+
 // ---------------------------------------------------------------- Android
 const res = 'apps/mobile-app/android/app/src/main/res';
 const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
