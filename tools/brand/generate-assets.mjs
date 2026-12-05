@@ -17,6 +17,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BG = '#090D16';
 const SURFACE = '#131B2E';
 const WORDMARK_TEXT = '#F1F5F9';
+const WORDMARK_TEXT_LIGHT = '#0B1220';
 
 const symbolSvg = readFileSync(join(root, 'packages/ui-shared/src/brand/gefinc-symbol.svg'), 'utf8');
 /** Conteúdo desenhado do símbolo (sem a tag svg externa), em grade 128x128. */
@@ -48,12 +49,12 @@ function tile({ size, shape = 'none', scale = 0.62, white = false, border = fals
 }
 
 /** Logo com o nome: o símbolo e o texto em Plus Jakarta Sans (a fonte vai embutida para a renderização). */
-function wordmark({ height }) {
+function wordmark({ height, textColor = WORDMARK_TEXT }) {
   const width = Math.round(height * (440 / 128));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 440 128">
 <style>@font-face{font-family:'Plus Jakarta Sans Variable';src:url(data:font/woff2;base64,${fontBase64}) format('woff2');font-weight:200 800}</style>
 ${symbolInner}
-<text x="140" y="82" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="64" font-weight="800" letter-spacing="3" fill="${WORDMARK_TEXT}">GEFINC</text></svg>`;
+<text x="140" y="82" font-family="'Plus Jakarta Sans Variable',sans-serif" font-size="64" font-weight="800" letter-spacing="3" fill="${textColor}">GEFINC</text></svg>`;
 }
 
 const outputs = [];
@@ -204,6 +205,8 @@ add('docs/brand/gefinc-wordmark.svg', readFileSync(join(root, 'packages/ui-share
 await renderPng('docs/brand/gefinc-symbol-512.png', tile({ size: 512, shape: 'none', scale: 0.9 }), 512);
 await renderPng('docs/brand/gefinc-app-icon-1024.png', tile({ size: 1024, shape: 'rounded', scale: 0.62, border: true }), 1024);
 await renderPng('docs/brand/gefinc-wordmark-1200.png', wordmark({ height: 350 }), 1202, 350, false);
+await renderPng('docs/brand/gefinc-wordmark-dark-1200.png', wordmark({ height: 350, textColor: WORDMARK_TEXT }), 1202, 350, true);
+await renderPng('docs/brand/gefinc-wordmark-light-1200.png', wordmark({ height: 350, textColor: WORDMARK_TEXT_LIGHT }), 1202, 350, true);
 
 await browser.close();
 
