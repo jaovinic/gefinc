@@ -23,7 +23,7 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-title-lg font-bold">Faturas</h1>
-        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
+        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end sm:justify-end">
           <div class="w-full min-w-0 sm:w-72">
             <gef-account-picker label="Cartão" [accounts]="cards()" [ngModel]="cardId()" (ngModelChange)="cardId.set(+$event)" />
           </div>
@@ -70,7 +70,7 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
         </div>
 
         @if (inv.items.length > 0 && inv.remaining !== '0.00') {
-          <div class="flex flex-wrap gap-3">
+          <div class="flex flex-wrap justify-end gap-3">
             <button type="button" class="gef-btn-secondary" (click)="openPayment('partial')">Pagar parte</button>
             <button type="button" class="gef-btn-secondary" (click)="openPayment('settle')">Quitar fatura</button>
           </div>
@@ -79,24 +79,32 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
         <ng-template #paymentTpl let-mode>
           @if (mode === 'partial') {
             <p>Quanto você vai pagar agora? (restante: {{ money(inv.remaining) }})</p>
-            <gef-money-input label="Valor do pagamento" [ngModel]="paymentAmount()" (ngModelChange)="paymentAmount.set($event); paymentError.set(null)" />
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <gef-money-input label="Valor do pagamento" [ngModel]="paymentAmount()" (ngModelChange)="paymentAmount.set($event); paymentError.set(null)" />
+              <gef-date-field
+                inputId="paidAt"
+                label="Data do pagamento"
+                [describedBy]="paymentError() ? 'payment-error' : null"
+                [ngModel]="paidAt"
+                (ngModelChange)="paidAt = $event; paymentError.set(null)"
+              />
+            </div>
           } @else {
             <p>Quitar a fatura pelo restante de <strong>{{ money(inv.remaining) }}</strong>?</p>
+            <gef-date-field
+              inputId="paidAt"
+              label="Data do pagamento"
+              [describedBy]="paymentError() ? 'payment-error' : null"
+              [ngModel]="paidAt"
+              (ngModelChange)="paidAt = $event; paymentError.set(null)"
+            />
           }
-          <gef-date-field
-            class="max-w-56"
-            inputId="paidAt"
-            label="Data do pagamento"
-            [describedBy]="paymentError() ? 'payment-error' : null"
-            [ngModel]="paidAt"
-            (ngModelChange)="paidAt = $event; paymentError.set(null)"
-          />
           @if (paymentError(); as text) {
             <p id="payment-error" class="gef-field-error" role="alert">{{ text }}</p>
           }
-          <div class="flex gap-3">
-            <button type="button" class="gef-btn-primary max-w-40" (click)="confirmPayment(inv)">Confirmar</button>
-            <button type="button" class="gef-btn-secondary" (click)="paymentMode.set(null)">Cancelar</button>
+          <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="paymentMode.set(null)">Cancelar</button>
+            <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmPayment(inv)">Confirmar</button>
           </div>
         </ng-template>
         @if (paymentMode(); as mode) {

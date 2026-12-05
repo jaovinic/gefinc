@@ -83,9 +83,9 @@ const TABS: Tab[] = [
         Você tem {{ logout.pending() }} {{ logout.pending() === 1 ? 'operação' : 'operações' }} que ainda não {{ logout.pending() === 1 ? 'foi enviada' : 'foram enviadas' }}.
         Se sair agora, {{ logout.pending() === 1 ? 'ela será descartada' : 'elas serão descartadas' }}.
       </p>
-      <div class="flex flex-col gap-3">
-        <button type="button" class="gef-btn-secondary" (click)="logout.cancel()">Voltar</button>
-        <button type="button" class="gef-btn-danger" (click)="logout.confirmDiscard()">Sair e descartar</button>
+      <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="logout.cancel()">Voltar</button>
+        <button type="button" class="gef-btn-danger sm:w-auto" (click)="logout.confirmDiscard()">Sair e descartar</button>
       </div>
     </gef-sheet>
   `,

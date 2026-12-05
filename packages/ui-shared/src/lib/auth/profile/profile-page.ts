@@ -64,9 +64,11 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
             <input id="profile-email-input" class="gef-input" [value]="email()" readonly aria-describedby="email-hint" />
             <p id="email-hint" class="mt-1 text-caption text-gefinc-muted">O e-mail é o seu acesso e não pode ser alterado por aqui.</p>
           </div>
-          <button type="submit" class="gef-btn-primary" [disabled]="nameBusy() || !nameChanged()">
-            {{ nameBusy() ? 'Salvando…' : 'Salvar nome' }}
-          </button>
+          <div class="flex justify-end">
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="nameBusy() || !nameChanged()">
+              {{ nameBusy() ? 'Salvando…' : 'Salvar nome' }}
+            </button>
+          </div>
         </form>
       </section>
 
@@ -110,9 +112,11 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
               <p class="gef-field-error">As senhas não conferem.</p>
             }
           </div>
-          <button type="submit" class="gef-btn-primary" [disabled]="passwordBusy()">
-            {{ passwordBusy() ? 'Alterando…' : 'Alterar senha' }}
-          </button>
+          <div class="flex justify-end">
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="passwordBusy()">
+              {{ passwordBusy() ? 'Alterando…' : 'Alterar senha' }}
+            </button>
+          </div>
         </form>
       </section>
 

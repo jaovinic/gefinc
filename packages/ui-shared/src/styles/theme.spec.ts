@@ -956,3 +956,28 @@ describe('theme.css / web.css - CSS só do web fora do pacote do celular (3ª ro
     expect(webCss).not.toMatch(/\bdark:/);
   });
 });
+
+describe('mobile styles.css - largura simétrica entre a ilha e o CTA flutuante', () => {
+  const rule = (selector: string): string => {
+    const start = mobileStyles.indexOf(`${selector} {`);
+    expect(start).toBeGreaterThan(-1);
+    return mobileStyles.slice(start, mobileStyles.indexOf('}', start));
+  };
+
+  it('define --gef-island-w em :root e compartilha a mesma largura em .gef-tabbar e .gef-quick-actions', () => {
+    const root = rule(':root');
+    expect(root).toContain('--gef-island-w: min(calc(100% - 1.5rem), 26rem);');
+
+    const tabbar = rule('.gef-tabbar');
+    expect(tabbar).toContain('width: var(--gef-island-w);');
+    expect(tabbar).toContain('inset-inline: 0;');
+    expect(tabbar).toContain('margin-inline: auto;');
+
+    const quickActions = rule('.gef-quick-actions');
+    expect(quickActions).toContain('width: var(--gef-island-w);');
+    expect(quickActions).toContain('inset-inline: 0;');
+    expect(quickActions).toContain('margin-inline: auto;');
+    expect(quickActions).not.toMatch(/\bleft-4\b|\bright-4\b/);
+    expect(quickActions).not.toMatch(/(backdrop-filter|\bfilter|transform)\b/);
+  });
+});

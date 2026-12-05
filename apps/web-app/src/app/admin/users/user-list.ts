@@ -44,7 +44,7 @@ const DIRECTION_OPTIONS: SelectOption[] = [
     <section class="space-y-4" aria-labelledby="users-heading">
       <h2 id="users-heading" class="text-title-md font-bold" tabindex="-1" data-testid="results-heading" #resultsHeading>Usuários</h2>
 
-      <div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,12rem))] md:items-end">
+      <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
         <div>
           <label class="gef-label" [attr.for]="searchId">Buscar por e-mail ou nome</label>
           <input

@@ -434,10 +434,12 @@ describe('DashboardPage', () => {
     const { el } = await setup(full);
     const section = el.querySelector('section') as HTMLElement;
     const children = Array.from(section.children);
-    expect(children[0].tagName).toBe('H1');
-    expect(children[1].tagName.toLowerCase()).toBe('gef-month-picker');
-    expect(children[2].tagName.toLowerCase()).toBe('gef-balance-panel');
-    expect(children[3].querySelector('#month-heading')?.textContent).toContain('Neste mês');
+    expect(children[0].tagName).toBe('HEADER');
+    const headerChildren = Array.from(children[0].children);
+    expect(headerChildren[0].tagName).toBe('H1');
+    expect(headerChildren[1].tagName.toLowerCase()).toBe('gef-month-picker');
+    expect(children[1].tagName.toLowerCase()).toBe('gef-balance-panel');
+    expect(children[2].querySelector('#month-heading')?.textContent).toContain('Neste mês');
     expect(el.textContent).not.toContain('Gerenciar contas');
   });
 

@@ -54,14 +54,11 @@ export const IMPACT_WAIT_MS = 3_000;
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 class="text-title-lg font-bold">Lançamentos</h1>
-        <div class="flex flex-col gap-3 md:flex-row md:items-center">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-end">
           @if (!periodActive()) {
             <gef-month-picker [(value)]="month" />
           }
-          <div class="flex flex-wrap gap-3">
-            <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:w-auto" (click)="formOpen.set(true)">
-              <gef-icon name="plus" [size]="18" />Novo lançamento
-            </button>
+          <div class="flex flex-wrap justify-end gap-3">
             @if (viewport.compact()) {
               <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="filtersOpen.set(true)">
                 <gef-icon name="filter" [size]="18" />Filtros@if (activeFilters() > 0) {
@@ -69,6 +66,9 @@ export const IMPACT_WAIT_MS = 3_000;
                 }
               </button>
             }
+            <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:flex-none md:w-auto" (click)="formOpen.set(true)">
+              <gef-icon name="plus" [size]="18" />Novo lançamento
+            </button>
           </div>
         </div>
       </header>
@@ -94,17 +94,22 @@ export const IMPACT_WAIT_MS = 3_000;
 
       <ng-template #filtersTpl>
         <div class="space-y-3">
-          <div class="grid gap-3 sm:grid-cols-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <gef-select ariaLabel="Natureza" [options]="kindOptions" [ngModel]="kind()" (ngModelChange)="kind.set($event)" />
             <gef-select ariaLabel="Status" [options]="statusOptions()" [ngModel]="status()" (ngModelChange)="status.set($event)" />
             <gef-select ariaLabel="Conta" [options]="accountOptions()" [ngModel]="accountId()" (ngModelChange)="accountId.set(+$event)" />
             <gef-select ariaLabel="Categoria" [options]="categoryOptions()" [ngModel]="categoryId()" (ngModelChange)="categoryId.set(+$event)" />
           </div>
-          <div class="grid items-end gap-3 sm:grid-cols-4" role="group" aria-label="Período de vencimento">
+          <div
+            class="grid grid-cols-1 items-end gap-3"
+            [class]="periodActive() ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]' : 'sm:grid-cols-2'"
+            role="group"
+            aria-label="Período de vencimento"
+          >
             <gef-date-field inputId="dateFrom" label="De" [ngModel]="dateFrom()" (ngModelChange)="dateFrom.set($event)" />
             <gef-date-field inputId="dateTo" label="Até" [ngModel]="dateTo()" (ngModelChange)="dateTo.set($event)" />
             @if (periodActive()) {
-              <button type="button" class="gef-btn-secondary" (click)="clearPeriod()">Limpar período</button>
+              <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="clearPeriod()">Limpar período</button>
             }
           </div>
           @if (periodActive() && !periodError()) {
@@ -133,7 +138,6 @@ export const IMPACT_WAIT_MS = 3_000;
             }
             <div>
               <gef-date-field
-                class="max-w-56"
                 inputId="paymentDate"
                 [label]="'Data do ' + (isIncome(p.tx) ? 'recebimento' : 'pagamento')"
                 [describedBy]="panelError() ? 'panel-error' : null"
@@ -142,7 +146,7 @@ export const IMPACT_WAIT_MS = 3_000;
               />
             </div>
             @if (isStoreCredit(p.tx)) {
-              <div class="max-w-xs" data-field="paidFromAccountId">
+              <div data-field="paidFromAccountId">
                 <gef-account-picker
                   label="Pagar com a conta"
                   placeholder="Escolha a conta…"
@@ -154,9 +158,9 @@ export const IMPACT_WAIT_MS = 3_000;
               </div>
             }
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex gap-3">
-              <button type="button" class="gef-btn-primary max-w-40" (click)="confirmPay(p.tx)">Confirmar</button>
-              <button type="button" class="gef-btn-secondary" (click)="panel.set(null)">Cancelar</button>
+            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
+              <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmPay(p.tx)">Confirmar</button>
             </div>
           }
           @case ('edit') {
@@ -179,9 +183,9 @@ export const IMPACT_WAIT_MS = 3_000;
               }
             </div>
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex gap-3">
-              <button type="button" class="gef-btn-primary max-w-40" (click)="confirmEdit(p.tx)">Salvar</button>
-              <button type="button" class="gef-btn-secondary" (click)="panel.set(null)">Cancelar</button>
+            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
+              <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmEdit(p.tx)">Salvar</button>
             </div>
           }
           @case ('amount') {
@@ -191,9 +195,9 @@ export const IMPACT_WAIT_MS = 3_000;
             </p>
             <gef-money-input label="Novo valor" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)" />
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex gap-3">
-              <button type="button" class="gef-btn-primary max-w-40" (click)="confirmAmount(p.tx)">Aplicar</button>
-              <button type="button" class="gef-btn-secondary" (click)="panel.set(null)">Cancelar</button>
+            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
+              <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmAmount(p.tx)">Aplicar</button>
             </div>
           }
         }
@@ -299,9 +303,9 @@ export const IMPACT_WAIT_MS = 3_000;
               @if (isLocal(tx)) {
                 <p class="mt-2 border-t border-gefinc-border pt-2 text-caption text-gefinc-warning">Pendente de envio</p>
               } @else {
-                <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-gefinc-border pt-2">
+                <div class="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-gefinc-border pt-2">
                   @if (hasPendingChange(tx)) {
-                    <ng-container *ngTemplateOutlet="pendingChangeTpl" />
+                    <span class="mr-auto"><ng-container *ngTemplateOutlet="pendingChangeTpl" /></span>
                   }
                   <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: tx }" />
                 </div>

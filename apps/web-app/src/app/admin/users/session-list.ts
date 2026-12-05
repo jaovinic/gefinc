@@ -48,7 +48,7 @@ type Pending = { kind: 'one'; session: AdminSession } | { kind: 'all' };
                 <th scope="col">Último uso</th>
                 <th scope="col">Dispositivo</th>
                 <th scope="col">IP</th>
-                <th scope="col"><span class="sr-only">Ações</span></th>
+                <th scope="col" class="text-right"><span class="sr-only">Ações</span></th>
               </tr>
             </thead>
             <tbody>
@@ -58,7 +58,7 @@ type Pending = { kind: 'one'; session: AdminSession } | { kind: 'all' };
                   <td class="whitespace-nowrap">{{ date(session.lastUsedAt) }}</td>
                   <td>{{ session.device || 'Não informado' }}</td>
                   <td>{{ session.ip || 'Não informado' }}</td>
-                  <td>
+                  <td class="text-right">
                     @if (session.current) {
                       <span class="gef-badge border-gefinc-primary/40 bg-gefinc-primary/10 text-gefinc-primary"><gef-icon name="check" [size]="14" />Esta sessão</span>
                     } @else if (!readonly()) {

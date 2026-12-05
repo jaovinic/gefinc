@@ -29,6 +29,8 @@
   --ion-border-color: var(--color-gefinc-border);
   /* Altura total reservada pela ilha de navegação (altura + folga): botão flutuante e avisos ficam acima dela. */
   --gef-tabbar-h: 5rem;
+  /* Largura da ilha de navegação e do botão flutuante acima dela: ambos compartilham exatamente a mesma largura. */
+  --gef-island-w: min(calc(100% - 1.5rem), 26rem);
 }
 
 /* Android 15+ desenha o app sob a barra de status e a de gestos: respeitar as áreas seguras. */
@@ -42,7 +44,10 @@
      desfoque real do fundo, acima da ilha de navegação. O desfoque fica na FOLHA (o link), nunca no contêiner `fixed`
      `.gef-quick-actions`: filtro em ancestral de elemento `fixed` quebraria os painéis. */
   .gef-quick-actions {
-    @apply fixed left-4 right-4 z-10 flex;
+    @apply fixed z-10 flex;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: var(--gef-island-w);
     bottom: calc(env(safe-area-inset-bottom) + var(--gef-tabbar-h, 0px) + 0.75rem);
   }
   .gef-quick-action {
@@ -85,7 +90,7 @@
     inset-inline: 0;
     margin-inline: auto;
     isolation: isolate;
-    width: min(calc(100% - 1.5rem), 26rem);
+    width: var(--gef-island-w);
     bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
     border: 1px solid var(--glass-border);
     -webkit-backdrop-filter: var(--glass-filter);

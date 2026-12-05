@@ -18,26 +18,27 @@ const STATUS_OPTIONS: SelectOption[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4" aria-labelledby="invitations-heading">
-      <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 id="invitations-heading" class="text-title-md font-bold" tabindex="-1" #heading>Convites</h2>
-        <button
-          type="button"
-          class="gef-btn-primary gef-btn-inline"
-          data-testid="invite-open-btn"
-          (click)="openInviteModal()"
-        >
-          <gef-icon name="plus" [size]="16" />
-          Convidar usuário
-        </button>
-      </div>
-
-      <div class="max-w-xs">
-        <gef-select
-          label="Filtrar por situação"
-          [options]="statusOptions"
-          [ngModel]="selectedStatus()"
-          (ngModelChange)="onStatusChange($event)"
-        />
+        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+          <div class="w-full sm:w-56">
+            <gef-select
+              ariaLabel="Filtrar por situação"
+              [options]="statusOptions"
+              [ngModel]="selectedStatus()"
+              (ngModelChange)="onStatusChange($event)"
+            />
+          </div>
+          <button
+            type="button"
+            class="gef-btn-primary gef-btn-inline"
+            data-testid="invite-open-btn"
+            (click)="openInviteModal()"
+          >
+            <gef-icon name="plus" [size]="16" />
+            Convidar usuário
+          </button>
+        </div>
       </div>
 
       @if (loading()) {

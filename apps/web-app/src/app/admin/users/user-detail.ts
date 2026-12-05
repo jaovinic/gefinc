@@ -130,7 +130,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
                   <p class="font-semibold text-gefinc-warning">Troca de e-mail pendente</p>
                   <p>Novo e-mail: <strong class="text-gefinc-text" data-testid="pending-new-email">{{ pending.newEmail }}</strong></p>
                   <p>Expira em {{ date(pending.expiresAt) }} · Restam {{ pending.attemptsLeft }} tentativas</p>
-                  <div class="mt-2 flex flex-wrap gap-2">
+                  <div class="mt-2 flex flex-wrap justify-end gap-2">
                     <button type="button" class="gef-btn-sm" data-testid="open-email-confirm-btn" (click)="openEmailChange()">
                       Confirmar código
                     </button>
@@ -184,7 +184,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
           @if (u.protected) {
             <p class="inline-flex items-center gap-2" data-testid="actions-protected"><gef-icon name="shield" [size]="16" />Nenhuma ação está disponível para o administrador raiz.</p>
           } @else {
-            <div class="flex flex-wrap gap-3">
+            <div class="flex flex-wrap justify-end gap-3">
               @if (u.suspended) {
                 <button type="button" class="gef-btn-secondary gef-btn-inline" data-testid="action-reactivate" (click)="ask('reactivate')"><gef-icon name="undo" [size]="16" />Reativar conta</button>
               } @else if (!isSelf(u)) {

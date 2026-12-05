@@ -19,13 +19,9 @@ import { blockedAccountMessage } from './account-usage';
   template: `
     <section class="space-y-4">
       <header class="space-y-3">
-        <h1 class="text-title-lg font-bold">Contas e cartões</h1>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <label class="gef-switch-row self-start sm:self-auto">
-            <input type="checkbox" class="gef-switch" [checked]="showInactive()" (change)="toggleInactive($event)" />
-            <span>Mostrar inativas</span>
-          </label>
-          <div class="flex flex-wrap items-stretch gap-2 sm:items-center sm:justify-end" data-testid="accounts-header-actions">
+          <h1 class="text-title-lg font-bold">Contas e cartões</h1>
+          <div class="flex flex-wrap items-stretch justify-end gap-2 sm:items-center sm:justify-end" data-testid="accounts-header-actions">
             <button
               type="button"
               class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center text-center sm:flex-none sm:basis-auto"
@@ -46,6 +42,23 @@ import { blockedAccountMessage } from './account-usage';
         }
       </header>
 
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <label class="gef-switch-row self-start sm:self-auto">
+          <input type="checkbox" class="gef-switch" [checked]="showInactive()" (change)="toggleInactive($event)" />
+          <span>Mostrar inativas</span>
+        </label>
+        @if (showHolderFilter()) {
+          <div class="flex gap-2" role="radiogroup" aria-label="Filtrar por titular" data-field="holderFilter">
+            @for (option of holderFilters; track option.value) {
+              <label class="gef-segment px-2 text-center text-caption leading-tight sm:text-body-base">
+                <input type="radio" name="holderFilter" [checked]="holderFilter() === option.value" (change)="holderFilter.set(option.value)" />
+                <span>{{ option.label }}</span>
+              </label>
+            }
+          </div>
+        }
+      </div>
+
       @if (message(); as text) {
         <p class="gef-alert-error" role="alert">{{ text }}</p>
       }
@@ -53,17 +66,6 @@ import { blockedAccountMessage } from './account-usage';
         <div class="gef-alert-error flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="balances-error">
           <span>{{ text }}</span>
           <button type="button" class="gef-btn-secondary" (click)="loadBalances()">Tentar novamente</button>
-        </div>
-      }
-
-      @if (showHolderFilter()) {
-        <div class="flex gap-2" role="radiogroup" aria-label="Filtrar por titular" data-field="holderFilter">
-          @for (option of holderFilters; track option.value) {
-            <label class="gef-segment px-2 text-center text-caption leading-tight sm:text-body-base">
-              <input type="radio" name="holderFilter" [checked]="holderFilter() === option.value" (change)="holderFilter.set(option.value)" />
-              <span>{{ option.label }}</span>
-            </label>
-          }
         </div>
       }
 
@@ -112,7 +114,7 @@ import { blockedAccountMessage } from './account-usage';
                   }
                 </p>
               }
-              <div class="mt-2 flex flex-wrap gap-2 border-t border-gefinc-border pt-2">
+              <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
                 <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + account.name" (click)="startEdit(account)">Editar</button>
                 @if (canTransferFrom(account)) {
                   <button type="button" class="gef-btn-sm" data-testid="account-transfer" [attr.aria-label]="'Transferir de ' + account.name" (click)="startTransfer(account)">Transferir</button>
@@ -227,9 +229,9 @@ import { blockedAccountMessage } from './account-usage';
         <p class="mb-4 text-body-base text-gefinc-muted">
           Os cartões continuam funcionando e o histórico é preservado, mas esta conta deixa de ser oferecida para novos cartões.
         </p>
-        <div class="flex flex-col gap-3">
-          <button type="button" class="gef-btn-secondary" (click)="confirming.set(null)">Voltar</button>
-          <button type="button" class="gef-btn-danger" (click)="confirmInactivate()">Inativar mesmo assim</button>
+        <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="confirming.set(null)">Voltar</button>
+          <button type="button" class="gef-btn-danger sm:w-auto" (click)="confirmInactivate()">Inativar mesmo assim</button>
         </div>
       }
     </gef-sheet>

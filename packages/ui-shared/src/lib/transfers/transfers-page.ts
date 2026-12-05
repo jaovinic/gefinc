@@ -21,21 +21,19 @@ import { transferLabel } from './transfer-label';
   imports: [ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, MonthPicker, NgTemplateOutlet, Select, Sheet, TransferForm],
   template: `
     <section class="space-y-4">
-      <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 class="text-title-lg font-bold">Transferências</h1>
-        <div class="flex flex-col gap-3 md:flex-row md:items-center">
-          <gef-month-picker [(value)]="month" />
-          <button type="button" class="gef-btn-primary flex items-center justify-center gap-2 md:w-auto" [disabled]="!canCreate()" (click)="startCreate()">
-            <gef-icon name="plus" [size]="18" />Nova transferência
-          </button>
-        </div>
+        <button type="button" class="gef-btn-primary flex items-center justify-center gap-2 sm:w-auto" [disabled]="!canCreate()" (click)="startCreate()">
+          <gef-icon name="plus" [size]="18" />Nova transferência
+        </button>
       </header>
       @if (referenceReady() && !canCreate()) {
         <p class="text-caption text-gefinc-muted" data-testid="create-hint">Para transferir, cadastre pelo menos duas contas bancárias ou de dinheiro ativas.</p>
       }
 
-      <div class="max-w-sm">
+      <div class="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <gef-select ariaLabel="Filtrar por conta" [options]="accountOptions()" [ngModel]="accountId()" (ngModelChange)="accountId.set(+$event)" />
+        <gef-month-picker [(value)]="month" />
       </div>
 
       @if (message(); as text) {
@@ -71,7 +69,7 @@ import { transferLabel } from './transfer-label';
                   }
                 </div>
               </div>
-              <div class="mt-2 flex flex-wrap gap-2 border-t border-gefinc-border pt-2">
+              <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
                 <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + label(transfer)" (click)="startEdit(transfer)">Editar</button>
                 <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + label(transfer)" (click)="askDelete(transfer)">Excluir</button>
               </div>

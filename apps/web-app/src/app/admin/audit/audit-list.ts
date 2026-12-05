@@ -77,7 +77,7 @@ interface ResultBadge {
     <section class="space-y-4" aria-labelledby="audit-heading">
       <h2 id="audit-heading" class="text-title-md font-bold" tabindex="-1" data-testid="results-heading" #resultsHeading>Auditoria</h2>
 
-      <div class="grid gap-3 md:grid-cols-3 xl:grid-cols-6 md:items-start">
+      <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <gef-select label="Ação" [options]="actionOptions" [ngModel]="action()" (ngModelChange)="onAction($event)" />
         <gef-select label="Resultado" [options]="resultOptions" [ngModel]="result()" (ngModelChange)="onResult($event)" />
         <gef-date-field

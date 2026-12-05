@@ -84,9 +84,11 @@ interface StatusBadge {
       <div class="gef-card space-y-3 p-4" data-testid="test-card">
         <h3 class="text-title-sm font-bold">E-mail de teste</h3>
         <p class="text-body-base text-gefinc-muted">Envia uma mensagem de teste ao seu próprio e-mail. A resposta pode levar alguns segundos.</p>
-        <button type="button" class="gef-btn-primary gef-btn-inline" [disabled]="testing()" data-testid="send-test" (click)="sendTest()">
-          <gef-icon name="mail" [size]="16" />{{ testing() ? 'Enviando…' : 'Enviar e-mail de teste' }}
-        </button>
+        <div class="flex justify-end">
+          <button type="button" class="gef-btn-primary gef-btn-inline" [disabled]="testing()" data-testid="send-test" (click)="sendTest()">
+            <gef-icon name="mail" [size]="16" />{{ testing() ? 'Enviando…' : 'Enviar e-mail de teste' }}
+          </button>
+        </div>
         <p class="sr-only" role="status" aria-live="polite" data-testid="test-status">{{ testAnnouncement() }}</p>
         @if (testResult(); as result) {
           @if (result.status === 'SENT') {
@@ -106,7 +108,7 @@ interface StatusBadge {
 
       <div class="space-y-4">
         <h3 class="text-title-sm font-bold">Histórico de envios (90 dias)</h3>
-        <div class="grid gap-3 md:grid-cols-2 md:items-end">
+        <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
           <gef-select label="Situação" [options]="statusOptions" [ngModel]="status()" (ngModelChange)="onStatus($event)" />
           <gef-select label="Tipo" [options]="kindOptions" [ngModel]="kind()" (ngModelChange)="onKind($event)" />
         </div>

@@ -48,7 +48,7 @@ const IDEMPOTENCY_WARNING_MS = 6 * 86_400_000;
                 @if (isChange(op)) {
                   <p class="text-caption text-gefinc-muted">Para refazer, descarte e repita a ação na lista atualizada.</p>
                 }
-                <div class="mt-2 flex flex-wrap gap-1">
+                <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
                   <button type="button" class="gef-btn-sm" [attr.aria-label]="'Tentar de novo ' + op.label" (click)="retry(op)">Tentar de novo</button>
                   @if (op.kind === 'CREATE_GROUP') {
                     <button type="button" class="gef-btn-sm" [attr.aria-label]="'Corrigir ' + op.label" (click)="correcting.set(op)">Corrigir</button>

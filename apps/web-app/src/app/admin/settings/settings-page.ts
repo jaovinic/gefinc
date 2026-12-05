@@ -45,7 +45,7 @@ import { formatAdminDateTime } from '../admin-format';
             </p>
           }
 
-          <div>
+          <div class="flex justify-end">
             <button
               type="button"
               class="gef-btn-secondary gef-btn-inline"
@@ -103,7 +103,7 @@ import { formatAdminDateTime } from '../admin-format';
             </p>
           </div>
 
-          <div>
+          <div class="flex justify-end">
             <button
               type="button"
               class="gef-btn-secondary gef-btn-inline"
@@ -151,7 +151,7 @@ import { formatAdminDateTime } from '../admin-format';
             </div>
           </div>
 
-          <div>
+          <div class="flex justify-end">
             <button
               type="button"
               class="gef-btn-danger gef-btn-inline"

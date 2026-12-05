@@ -124,9 +124,9 @@ interface PreviewRow {
         </section>
       }
 
-      <div class="gef-sheet-actions flex gap-3">
-        <button type="submit" class="gef-btn-primary max-w-40" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Transferir' }}</button>
-        <button type="button" class="gef-btn-secondary" (click)="cancelled.emit()">Cancelar</button>
+      <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="cancelled.emit()">Cancelar</button>
+        <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Transferir' }}</button>
       </div>
     </form>
   `,

@@ -21,9 +21,10 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
   imports: [BalancePanel, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
   template: `
     <section class="space-y-6">
-      <h1 class="text-title-lg font-bold">Painel do mês</h1>
-
-      <gef-month-picker [(value)]="month" />
+      <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 class="text-title-lg font-bold">Painel do mês</h1>
+        <gef-month-picker [(value)]="month" />
+      </header>
 
       @if (balancesLoading()) {
         <div role="status" aria-live="polite">
