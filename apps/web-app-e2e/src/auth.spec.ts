@@ -4,7 +4,8 @@ import { PASSWORD, login, register, resetLinkFor, uniqueEmail } from './support'
 test.describe('acesso seguro', () => {
   test('cadastra, entra automaticamente, sai e entra de novo', async ({ page }) => {
     const email = uniqueEmail();
-    await register(page, email);
+    await register(page, email, PASSWORD, 'Ana Souza');
+    await expect(page.getByTestId('account-chip')).toContainText('Ana Souza');
 
     await page.getByRole('button', { name: 'Sair' }).click();
     await expect(page).toHaveURL(/\/login$/);

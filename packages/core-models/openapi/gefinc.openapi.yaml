@@ -2268,6 +2268,7 @@ components:
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, format: password, minLength: 10, description: 'Mínimo de 10 caracteres e máximo de 72 bytes em UTF-8 (limite do BCrypt), validado no servidor' }
+        name: { type: [string, 'null'], maxLength: 80, description: 'Nome de exibição opcional' }
     Credentials:
       type: object
       required: [email, password]

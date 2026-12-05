@@ -5,6 +5,10 @@ import { AuthApi, SessionService, messageFor, passwordPolicyValidator, toProblem
 import { switchMap } from 'rxjs';
 import { AuthCard } from '../auth-card';
 
+function nonBlank(control: AbstractControl): ValidationErrors | null {
+  return typeof control.value === 'string' && control.value.trim().length > 0 ? null : { required: true };
+}
+
 function samePassword(group: AbstractControl): ValidationErrors | null {
   return group.get('password')?.value === group.get('confirm')?.value ? null : { mismatch: true };
 }
@@ -18,6 +22,27 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
         <p class="gef-alert-error mb-4" role="alert">{{ message }}</p>
       }
       <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
+        <div>
+          <label class="gef-label" for="name">Nome</label>
+          <input
+            id="name"
+            class="gef-input"
+            type="text"
+            maxlength="80"
+            autocomplete="name"
+            autocapitalize="words"
+            placeholder="Como você quer ser chamado"
+            formControlName="name"
+          />
+          @if (form.controls.name.touched && form.controls.name.errors?.['required']) {
+            <p class="gef-field-error">Informe o seu nome.</p>
+          } @else if (form.controls.name.touched && form.controls.name.errors?.['maxlength']) {
+            <p class="gef-field-error">O nome pode ter no máximo 80 caracteres.</p>
+          }
+          @if (serverErrors()['name']; as message) {
+            <p class="gef-field-error">{{ message }}</p>
+          }
+        </div>
         <div>
           <label class="gef-label" for="email">E-mail</label>
           <input id="email" class="gef-input" type="email" autocomplete="username" formControlName="email" />
@@ -60,6 +85,7 @@ export class Register {
 
   protected readonly form = this.fb.nonNullable.group(
     {
+      name: ['', [nonBlank, Validators.maxLength(80)]],
       email: ['', [Validators.required, Validators.email]],
       password: ['', [Validators.required, passwordPolicyValidator]],
       confirm: ['', Validators.required],
@@ -75,12 +101,12 @@ export class Register {
       this.form.markAllAsTouched();
       return;
     }
-    const { email, password } = this.form.getRawValue();
+    const { name, email, password } = this.form.getRawValue();
     this.error.set(null);
     this.serverErrors.set({});
     this.busy.set(true);
     this.api
-      .register({ email, password })
+      .register({ name: name.trim(), email, password })
       .pipe(switchMap(() => this.session.login({ email, password })))
       .subscribe({
         next: () => void this.router.navigateByUrl('/'),

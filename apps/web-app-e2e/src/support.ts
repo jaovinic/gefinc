@@ -53,9 +53,10 @@ async function formReady(page: Page) {
   await expect(page.locator('input#email')).toHaveClass(/ng-pristine/);
 }
 
-export async function register(page: Page, email: string, password = PASSWORD) {
+export async function register(page: Page, email: string, password = PASSWORD, name = 'Ana Souza') {
   await page.goto('/register');
   await formReady(page);
+  await page.getByLabel('Nome').fill(name);
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByLabel('Confirme a senha').fill(password);

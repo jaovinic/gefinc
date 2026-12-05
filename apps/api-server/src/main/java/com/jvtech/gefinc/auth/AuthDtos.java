@@ -19,7 +19,12 @@ public final class AuthDtos {
           @Email(message = "E-mail inválido.")
           @Size(max = 254, message = "E-mail muito longo.")
           String email,
-      @ValidPassword String password) {
+      @ValidPassword String password,
+      @Size(max = 80, message = "O nome pode ter no máximo 80 caracteres.") @NoNul String name) {
+    public RegisterRequest(String email, String password) {
+      this(email, password, null);
+    }
+
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {

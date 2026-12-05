@@ -97,7 +97,7 @@ public class AuthController {
   @PostMapping("/register")
   @ResponseStatus(HttpStatus.CREATED)
   public UserProfile register(@Valid @RequestBody RegisterRequest body) {
-    User user = registration.register(body.email(), body.password());
+    User user = registration.register(body.email(), body.password(), body.name());
     return ProfileService.toProfile(user);
   }
 

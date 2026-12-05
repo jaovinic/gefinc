@@ -44,6 +44,11 @@ public class RegistrationService {
 
   @Transactional
   public User register(String email, String password) {
+    return register(email, password, null);
+  }
+
+  @Transactional
+  public User register(String email, String password, String name) {
     maintenanceGuard.checkMaintenance();
     maintenanceGuard.checkSignupsOpen();
     policy
@@ -57,8 +62,9 @@ public class RegistrationService {
       throw emailTaken();
     }
     try {
-      User user =
-          users.saveAndFlush(new User(normalized, encoder.encode(password), clock.instant()));
+      User draft = new User(normalized, encoder.encode(password), clock.instant());
+      draft.rename(name);
+      User user = users.saveAndFlush(draft);
       invitations.consumePendingIfExists(normalized, user.getId());
       events.publishEvent(new UserRegisteredEvent(user.getId()));
       return user;

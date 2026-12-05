@@ -4286,6 +4286,8 @@ export interface components {
              * @description Mínimo de 10 caracteres e máximo de 72 bytes em UTF-8 (limite do BCrypt), validado no servidor
              */
             password: string;
+            /** @description Nome de exibição opcional */
+            name?: string | null;
         };
         Credentials: {
             /** Format: email */

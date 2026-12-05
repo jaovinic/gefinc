@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { register, uniqueEmail } from './support';
+import { PASSWORD, register, uniqueEmail } from './support';
 
 test.describe('atalho Minha conta na barra superior (web)', () => {
   test('mostra o nome e a inicial à direita, abre Minha conta e atualiza ao salvar o nome', async ({ page }) => {
     const email = uniqueEmail();
-    await register(page, email);
+    await register(page, email, PASSWORD, 'Maria Silva');
 
     const chip = page.getByTestId('account-chip');
     await expect(chip).toBeVisible();
-    await expect(chip).toContainText(email.split('@')[0]);
+    await expect(chip).toContainText('Maria Silva');
 
     const box = await chip.boundingBox();
     const viewport = page.viewportSize();
