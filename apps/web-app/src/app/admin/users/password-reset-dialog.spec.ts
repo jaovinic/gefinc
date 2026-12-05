@@ -8,6 +8,7 @@ import { PasswordResetDialog, type PasswordResetMode } from './password-reset-di
     <gef-password-reset-dialog
       [open]="open()"
       [mode]="mode()"
+      [targetEmail]="targetEmail()"
       [busy]="busy()"
       [error]="error()"
       (confirmed)="confirmed($event)"
@@ -18,6 +19,7 @@ import { PasswordResetDialog, type PasswordResetMode } from './password-reset-di
 class Host {
   readonly open = signal(true);
   readonly mode = signal<PasswordResetMode>('send');
+  readonly targetEmail = signal('');
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly confirmed = jest.fn<void, [{ password?: string }]>();
@@ -44,6 +46,7 @@ describe('PasswordResetDialog', () => {
 
     expect(dialog(el)).not.toBeNull();
     expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('novo link de redefinição de senha');
+    expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('o e-mail desta conta');
     expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('continuam valendo');
     expect(passwordInput(el)).toBeNull();
     expect(text(confirmBtn(el))).toBe('Reenviar e-mail de redefinição');
@@ -67,7 +70,8 @@ describe('PasswordResetDialog', () => {
     expect(text(el.querySelector('[data-testid="password-error"]'))).toContain('Informe sua senha');
 
     // Com senha emite
-    const input = passwordInput(el)!;
+    const input = passwordInput(el);
+    if (!input) throw new Error('Campo de senha não encontrado');
     input.value = 'minha-senha-admin';
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
@@ -76,9 +80,22 @@ describe('PasswordResetDialog', () => {
     expect(host.confirmed).toHaveBeenCalledWith({ password: 'minha-senha-admin' });
   });
 
+  it('cita o e-mail do destinatário explicitamente nos modos send e force quando informado', async () => {
+    const { fixture, host, el } = await setup((h) => {
+      h.mode.set('send');
+      h.targetEmail.set('ana@example.com');
+    });
+    expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('ana@example.com');
+
+    host.mode.set('force');
+    fixture.detectChanges();
+    expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('ana@example.com');
+  });
+
   it('exibe a mensagem de falha de envio de e-mail dentro do diálogo sem fechá-lo e limpa a senha', async () => {
     const { fixture, host, el } = await setup((h) => h.mode.set('force'));
-    const input = passwordInput(el)!;
+    const input = passwordInput(el);
+    if (!input) throw new Error('Campo de senha não encontrado');
     input.value = 'minha-senha-admin';
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();

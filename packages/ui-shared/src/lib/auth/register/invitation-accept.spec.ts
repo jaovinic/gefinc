@@ -18,9 +18,10 @@ describe('InvitationAccept', () => {
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('sem token na rota mostra erro de convite não encontrado', async () => {
+  it('sem token na rota mostra erro de convite não encontrado com orientação', async () => {
     const { el } = await setup();
     expect(el.textContent).toContain('Convite não encontrado ou link inválido');
+    expect(el.textContent).toContain('substituído por um e-mail mais recente');
   });
 
   it('token válido carrega a prévia e exibe formulário de aceite', async () => {
@@ -41,7 +42,8 @@ describe('InvitationAccept', () => {
     req.flush({ code: 'INVITATION_EXPIRED', message: 'Expirado' }, { status: 410, statusText: 'Gone' });
     fixture.detectChanges();
 
-    expect(el.textContent).toContain('Este convite expirou ou já foi utilizado');
+    expect(el.textContent).toContain('Este convite expirou, já foi utilizado ou foi substituído por um link mais recente');
+    expect(el.textContent).toContain('e-mail mais recente');
   });
 
   it('aceite do convite com senha válida cria a conta e faz login', async () => {
