@@ -68,8 +68,11 @@ test.describe('painel: troca de e-mail administrativa', () => {
     await expect(page.getByTestId('pending-email-change')).toBeVisible();
     await expect(page.getByTestId('pending-new-email')).toHaveText(newEmail);
 
-    // 5. Cancelar troca pendente
+    // 5. Cancelar troca pendente (com confirmação)
     await page.getByTestId('cancel-email-change-btn').click();
+    const cancelEmailDialog = page.getByRole('alertdialog', { name: 'Cancelar troca de e-mail' });
+    await expect(cancelEmailDialog).toContainText(newEmail);
+    await cancelEmailDialog.getByTestId('confirm-confirm').click();
     await expect(page.getByTestId('pending-email-change')).toBeHidden();
   });
 });

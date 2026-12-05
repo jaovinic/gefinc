@@ -232,10 +232,18 @@ describe('EmailPage', () => {
     expect(fourth.querySelector('[data-testid="resend"]')).toBeNull();
   });
 
-  it('reenvia, avisa e recarrega o histórico', async () => {
+  it('reenvia após confirmação, avisa e recarrega o histórico', async () => {
     const { fixture, el } = await setup();
 
     (el.querySelector('[data-testid="resend"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    http.expectNone((r) => r.method === 'POST' && r.url === `${BASE}/deliveries/11/resend`);
+
+    const dialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
+    expect(dialog.querySelector('[role="alertdialog"]')?.textContent).toContain('bruno@teste.com');
+    expect(dialog.querySelector('[role="alertdialog"]')?.textContent).toContain('deixa de funcionar');
+
+    (dialog.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
     http.expectOne((r) => r.method === 'POST' && r.url === `${BASE}/deliveries/11/resend`).flush(null, { status: 202, statusText: 'Accepted' });
     listRequest().flush(page([sentTest]));
     await settle(fixture);
@@ -243,18 +251,37 @@ describe('EmailPage', () => {
     expect(toast).toHaveBeenCalled();
     expect(text(el.querySelector('[data-testid="action-message"]'))).toContain('reenviada');
     expect(el.querySelector('[data-testid="action-message"]')?.getAttribute('role')).toBe('status');
+    expect(dialog.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it('voltar na confirmação de reenvio fecha o diálogo sem chamar a API', async () => {
+    const { fixture, el } = await setup();
+
+    (el.querySelector('[data-testid="resend"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    const dialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
+    (dialog.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    http.expectNone((r) => r.method === 'POST' && r.url === `${BASE}/deliveries/11/resend`);
+    expect(dialog.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
   it.each([
     [409, 'ACCOUNT_NOT_USABLE', 'não pode receber'],
     [429, 'TOO_MANY_REQUESTS', 'Muitas solicitações'],
-  ])('mostra a recusa %s do reenvio', async (status, code, fragment) => {
+  ])('mostra a recusa %s do reenvio dentro do diálogo sem disparar toast', async (status, code, fragment) => {
     const { fixture, el } = await setup();
 
     (el.querySelector('[data-testid="resend"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    const dialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
+    (dialog.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
     http.expectOne((r) => r.method === 'POST' && r.url === `${BASE}/deliveries/11/resend`).flush({ code, status }, { status, statusText: 'x' });
     await settle(fixture);
 
-    expect(text(el.querySelector('[data-testid="action-message"]'))).toContain(fragment);
+    expect(dialog.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(text(dialog.querySelector('[data-testid="confirm-error"]'))).toContain(fragment);
+    expect(toast).not.toHaveBeenCalled();
   });
 });

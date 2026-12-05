@@ -447,6 +447,18 @@ Crie o arquivo `apps/web-app/public/_redirects` apenas com o fallback das rotas 
 > - O cookie `gefinc_refresh` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`) funciona porque `app.` e `api.` pertencem ao mesmo *site* (mesmo domínio registrável); o front usa `withCredentials`.
 > - Não funcionam contra a API de produção: previews `*.pages.dev` e `localhost:4200` (o CORS responde 403 e o cookie seria cross-site).
 
+#### Origens autorizadas no CORS (`APP_SECURITY_CORS_ORIGINS`)
+
+A lista padrão configurada em `docker-compose.selfhost.yml` (espelhando `app.security.cors-origins` em `apps/api-server/src/main/resources/application.yml`) autoriza quatro origens, cada uma para um cliente oficial:
+
+- **`${APP_BASE_URL}`** (ex.: `https://app.gefinc.tech`): aplicativo web desktop servido no Cloudflare Pages.
+- **`https://m.gefinc.tech`**: aplicativo mobile na web (PWA) servido no Cloudflare Pages.
+- **`capacitor://localhost`**: aplicativo nativo iOS (esquema padrão da WebView do Capacitor no iOS).
+- **`https://localhost`**: aplicativo nativo Android (esquema padrão da WebView do Capacitor no Android quando `server.androidScheme` não é alterado).
+
+> [!NOTE]
+> **Por que `https://localhost` no CORS não compromete o refresh token do web:** o cookie `gefinc_refresh` é emitido com `HttpOnly`, `Secure` e `SameSite=Strict` (em `Path=/api/v1/auth`). Por causa do `SameSite=Strict`, navegadores nunca anexam esse cookie em requisições *cross-site* vindas de `https://localhost` (domínio registrável distinto de `gefinc.tech`). Já o app Android nativo não usa cookie — ele trafega o token de acesso via `Authorization: Bearer` e o refresh token no armazenamento seguro do aparelho.
+
 #### Arquivo `apps/web-app/public/_headers`
 
 Crie o arquivo `apps/web-app/public/_headers` para aplicar cabeçalhos defensivos de HTTP e regras de cache. Os arquivos gerados pelo build (`main-*.js`, `chunk-*.js`, `polyfills-*.js`, `styles-*.css` e as fontes em `media/`) têm hash no nome e podem ser cacheados por um ano; o `index.html` deve sempre ser revalidado. O Cloudflare Pages aceita apenas um `*` (splat) por regra, por isso as regras são por prefixo:

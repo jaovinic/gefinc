@@ -453,7 +453,7 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
     http.expectNone({ method: 'POST', url: `${API}/transaction-groups` });
   });
 
-  it.each([['', 'vazio'], ['0', 'zero'], ['121', 'acima de 120'], ['2.5', 'fracionário']])(
+  it.each([['', 'vazio'], ['0', 'zero'], ['121', 'acima de 120']])(
     'quantidade de parcelas %j (%s) não é enviada e mostra o aviso sob o campo, com aria',
     async (value) => {
       const { http, el, fixture } = await setupInstallment();
@@ -475,6 +475,17 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
       expect(input.getAttribute('aria-describedby')).toBe('totalInstallments-error');
     },
   );
+
+  it('usa gef-number-input sem input[type="number"] e descarta caracteres não numéricos', async () => {
+    const { el, fixture } = await setupInstallment();
+    expect(el.querySelector('input[type="number"]')).toBeNull();
+    type(el, '#totalInstallments', '2.5e-');
+    fixture.detectChanges();
+    const input = el.querySelector('#totalInstallments') as HTMLInputElement;
+    expect(input.type).toBe('text');
+    expect(input.getAttribute('inputmode')).toBe('numeric');
+    expect(input.value).toBe('25');
+  });
 
   it('corrigir a quantidade de parcelas tira o aviso', async () => {
     const { el, fixture } = await setupInstallment();
@@ -512,7 +523,7 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
     fixture.detectChanges();
 
     expect(el.querySelector('gef-money-input')?.parentElement?.textContent).toContain('Valor fora do limite permitido.');
-    expect(el.querySelector('#totalInstallments')?.parentElement?.textContent).toContain('Informe de 1 a 120 parcelas.');
+    expect(el.querySelector('gef-number-input')?.parentElement?.textContent).toContain('Informe de 1 a 120 parcelas.');
     expect((el.querySelector('#description') as HTMLInputElement).value).toBe('Geladeira');
     expect((el.querySelector('gef-money-input input') as HTMLInputElement).value).toBe('100,00');
   });

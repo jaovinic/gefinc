@@ -89,6 +89,6 @@ describe('PrivacyNoticePage', () => {
   it('reserva espaço acima do cartão para o botão de tema em telas estreitas', async () => {
     const { el } = await setup();
 
-    expect(el.querySelector('gef-auth-card > div')?.className).toContain('pt-[calc(env(safe-area-inset-top)+4.5rem)]');
+    expect(el.querySelector('gef-auth-card > div')?.className).toContain('pt-[calc(env(safe-area-inset-top)+3.5rem)]');
   });
 });

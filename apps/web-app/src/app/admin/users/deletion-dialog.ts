@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ConfirmDialog, Select, type SelectOption } from '@gefinc/ui-shared';
+import { ConfirmDialog, NumberInput, Select, type SelectOption } from '@gefinc/ui-shared';
 import type { DeletionReason, DeletionRequestInput } from '../admin.api';
 
 export const DELETION_JUSTIFICATION_MAX = 1000;
@@ -19,7 +19,7 @@ let nextId = 0;
  */
 @Component({
   selector: 'gef-deletion-dialog',
-  imports: [ConfirmDialog, FormsModule, Select],
+  imports: [ConfirmDialog, FormsModule, NumberInput, Select],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <gef-confirm-dialog
@@ -130,15 +130,13 @@ let nextId = 0;
           @if (mode() === 'GRACE') {
             <div class="mt-2 flex items-center gap-2" data-testid="grace-days-container">
               <label class="text-caption text-gefinc-muted" [attr.for]="daysInputId">Prazo em dias (1 a 30):</label>
-              <input
-                class="gef-input w-24"
-                type="number"
-                min="1"
-                max="30"
-                [id]="daysInputId"
-                [value]="days()"
-                (input)="onDaysInput($event)"
-                data-testid="deletion-days-input"
+              <gef-number-input
+                [inputId]="daysInputId"
+                inputTestId="deletion-days-input"
+                inputClass="w-24"
+                [maxLength]="2"
+                [ngModel]="days()"
+                (ngModelChange)="onDaysChange($event)"
               />
             </div>
             @if (daysError()) {
@@ -162,7 +160,7 @@ let nextId = 0;
           } @else {
             <p class="font-semibold">Efeito da exclusão agendada:</p>
             <p>
-              A conta perderá o acesso imediatamente. Ao término do prazo de {{ days() }} dias, os dados
+              A conta perderá o acesso imediatamente. Ao término do prazo de {{ days() ?? '—' }} dias, os dados
               pessoais e financeiros serão removidos permanentemente. A exclusão poderá ser cancelada por um
               administrador até essa data.
             </p>
@@ -263,7 +261,7 @@ export class DeletionDialog {
   protected readonly reasonId = signal<number | null>(null);
   protected readonly justification = signal('');
   protected readonly mode = signal<'GRACE' | 'IMMEDIATE'>('GRACE');
-  protected readonly days = signal(30);
+  protected readonly days = signal<number | null>(30);
   protected readonly confirmEmail = signal('');
   protected readonly password = signal('');
 
@@ -314,9 +312,8 @@ export class DeletionDialog {
     this.justificationError.set(null);
   }
 
-  protected onDaysInput(event: Event): void {
-    const val = Number((event.target as HTMLInputElement).value);
-    this.days.set(val);
+  protected onDaysChange(value: number | null): void {
+    this.days.set(value);
     this.daysError.set(null);
   }
 
@@ -353,7 +350,7 @@ export class DeletionDialog {
     const currentMode = this.mode();
     const d = this.days();
     if (currentMode === 'GRACE') {
-      if (!Number.isInteger(d) || d < 1 || d > 30) {
+      if (d === null || !Number.isInteger(d) || d < 1 || d > 30) {
         this.daysError.set('O prazo deve ser entre 1 e 30 dias.');
         hasError = true;
       }
@@ -382,7 +379,7 @@ export class DeletionDialog {
       reasonId: rId,
       justification: just,
       mode: currentMode,
-      days: currentMode === 'GRACE' ? d : undefined,
+      days: currentMode === 'GRACE' ? (d ?? undefined) : undefined,
       confirmEmail: typedEmail,
       password: pass,
     });

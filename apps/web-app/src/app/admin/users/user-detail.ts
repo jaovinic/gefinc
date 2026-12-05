@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, On
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { AdminUserDetail } from '@gefinc/core-models';
-import { CurrentUser, ErrorView, Icon, LoadingView, NoticeService, Sheet, isOfflineProblem, messageFor, toProblem } from '@gefinc/ui-shared';
+import { ConfirmDialog, CurrentUser, ErrorView, Icon, LoadingView, NoticeService, Sheet, isOfflineProblem, messageFor, toProblem } from '@gefinc/ui-shared';
 import type { Observable, Subscription } from 'rxjs';
 import { AdminApi, type DeletionReason, type DeletionRequestInput } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
@@ -95,7 +95,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
  */
 @Component({
   selector: 'gef-admin-user-detail',
-  imports: [ActionDialog, DeletionDialog, EmailChangeDialog, ErrorView, Icon, LoadingView, PasswordResetDialog, RouterLink, SessionList, Sheet],
+  imports: [ActionDialog, ConfirmDialog, DeletionDialog, EmailChangeDialog, ErrorView, Icon, LoadingView, PasswordResetDialog, RouterLink, SessionList, Sheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4">
@@ -134,7 +134,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
                     <button type="button" class="gef-btn-sm" data-testid="open-email-confirm-btn" (click)="openEmailChange()">
                       Confirmar código
                     </button>
-                    <button type="button" class="gef-btn-sm gef-btn-sm-danger" data-testid="cancel-email-change-btn" (click)="cancelEmailChange()">
+                    <button type="button" class="gef-btn-sm gef-btn-sm-danger" data-testid="cancel-email-change-btn" (click)="askCancelEmailChange()">
                       Cancelar troca
                     </button>
                   </div>
@@ -210,7 +210,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
               @if (!isSelf(u)) {
                 @if (u.deletionPending) {
                   <button type="button" class="gef-btn-danger gef-btn-inline" data-testid="action-delete" (click)="openDeletion()"><gef-icon name="trash" [size]="16" />Antecipar exclusão</button>
-                  <button type="button" class="gef-btn-secondary gef-btn-inline" data-testid="action-cancel-deletion" (click)="cancelScheduledDeletion()"><gef-icon name="undo" [size]="16" />Cancelar exclusão</button>
+                  <button type="button" class="gef-btn-secondary gef-btn-inline" data-testid="action-cancel-deletion" (click)="askCancelDeletion()"><gef-icon name="undo" [size]="16" />Cancelar exclusão</button>
                 } @else {
                   <button type="button" class="gef-btn-danger gef-btn-inline" data-testid="action-delete" (click)="openDeletion()"><gef-icon name="trash" [size]="16" />Excluir conta</button>
                 }
@@ -300,7 +300,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
       [error]="emailChangeError()"
       (requestSubmitted)="onRequestEmailChange($event)"
       (confirmSubmitted)="onConfirmEmailChange($event)"
-      (cancelPending)="cancelEmailChange()"
+      (cancelPending)="askCancelEmailChange()"
       (cancelled)="closeEmailChange()"
     />
 
@@ -326,7 +326,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
             <label class="gef-label" for="rename-input">Nome</label>
             <input id="rename-input" class="gef-input" type="text" maxlength="80" [value]="renameValue()" (input)="onRenameInput($event)" data-testid="rename-input" />
           </div>
-          <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" class="gef-btn-secondary gef-btn-inline" (click)="closeRename()" [disabled]="renameBusy()" data-testid="rename-cancel">Cancelar</button>
             <button type="button" class="gef-btn-primary gef-btn-inline" (click)="submitRename()" [disabled]="renameBusy()" data-testid="rename-save">
               {{ renameBusy() ? 'Salvando…' : 'Salvar' }}
@@ -335,6 +335,42 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
         </div>
       }
     </gef-sheet>
+
+    <gef-confirm-dialog
+      data-testid="cancel-deletion-dialog"
+      [open]="cancelDeletionOpen()"
+      heading="Cancelar exclusão agendada"
+      confirmLabel="Cancelar exclusão"
+      busyLabel="Cancelando…"
+      cancelLabel="Voltar"
+      tone="primary"
+      [busy]="cancelDeletionBusy()"
+      [error]="cancelDeletionError()"
+      (confirmed)="confirmCancelDeletion()"
+      (cancelled)="closeCancelDeletion()"
+    >
+      <p>
+        Cancelar a exclusão agendada de <strong class="text-gefinc-text">{{ user()?.email }}</strong>? A conta continua ativa e o usuário será avisado por e-mail.
+      </p>
+    </gef-confirm-dialog>
+
+    <gef-confirm-dialog
+      data-testid="cancel-email-change-dialog"
+      [open]="cancelEmailChangeOpen()"
+      heading="Cancelar troca de e-mail"
+      confirmLabel="Cancelar troca"
+      busyLabel="Cancelando…"
+      cancelLabel="Voltar"
+      tone="primary"
+      [busy]="cancelEmailChangeBusy()"
+      [error]="cancelEmailChangeError()"
+      (confirmed)="confirmCancelEmailChange()"
+      (cancelled)="closeCancelEmailChange()"
+    >
+      <p>
+        Cancelar a troca de e-mail pendente para <strong class="text-gefinc-text">{{ user()?.pendingEmailChange?.newEmail }}</strong>?
+      </p>
+    </gef-confirm-dialog>
   `,
 })
 export class UserDetail implements OnInit, OnDestroy {
@@ -370,6 +406,14 @@ export class UserDetail implements OnInit, OnDestroy {
   protected readonly emailChangeOpen = signal(false);
   protected readonly emailChangeBusy = signal(false);
   protected readonly emailChangeError = signal<string | null>(null);
+
+  protected readonly cancelEmailChangeOpen = signal(false);
+  protected readonly cancelEmailChangeBusy = signal(false);
+  protected readonly cancelEmailChangeError = signal<string | null>(null);
+
+  protected readonly cancelDeletionOpen = signal(false);
+  protected readonly cancelDeletionBusy = signal(false);
+  protected readonly cancelDeletionError = signal<string | null>(null);
 
   protected readonly renameOpen = signal(false);
   protected readonly renameValue = signal('');
@@ -577,13 +621,26 @@ export class UserDetail implements OnInit, OnDestroy {
     });
   }
 
-  protected cancelEmailChange(): void {
-    if (this.emailChangeBusy()) return;
-    this.emailChangeBusy.set(true);
-    this.emailChangeError.set(null);
+  protected askCancelEmailChange(): void {
+    this.cancelEmailChangeError.set(null);
+    this.cancelEmailChangeOpen.set(true);
+  }
+
+  protected closeCancelEmailChange(): void {
+    if (!this.cancelEmailChangeBusy()) {
+      this.cancelEmailChangeOpen.set(false);
+      this.cancelEmailChangeError.set(null);
+    }
+  }
+
+  protected confirmCancelEmailChange(): void {
+    if (this.cancelEmailChangeBusy()) return;
+    this.cancelEmailChangeBusy.set(true);
+    this.cancelEmailChangeError.set(null);
     this.api.cancelEmailChange(this.userId).subscribe({
       next: () => {
-        this.emailChangeBusy.set(false);
+        this.cancelEmailChangeBusy.set(false);
+        this.cancelEmailChangeOpen.set(false);
         this.emailChangeOpen.set(false);
         const msg = 'Troca de e-mail cancelada.';
         this.notices.toast(msg);
@@ -593,8 +650,8 @@ export class UserDetail implements OnInit, OnDestroy {
       },
       error: (error: unknown) => {
         const problem = toProblem(error);
-        this.emailChangeBusy.set(false);
-        this.emailChangeError.set(messageFor(problem));
+        this.cancelEmailChangeBusy.set(false);
+        this.cancelEmailChangeError.set(messageFor(problem));
       },
     });
   }
@@ -742,20 +799,34 @@ export class UserDetail implements OnInit, OnDestroy {
     });
   }
 
-  protected cancelScheduledDeletion(): void {
-    if (this.actionBusy()) return;
-    this.actionBusy.set(true);
+  protected askCancelDeletion(): void {
+    this.cancelDeletionError.set(null);
+    this.cancelDeletionOpen.set(true);
+  }
+
+  protected closeCancelDeletion(): void {
+    if (!this.cancelDeletionBusy()) {
+      this.cancelDeletionOpen.set(false);
+      this.cancelDeletionError.set(null);
+    }
+  }
+
+  protected confirmCancelDeletion(): void {
+    if (this.cancelDeletionBusy()) return;
+    this.cancelDeletionBusy.set(true);
+    this.cancelDeletionError.set(null);
     this.api.cancelDeletion(this.userId).subscribe({
       next: () => {
-        this.actionBusy.set(false);
+        this.cancelDeletionBusy.set(false);
+        this.cancelDeletionOpen.set(false);
         const msg = 'Exclusão agendada cancelada.';
         this.notices.toast(msg);
         this.actionStatus.set(msg);
         this.reload();
       },
       error: (error: unknown) => {
-        this.actionBusy.set(false);
-        this.notices.toast(messageFor(toProblem(error)));
+        this.cancelDeletionBusy.set(false);
+        this.cancelDeletionError.set(messageFor(toProblem(error)));
       },
     });
   }

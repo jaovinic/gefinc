@@ -134,8 +134,9 @@ describe('AccountForm', () => {
     });
 
     it('cartão também envia a cor escolhida', () => {
-      const { http, type, selectType, submit, pickBank, pickColor } = setup();
+      const { http, el, type, selectType, submit, pickBank, pickColor } = setup();
       selectType('CREDIT_CARD');
+      expect(el.querySelector('input[type="number"]')).toBeNull();
       pickBank('Itaú');
       type('#closingDay', '10');
       type('#dueDay', '17');

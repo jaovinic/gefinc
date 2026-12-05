@@ -80,7 +80,7 @@ const TYPE_LABELS: Record<CategoryType, string> = { EXPENSE: 'Despesas', INCOME:
             <span class="gef-label" aria-hidden="true">Cor</span>
             <gef-color-swatch label="Cor" formControlName="colorHex" />
           </div>
-          <div class="flex gap-3">
+          <div class="gef-sheet-actions flex gap-3">
             <button type="submit" class="gef-btn-primary max-w-40" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Salvar' }}</button>
             <button type="button" class="gef-btn-secondary" (click)="closeForm()">Cancelar</button>
           </div>

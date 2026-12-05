@@ -31,14 +31,16 @@ describe('AuthCard', () => {
   it('reserva espaço no topo por padrão (o botão de tema não cobre o cartão) e deixa desligar com clearToggle=false', () => {
     const { fixture, wrapper } = setup();
     expect(wrapper.className).toContain('relative');
-    expect(wrapper.className).toContain('pt-[calc(env(safe-area-inset-top)+4.5rem)]');
+    expect(wrapper.className).toContain('pt-[calc(env(safe-area-inset-top)+3.5rem)]');
+    expect(wrapper.className).toContain('pb-3');
     expect(wrapper.className).toContain('sm:pt-4');
+    expect(wrapper.className).toContain('sm:pb-4');
 
     fixture.componentInstance.clear.set(false);
     fixture.detectChanges();
 
     expect(wrapper.className).toContain('relative');
-    expect(wrapper.className).not.toContain('pt-[calc(env(safe-area-inset-top)+4.5rem)]');
+    expect(wrapper.className).not.toContain('pt-[calc(env(safe-area-inset-top)+3.5rem)]');
   });
 
   it('sem o atributo clearToggle o padrão também reserva o espaço', () => {
@@ -47,6 +49,6 @@ describe('AuthCard', () => {
     const fixture = TestBed.createComponent(Host);
     fixture.detectChanges();
 
-    expect((fixture.nativeElement as HTMLElement).querySelector('gef-auth-card > div')?.className).toContain('pt-[calc(env(safe-area-inset-top)+4.5rem)]');
+    expect((fixture.nativeElement as HTMLElement).querySelector('gef-auth-card > div')?.className).toContain('pt-[calc(env(safe-area-inset-top)+3.5rem)]');
   });
 });

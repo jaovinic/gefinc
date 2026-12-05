@@ -212,7 +212,7 @@ describe('InvitationsPage', () => {
     expect(errorEl?.textContent).toContain('Este e-mail já está cadastrado.');
   });
 
-  it('permite reenviar convite pendente', () => {
+  it('permite reenviar convite pendente após confirmação', () => {
     const { fixture, el } = setup();
 
     http.expectOne(LIST_URL).flush(mockInvitations);
@@ -220,6 +220,14 @@ describe('InvitationsPage', () => {
 
     const resendBtn = el.querySelector('[data-testid="resend-btn"]') as HTMLButtonElement;
     resendBtn.click();
+    fixture.detectChanges();
+
+    http.expectNone(`${LIST_URL}/1/resend`);
+    const resendDialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
+    expect(resendDialog.querySelector('[role="alertdialog"]')?.textContent).toContain('convidado@teste.com');
+    expect(resendDialog.querySelector('[role="alertdialog"]')?.textContent).toContain('7 dias');
+
+    (resendDialog.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     const resendReq = http.expectOne(`${LIST_URL}/1/resend`);
@@ -231,6 +239,7 @@ describe('InvitationsPage', () => {
     fixture.detectChanges();
 
     expect(toast).toHaveBeenCalledWith('Convite reenviado com sucesso.');
+    expect(resendDialog.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
   const dialog = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
@@ -311,16 +320,52 @@ describe('InvitationsPage', () => {
     expect(dialog()?.textContent).toContain('este convite');
   });
 
-  it('reenviar continua sem confirmação', () => {
+  it('falha ao reenviar mantém diálogo aberto com erro interno sem toast e Voltar cancela sem chamar API', () => {
     const { fixture, el } = setup();
     http.expectOne(LIST_URL).flush(mockInvitations);
     fixture.detectChanges();
 
     (el.querySelector('[data-testid="resend-btn"]') as HTMLButtonElement).click();
     fixture.detectChanges();
+    const resendDialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
 
-    expect(dialog()).toBeNull();
-    http.expectOne(`${LIST_URL}/1/resend`).flush(mockInvitations[0]);
+    (resendDialog.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    http.expectOne(`${LIST_URL}/1/resend`).flush({ code: 'INTERNAL_ERROR' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    expect(resendDialog.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(resendDialog.querySelector('[data-testid="confirm-error"]')?.textContent?.trim()).not.toBe('');
+    expect(toast).not.toHaveBeenCalled();
+
+    (resendDialog.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(resendDialog.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it('avisa no modal de convite quando já existe convite PENDING para o e-mail digitado', () => {
+    const { fixture, el } = setup();
     http.expectOne(LIST_URL).flush(mockInvitations);
+    fixture.detectChanges();
+
+    (el.querySelector('[data-testid="invite-open-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const input = el.querySelector('[data-testid="invite-email-input"]') as HTMLInputElement;
+    expect(el.querySelector('[data-testid="invite-pending-warning"]')).toBeNull();
+
+    input.value = '  CONVIDADO@TESTE.COM  ';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const warning = el.querySelector('[data-testid="invite-pending-warning"]') as HTMLElement;
+    expect(warning).not.toBeNull();
+    expect(warning.getAttribute('role')).toBe('status');
+    expect(warning.textContent).toContain('7 dias');
+
+    input.value = 'novo@teste.com';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="invite-pending-warning"]')).toBeNull();
   });
 });

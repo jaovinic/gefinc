@@ -12,11 +12,11 @@ import { ThemeToggle } from '../theme/theme-toggle';
   imports: [Logo, ThemeToggle],
   template: `
     <div class="relative flex min-h-screen items-center justify-center p-4" [class]="clearToggle() ? clearClasses : ''">
-      <gef-theme-toggle class="absolute right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-10" variant="icon" />
-      <section class="gef-glass-strong w-full max-w-md rounded-2xl p-6 sm:p-8">
+      <gef-theme-toggle class="absolute right-4 top-[calc(env(safe-area-inset-top)+0.5rem)] z-10" variant="icon" />
+      <section class="gef-glass-strong w-full max-w-md rounded-2xl p-4 sm:p-8">
         <ng-content select="[cardTop]" />
-        <gef-logo class="mb-5" variant="full" [size]="40" />
-        <h1 class="mb-6 text-title-lg font-bold text-gefinc-text">{{ heading() }}</h1>
+        <gef-logo class="mb-3 sm:mb-5" variant="full" [size]="40" />
+        <h1 class="mb-4 text-title-lg font-bold text-gefinc-text sm:mb-6">{{ heading() }}</h1>
         <ng-content />
       </section>
     </div>
@@ -25,5 +25,5 @@ import { ThemeToggle } from '../theme/theme-toggle';
 export class AuthCard {
   readonly heading = input.required<string>();
   readonly clearToggle = input(true);
-  protected readonly clearClasses = 'pt-[calc(env(safe-area-inset-top)+4.5rem)] sm:pt-4';
+  protected readonly clearClasses = 'pt-[calc(env(safe-area-inset-top)+3.5rem)] pb-3 sm:pt-4 sm:pb-4';
 }

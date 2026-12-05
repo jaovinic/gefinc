@@ -16,12 +16,12 @@ import { AuthCard } from '../auth-card';
             O link abre no navegador do celular; depois de criar a nova senha, volte ao aplicativo e entre.
           }
         </p>
-        <a class="gef-btn-secondary mt-4 block w-full text-center" routerLink="/login">Voltar para o login</a>
+        <a class="gef-btn-secondary mt-3 block w-full text-center sm:mt-4" routerLink="/login">Voltar para o login</a>
       } @else {
         @if (error(); as message) {
           <p class="gef-alert-error mb-4" role="alert">{{ message }}</p>
         }
-        <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
+        <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
           <div>
             <label class="gef-label" for="email">E-mail cadastrado</label>
             <input id="email" class="gef-input" type="email" autocomplete="username" formControlName="email" />
@@ -31,7 +31,7 @@ import { AuthCard } from '../auth-card';
           </div>
           <button type="submit" class="gef-btn-primary" [disabled]="busy()">Enviar link</button>
         </form>
-        <a class="gef-btn-secondary mt-4 block w-full text-center" routerLink="/login">Voltar para o login</a>
+        <a class="gef-btn-secondary mt-3 block w-full text-center sm:mt-4" routerLink="/login">Voltar para o login</a>
       }
     </gef-auth-card>
   `,

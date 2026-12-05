@@ -26,7 +26,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
             <a class="gef-btn-secondary mb-4 block text-center" routerLink="/forgot-password">Solicitar novo link</a>
           }
         }
-        <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
+        <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
           <div>
             <label class="gef-label" for="password">Nova senha</label>
             <input id="password" class="gef-input" type="password" autocomplete="new-password" formControlName="password" />

@@ -147,8 +147,9 @@ describe('DeletionDialog', () => {
     expect(document.activeElement).not.toBe(selectTrigger(el, 'Motivo da exclusão'));
   });
 
-  it('valida prazo de carência fora do intervalo de 1 a 30 dias', async () => {
+  it('valida prazo de carência fora do intervalo de 1 a 30 dias e vazio sem input[type="number"]', async () => {
     const { fixture, host, el } = await setup();
+    expect(el.querySelector('input[type="number"]')).toBeNull();
 
     pickOption(fixture, 'Motivo da exclusão', 'Solicitação do titular (LGPD)');
     await typeInto(fixture, justification(el), 'Solicitação de exclusão com base na LGPD');
@@ -156,6 +157,13 @@ describe('DeletionDialog', () => {
     await typeInto(fixture, confirmEmail(el), 'alvo@teste.com');
     await typeInto(fixture, password(el), 'senha-admin');
 
+    confirmBtn(el).click();
+    fixture.detectChanges();
+
+    expect(host.confirmed).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="deletion-days-error"]')?.textContent).toContain('entre 1 e 30 dias');
+
+    await typeInto(fixture, daysInput(el), '');
     confirmBtn(el).click();
     fixture.detectChanges();
 

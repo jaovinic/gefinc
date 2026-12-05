@@ -64,8 +64,11 @@ test.describe('painel: exclusão de usuários e comunicados pendentes', () => {
     await expect(page.getByTestId('deletion')).toContainText('Exclusão agendada');
     await expect(page.getByTestId('action-cancel-deletion')).toBeVisible();
 
-    // 6. Cancela a exclusão agendada
+    // 6. Cancela a exclusão agendada (com confirmação)
     await page.getByTestId('action-cancel-deletion').click();
+    const cancelDeletionDialog = page.getByRole('alertdialog', { name: 'Cancelar exclusão agendada' });
+    await expect(cancelDeletionDialog).toContainText(targetEmail);
+    await cancelDeletionDialog.getByTestId('confirm-confirm').click();
     await expect(page.getByTestId('toast-region').getByText('Exclusão agendada cancelada.')).toBeVisible();
     await expect(page.getByTestId('deletion')).toContainText('Sem exclusão pendente');
 

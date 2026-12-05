@@ -482,4 +482,17 @@ test.describe('ilha de navegação e contraste (app)', () => {
     await expect(more.getByRole('switch', { name: 'Desfoque (vidro)' })).toBeChecked(); // a escolha segue ligada; o sistema é que a sobrepõe
     await expect(more.getByTestId('glass-forced-notice')).toBeVisible();
   });
+
+  test('/login cabe sem rolagem vertical em 360x640 e o botão de tema fica fora do cartão sem sobreposição', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/login');
+    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+
+    const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    expect(scrollHeight).toBeLessThanOrEqual(640);
+
+    const toggle = (await page.getByTestId('theme-toggle').boundingBox())!;
+    const card = (await page.locator('gef-auth-card section').boundingBox())!;
+    expect(toggle.y + toggle.height).toBeLessThanOrEqual(card.y);
+  });
 });
