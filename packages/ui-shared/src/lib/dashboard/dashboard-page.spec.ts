@@ -35,8 +35,8 @@ const balances = {
   asOf: '2026-11-10',
   total: '1300.00',
   accounts: [
-    { accountId: 1, name: 'Itaú', type: 'CHECKING', active: true, balance: '1500.00', openingBalance: '0.00' },
-    { accountId: 3, name: 'Carteira', type: 'CASH', active: true, balance: '-200.00', openingBalance: '0.00' },
+    { accountId: 1, name: 'Itaú', type: 'CHECKING', active: true, includeInBalance: true, balance: '1500.00', openingBalance: '0.00' },
+    { accountId: 3, name: 'Carteira', type: 'CASH', active: true, includeInBalance: true, balance: '-200.00', openingBalance: '0.00' },
   ],
   unlinkedCardPayments: '0.00',
 };
@@ -185,13 +185,28 @@ describe('DashboardPage', () => {
       ...balances,
       accounts: [
         ...balances.accounts,
-        { accountId: 9, name: 'Conta encerrada', type: 'CHECKING', active: false, balance: '800.00', openingBalance: '0.00' },
+        { accountId: 9, name: 'Conta encerrada', type: 'CHECKING', active: false, includeInBalance: true, balance: '800.00', openingBalance: '0.00' },
       ],
     };
     const { el } = await setup(full, withInactive);
     const panel = el.querySelector('gef-balance-panel') as HTMLElement;
     expect(panel.querySelectorAll('[data-testid="account-balance"]')).toHaveLength(2);
     expect(panel.textContent).not.toContain('Conta encerrada');
+    expect(panel.querySelector('[data-indicator="balance-total"] .financial-value')?.textContent).toContain('R$ 1.300,00');
+  });
+
+  it('não mostra conta ativa fora do Saldo Geral no painel e mantém o total do servidor', async () => {
+    const withExcluded = {
+      ...balances,
+      accounts: [
+        ...balances.accounts,
+        { accountId: 12, name: 'Reserva oculta', type: 'CHECKING', active: true, includeInBalance: false, balance: '4500.00', openingBalance: '0.00' },
+      ],
+    };
+    const { el } = await setup(full, withExcluded);
+    const panel = el.querySelector('gef-balance-panel') as HTMLElement;
+    expect(panel.querySelectorAll('[data-testid="account-balance"]')).toHaveLength(2);
+    expect(panel.textContent).not.toContain('Reserva oculta');
     expect(panel.querySelector('[data-indicator="balance-total"] .financial-value')?.textContent).toContain('R$ 1.300,00');
   });
 

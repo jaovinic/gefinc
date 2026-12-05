@@ -82,9 +82,14 @@ import { blockedAccountMessage } from './account-usage';
                     }
                   </p>
                 </div>
-                <span [class]="account.active ? 'text-gefinc-primary' : 'text-gefinc-muted'">
-                  {{ account.active ? 'Ativa' : 'Inativa' }}
-                </span>
+                <div class="flex flex-col items-end gap-1">
+                  <span [class]="account.active ? 'text-gefinc-primary' : 'text-gefinc-muted'">
+                    {{ account.active ? 'Ativa' : 'Inativa' }}
+                  </span>
+                  @if (excludedFromBalance(account)) {
+                    <span class="gef-badge border-gefinc-border text-gefinc-muted" data-testid="excluded-from-balance">Fora do Saldo Geral</span>
+                  }
+                </div>
               </div>
               @if (hasBalance(account)) {
                 <p class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2" data-testid="account-balance">
@@ -140,11 +145,16 @@ import { blockedAccountMessage } from './account-usage';
                   <td class="px-4 py-3">{{ account.closingDay ? 'dia ' + account.closingDay : '—' }}</td>
                   <td class="px-4 py-3">{{ account.dueDay ? 'dia ' + account.dueDay : '—' }}</td>
                   <td class="px-4 py-3">
-                    @if (account.active) {
-                      <span class="text-gefinc-primary">Ativa</span>
-                    } @else {
-                      <span class="text-gefinc-muted">Inativa</span>
-                    }
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      @if (account.active) {
+                        <span class="text-gefinc-primary">Ativa</span>
+                      } @else {
+                        <span class="text-gefinc-muted">Inativa</span>
+                      }
+                      @if (excludedFromBalance(account)) {
+                        <span class="gef-badge border-gefinc-border text-gefinc-muted" data-testid="excluded-from-balance">Fora do Saldo Geral</span>
+                      }
+                    </div>
                   </td>
                   <td class="px-4 py-2"><div class="flex flex-wrap justify-end gap-2">
                     <button type="button" class="gef-btn-sm" (click)="startEdit(account)">Editar</button>
@@ -291,6 +301,10 @@ export class AccountsPage implements OnInit {
 
   protected hasBalance(account: Account): boolean {
     return holdsBalance(account);
+  }
+
+  protected excludedFromBalance(account: Account): boolean {
+    return holdsBalance(account) && account.active && account.includeInBalance === false;
   }
 
   /**

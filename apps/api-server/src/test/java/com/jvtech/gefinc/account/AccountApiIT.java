@@ -530,6 +530,120 @@ class AccountApiIT extends IntegrationTestBase {
   }
 
   @Test
+  void incluirNoSaldoGeralAusenteValeTrueEEPersistidoQuandoInformado() throws Exception {
+    create(body("Sem flag", "CHECKING", null, null))
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.includeInBalance").value(true));
+
+    Map<String, Object> checkingOut = body("Reserva", "CHECKING", null, null);
+    checkingOut.put("includeInBalance", false);
+    JsonNode createdChecking =
+        objectMapper.readTree(
+            create(checkingOut)
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.includeInBalance").value(false))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    assertThat(fetch(createdChecking.get("id").asLong()).get("includeInBalance").asBoolean())
+        .isFalse();
+
+    Map<String, Object> cashOut = body("Cofre", "CASH", null, null);
+    cashOut.put("includeInBalance", false);
+    create(cashOut)
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.includeInBalance").value(false));
+  }
+
+  @Test
+  void editaIncluirNoSaldoGeralEAusenciaMantemOValorAtual() throws Exception {
+    Map<String, Object> input = body("Reserva", "CHECKING", null, null);
+    input.put("includeInBalance", false);
+    JsonNode account = createOk(input);
+    long id = account.get("id").asLong();
+
+    // Ausente no PUT (cliente antigo ou inativação): preserva false.
+    JsonNode renamed =
+        objectMapper.readTree(
+            update(id, updateBody(account, Map.of("name", "Reserva PF")))
+                .andExpect(status().isOk())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.includeInBalance").value(false))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+    JsonNode included =
+        objectMapper.readTree(
+            update(id, updateBody(renamed, Map.of("includeInBalance", true)))
+                .andExpect(status().isOk())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.includeInBalance").value(true))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+    update(id, updateBody(included, Map.of("includeInBalance", false)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.includeInBalance").value(false));
+  }
+
+  @Test
+  void cartaoECrediarioRecusamIncluirNoSaldoGeralFalso() throws Exception {
+    Map<String, Object> card = body("Nubank", "CREDIT_CARD", 10, 17);
+    card.put("includeInBalance", false);
+    create(card)
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[?(@.field=='includeInBalance')]").exists());
+
+    card.put("includeInBalance", true);
+    JsonNode createdCard =
+        objectMapper.readTree(
+            create(card)
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.includeInBalance").value(true))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    update(
+            createdCard.get("id").asLong(),
+            updateBody(createdCard, Map.of("includeInBalance", false)))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[?(@.field=='includeInBalance')]").exists());
+
+    Map<String, Object> storeCredit = body("Loja X", "STORE_CREDIT", null, null);
+    storeCredit.put("includeInBalance", false);
+    create(storeCredit)
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[?(@.field=='includeInBalance')]").exists());
+
+    storeCredit.remove("includeInBalance");
+    JsonNode createdStore =
+        objectMapper.readTree(
+            create(storeCredit)
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.includeInBalance").value(true))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    update(
+            createdStore.get("id").asLong(),
+            updateBody(createdStore, Map.of("includeInBalance", false)))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[?(@.field=='includeInBalance')]").exists());
+  }
+
+  @Test
   void exigeAutenticacao() throws Exception {
     mockMvc.perform(get("/accounts")).andExpect(status().isUnauthorized());
     mockMvc

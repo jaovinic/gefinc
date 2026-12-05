@@ -725,4 +725,53 @@ describe('AccountsPage', () => {
       expect(row.querySelector('[data-testid="account-transfer"]')).toBeNull();
     });
   });
+
+  describe('indicador Fora do Saldo Geral', () => {
+    it('na tabela exibe o selo apenas em conta ativa com includeInBalance=false e mantém o saldo real', () => {
+      const { el, fixture, expectList, expectBalances } = setup();
+      expectList(false).flush([
+        { ...itau, includeInBalance: false },
+        { ...carteira, includeInBalance: true },
+        { ...inter, active: false, includeInBalance: false },
+        nubank,
+      ]);
+      expectBalances().flush(withBalances);
+      fixture.detectChanges();
+
+      const row = (name: string) => Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes(name)) as HTMLElement;
+      expect(row('Itaú pessoal').querySelector('[data-testid="excluded-from-balance"]')?.textContent).toContain('Fora do Saldo Geral');
+      expect(row('Itaú pessoal').querySelector('[data-testid="account-balance"]')?.textContent).toContain('R$ 1.500,00');
+      expect(row('Carteira').querySelector('[data-testid="excluded-from-balance"]')).toBeNull();
+      expect(row('Inter empresa').querySelector('[data-testid="excluded-from-balance"]')).toBeNull();
+      expect(row('Nubank').querySelector('[data-testid="excluded-from-balance"]')).toBeNull();
+    });
+
+    it('no celular exibe o selo no cartão da conta excluída do Saldo Geral e mantém o saldo real', () => {
+      const { el, fixture, expectList, expectBalances } = setup(true);
+      expectList(false).flush([
+        { ...itau, includeInBalance: false },
+        { ...carteira, includeInBalance: true },
+      ]);
+      expectBalances().flush(withBalances);
+      fixture.detectChanges();
+
+      const cards = Array.from(el.querySelectorAll('[data-testid="account-card"]'));
+      expect(cards[0].querySelector('[data-testid="excluded-from-balance"]')?.textContent).toContain('Fora do Saldo Geral');
+      expect(cards[0].textContent).toContain('R$ 1.500,00');
+      expect(cards[1].querySelector('[data-testid="excluded-from-balance"]')).toBeNull();
+    });
+
+    it('inativar conta fora do Saldo Geral não envia includeInBalance no PUT (preserva no servidor)', () => {
+      const { http, el, fixture, expectList } = setup();
+      expectList(false).flush([{ ...carteira, includeInBalance: false }]);
+      fixture.detectChanges();
+
+      click(el, 'Inativar');
+      const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
+      expect(put.request.body).not.toHaveProperty('includeInBalance');
+      expect(put.request.body).toMatchObject({ active: false, version: 3 });
+      put.flush({ ...carteira, includeInBalance: false, active: false, version: 4 });
+      expectList(false).flush([]);
+    });
+  });
 });

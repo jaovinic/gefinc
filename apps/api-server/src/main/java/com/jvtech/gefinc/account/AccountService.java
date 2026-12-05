@@ -68,6 +68,7 @@ public class AccountService {
     String name = input.name().strip();
     validateDays(input.type(), input.closingDay(), input.dueDay());
     validateOpeningBalance(input.type(), input.openingBalance());
+    validateIncludeInBalance(input.type(), input.includeInBalance());
     validateProfile(userId, input.type(), input.holderType(), input.bankAccountId(), true, null);
     assertNameFree(userId, name, null);
     try {
@@ -76,6 +77,9 @@ public class AccountService {
       account.changeColor(normalizeColor(input.colorHex()));
       if (input.openingBalance() != null) {
         account.setOpeningBalance(input.openingBalance());
+      }
+      if (input.includeInBalance() != null) {
+        account.setIncludeInBalance(input.includeInBalance());
       }
       return accounts.saveAndFlush(account);
     } catch (DataIntegrityViolationException e) {
@@ -98,6 +102,7 @@ public class AccountService {
     String name = input.name().strip();
     validateDays(account.getType(), input.closingDay(), input.dueDay());
     validateOpeningBalance(account.getType(), input.openingBalance());
+    validateIncludeInBalance(account.getType(), input.includeInBalance());
     // Cor ausente mantém a atual; "" remove; qualquer outro valor (#RRGGBB) substitui.
     String color =
         input.colorHex() == null ? account.getColorHex() : normalizeColor(input.colorHex());
@@ -109,6 +114,8 @@ public class AccountService {
             && Objects.equals(account.getClosingDay(), input.closingDay())
             && Objects.equals(account.getDueDay(), input.dueDay())
             && Objects.equals(account.getColorHex(), color)
+            && (input.includeInBalance() == null
+                || input.includeInBalance() == account.isIncludeInBalance())
             && (input.icon() == null
                 || input.icon() == AccountIcon.defaultFor(account.getType(), null)
                 || input.icon() == account.getIcon());
@@ -135,6 +142,9 @@ public class AccountService {
     }
     if (input.openingBalance() != null) {
       account.setOpeningBalance(input.openingBalance());
+    }
+    if (input.includeInBalance() != null) {
+      account.setIncludeInBalance(input.includeInBalance());
     }
     account.setActive(input.active());
     try {
@@ -372,6 +382,20 @@ public class AccountService {
               ? "Cartão de crédito não tem saldo inicial."
               : "Crediário não tem saldo inicial.";
       throw field(null, "openingBalance", message);
+    }
+  }
+
+  /**
+   * Contas que não guardam saldo (cartão de crédito e crediário) não entram no Saldo Geral e não
+   * aceitam {@code includeInBalance=false}.
+   */
+  private void validateIncludeInBalance(AccountType type, Boolean includeInBalance) {
+    if (!type.holdsBalance() && Boolean.FALSE.equals(includeInBalance)) {
+      String message =
+          type == AccountType.CREDIT_CARD
+              ? "Cartão de crédito não entra no Saldo Geral."
+              : "Crediário não entra no Saldo Geral.";
+      throw field(null, "includeInBalance", message);
     }
   }
 

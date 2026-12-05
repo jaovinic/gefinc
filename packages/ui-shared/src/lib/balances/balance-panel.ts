@@ -14,9 +14,10 @@ function toneOf(value: string): Tone {
 }
 
 /**
- * Saldo por conta e saldo geral (soma das contas ativas, calculada pelo servidor) até hoje. Conta
- * inativa não aparece aqui nem entra no total, mesmo com saldo. Apresentação pura: quem carrega o
- * `GET /balances` é a tela. Sinal e ícone reforçam positivo/negativo além da cor.
+ * Saldo por conta e saldo geral (soma das contas ativas incluídas no Saldo Geral, calculada pelo
+ * servidor) até hoje. Conta inativa ou marcada fora do Saldo Geral não aparece aqui nem entra no
+ * total, mesmo com saldo. Apresentação pura: quem carrega o `GET /balances` é a tela. Sinal e ícone
+ * reforçam positivo/negativo além da cor.
  */
 @Component({
   selector: 'gef-balance-panel',
@@ -51,6 +52,10 @@ function toneOf(value: string): Tone {
           @if (allInactive()) {
             <p class="text-body-base font-medium">Nenhuma conta ativa</p>
             <p class="text-caption text-gefinc-muted">Reative uma conta para ela voltar a aparecer e somar no saldo.</p>
+            <a class="gef-btn-secondary mt-3 inline-block" [routerLink]="paths.accounts">Ver contas</a>
+          } @else if (allExcluded()) {
+            <p class="text-body-base font-medium">Nenhuma conta no Saldo Geral</p>
+            <p class="text-caption text-gefinc-muted">As contas ativas estão fora do Saldo Geral. Edite uma conta para incluí-la novamente.</p>
             <a class="gef-btn-secondary mt-3 inline-block" [routerLink]="paths.accounts">Ver contas</a>
           } @else {
             <p class="text-body-base font-medium">Nenhuma conta cadastrada</p>
@@ -102,14 +107,21 @@ export class BalancePanel {
   protected readonly asOfLabel = computed(() => isoToBR(this.data().asOf).slice(0, 5));
   protected readonly hasUnlinked = computed(() => toCents(this.data().unlinkedCardPayments) > 0n);
 
-  /** Existem contas, mas nenhuma está ativa. */
-  protected readonly allInactive = computed(() => this.data().accounts.length > 0 && this.rows().length === 0);
+  /** Existem contas, mas todas estão inativas. */
+  protected readonly allInactive = computed(
+    () => this.data().accounts.length > 0 && this.data().accounts.every((a) => !a.active),
+  );
 
-  /** Uma linha por conta ativa; conta inativa fica oculta, mesmo com saldo (e não soma no total). */
+  /** Existem contas ativas, mas nenhuma está incluída no Saldo Geral. */
+  protected readonly allExcluded = computed(
+    () => this.data().accounts.some((a) => a.active) && this.rows().length === 0,
+  );
+
+  /** Uma linha por conta ativa incluída no Saldo Geral (tolerante a cache offline sem a flag). */
   protected readonly rows = computed(() => {
     const known = new Map(this.accounts().map((a) => [a.id, a]));
     return this.data()
-      .accounts.filter((a) => a.active)
+      .accounts.filter((a) => a.active && a.includeInBalance !== false)
       .map((a) => {
         const full = known.get(a.accountId);
         const account: AccountLike = full ?? { name: a.name, type: a.type };

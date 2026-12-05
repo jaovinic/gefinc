@@ -4047,8 +4047,9 @@ export interface paths {
          *     hoje) + transferências recebidas − transferências enviadas (`/transfers` com data até hoje;
          *     transferência de data futura só conta a partir dela). Uma transferência entre contas ativas não
          *     altera o `total`.
-         *     A lista traz todas as contas com o saldo real e a flag `active`, mas o `total` soma apenas as
-         *     contas ativas: conta inativa não entra no Saldo Geral, mesmo com saldo.
+         *     A lista traz todas as contas com o saldo real e as flags `active` e `includeInBalance`, mas o `total`
+         *     soma apenas as contas com `active=true` e `includeInBalance=true`: conta inativa ou excluída do Saldo
+         *     Geral não entra no total, mesmo com saldo.
          *     Saídas de cartão sem conta vinculada não debitam nenhuma conta e somam em `unlinkedCardPayments`.
          *     Itens de cartão quitados por pagamento de fatura não são contados de novo.
          */
@@ -4743,6 +4744,8 @@ export interface components {
             colorHex?: string;
             /** @description Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito e crediário. */
             openingBalance: components["schemas"]["Money"];
+            /** @description Se o saldo da conta entra no Saldo Geral (`GET /balances`). Sempre `true` em cartão de crédito e crediário. */
+            includeInBalance: boolean;
             active: boolean;
             /** Format: int64 */
             version: number;
@@ -4761,6 +4764,8 @@ export interface components {
             colorHex?: string;
             /** @description Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`. */
             openingBalance?: components["schemas"]["Money"];
+            /** @description Incluir no Saldo Geral. Opcional: ausente vale `true`. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`. */
+            includeInBalance?: boolean;
         };
         /** @description O tipo não pode ser alterado depois do cadastro; os demais campos seguem as regras de AccountInput. Cartão anterior ao vínculo (sem `bankAccountId`) precisa informá-lo ao ser editado, exceto quando só `active` muda. */
         AccountUpdate: {
@@ -4776,6 +4781,8 @@ export interface components {
             colorHex?: string;
             /** @description Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`. */
             openingBalance?: components["schemas"]["Money"];
+            /** @description Incluir no Saldo Geral. Opcional: ausente mantém o valor atual. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`. */
+            includeInBalance?: boolean;
             active: boolean;
             /** Format: int64 */
             version: number;
@@ -5059,6 +5066,8 @@ export interface components {
             type: "CHECKING" | "CASH";
             /** @description Conta inativa não entra em `Balances.total` e o painel não a exibe */
             active: boolean;
+            /** @description Quando `false`, a conta continua em `accounts` com o saldo real, mas não entra em `Balances.total` nem aparece no painel de Saldo Geral. */
+            includeInBalance: boolean;
             /** @description Saldo acumulado até hoje (pode ser negativo) */
             balance: components["schemas"]["Money"];
             openingBalance: components["schemas"]["Money"];
@@ -5069,7 +5078,7 @@ export interface components {
              * @description Data de referência do saldo (hoje
              */
             asOf: string;
-            /** @description Soma dos saldos das contas ativas. Contas inativas aparecem em `accounts` com `active=false` e saldo real, mas não entram no total. */
+            /** @description Soma dos saldos das contas com `active=true` e `includeInBalance=true`. Contas inativas ou fora do Saldo Geral aparecem em `accounts` com o saldo real, mas não entram no total. */
             total: components["schemas"]["Money"];
             accounts: components["schemas"]["AccountBalance"][];
             /** @description Saídas de cartões sem conta vinculada, que não debitam nenhuma conta */

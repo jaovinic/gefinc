@@ -57,6 +57,9 @@ public class Account {
   @Column(name = "opening_balance", nullable = false, precision = 19, scale = 2)
   private BigDecimal openingBalance = BigDecimal.ZERO.setScale(2);
 
+  @Column(name = "include_in_balance", nullable = false)
+  private boolean includeInBalance = true;
+
   @Column(nullable = false)
   private boolean active = true;
 
@@ -116,6 +119,10 @@ public class Account {
     return openingBalance;
   }
 
+  public boolean isIncludeInBalance() {
+    return includeInBalance;
+  }
+
   public boolean isActive() {
     return active;
   }
@@ -158,6 +165,10 @@ public class Account {
 
   public void setOpeningBalance(BigDecimal openingBalance) {
     this.openingBalance = openingBalance.setScale(2);
+  }
+
+  public void setIncludeInBalance(boolean includeInBalance) {
+    this.includeInBalance = includeInBalance;
   }
 
   public void setActive(boolean active) {

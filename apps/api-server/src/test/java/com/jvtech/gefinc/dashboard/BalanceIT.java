@@ -495,6 +495,127 @@ class BalanceIT extends IntegrationTestBase {
     assertThat(activeOf(biaBalances, biaChecking)).isFalse();
   }
 
+  private static boolean includeInBalanceOf(JsonNode balances, long accountId) {
+    for (JsonNode a : balances.get("accounts")) {
+      if (a.get("accountId").asLong() == accountId) {
+        return a.get("includeInBalance").asBoolean();
+      }
+    }
+    throw new IllegalStateException("Conta fora do saldo: " + accountId);
+  }
+
+  private void setIncludeInBalance(TestUser user, long accountId, boolean include)
+      throws Exception {
+    api.updateAccount(user, accountId, Map.of("includeInBalance", include))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void contaForaDoSaldoGeralNaoSomaNoTotalMasMantemSaldoRealEVoltaAoReIncluir() throws Exception {
+    income(wallet, "300.00", "2026-11-05");
+    income(itau, "100.00", "2026-11-05");
+    setIncludeInBalance(ana, wallet, false);
+
+    JsonNode b = balances();
+
+    assertThat(b.get("total").asText()).isEqualTo("100.00");
+    assertThat(b.get("accounts")).hasSize(2);
+    assertThat(of(b, wallet)).isEqualTo("300.00");
+    assertThat(activeOf(b, wallet)).isTrue();
+    assertThat(includeInBalanceOf(b, wallet)).isFalse();
+    assertThat(of(b, itau)).isEqualTo("100.00");
+    assertThat(includeInBalanceOf(b, itau)).isTrue();
+
+    setIncludeInBalance(ana, wallet, true);
+
+    JsonNode reincluded = balances();
+    assertThat(reincluded.get("total").asText()).isEqualTo("400.00");
+    assertThat(includeInBalanceOf(reincluded, wallet)).isTrue();
+  }
+
+  @Test
+  void contaNegativaForaDoSaldoGeralNaoSubtraiDoTotal() throws Exception {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("name", "Reserva negativa");
+    body.put("type", "CHECKING");
+    body.put("holderType", "PF");
+    body.put("openingBalance", "-300.00");
+    body.put("includeInBalance", false);
+    long debtor = api.postAccount(ana, body).get("id").asLong();
+    income(itau, "1000.00", "2026-11-05");
+
+    JsonNode b = balances();
+
+    assertThat(of(b, debtor)).isEqualTo("-300.00");
+    assertThat(activeOf(b, debtor)).isTrue();
+    assertThat(includeInBalanceOf(b, debtor)).isFalse();
+    assertThat(b.get("total").asText()).isEqualTo("1000.00");
+  }
+
+  @Test
+  void todasContasAtivasForaDoSaldoGeralRetornamTotalZero() throws Exception {
+    income(itau, "1000.00", "2026-11-05");
+    income(wallet, "50.00", "2026-11-05");
+    setIncludeInBalance(ana, itau, false);
+    setIncludeInBalance(ana, wallet, false);
+
+    JsonNode b = balances();
+
+    assertThat(b.get("total").asText()).isEqualTo("0.00");
+    assertThat(b.get("accounts")).hasSize(2);
+    assertThat(of(b, itau)).isEqualTo("1000.00");
+    assertThat(of(b, wallet)).isEqualTo("50.00");
+    assertThat(activeOf(b, itau)).isTrue();
+    assertThat(activeOf(b, wallet)).isTrue();
+    assertThat(includeInBalanceOf(b, itau)).isFalse();
+    assertThat(includeInBalanceOf(b, wallet)).isFalse();
+  }
+
+  @Test
+  void contaAtivaForaDoSaldoGeralComCartaoVinculadoContinuaDebitandoOProprioSaldo()
+      throws Exception {
+    income(itau, "2000.00", "2026-11-05");
+    income(wallet, "100.00", "2026-11-05");
+    api.decemberPurchase(ana, nubank, shopping, "Notebook", "600.00");
+    api.payInvoice(ana, nubank, "2026-12", "600.00", "2026-11-10").andExpect(status().isCreated());
+    setIncludeInBalance(ana, itau, false);
+
+    JsonNode b = balances();
+
+    assertThat(of(b, itau)).isEqualTo("1400.00");
+    assertThat(activeOf(b, itau)).isTrue();
+    assertThat(includeInBalanceOf(b, itau)).isFalse();
+    assertThat(b.get("total").asText()).isEqualTo("100.00");
+    assertThat(b.get("unlinkedCardPayments").asText()).isEqualTo("0.00");
+  }
+
+  @Test
+  void contaForaDoSaldoGeralDeOutroUsuarioNaoAlteraOTotalDoUsuario() throws Exception {
+    income(itau, "5000.00", "2026-11-05");
+    TestUser bia = new TestUsers(mockMvc, objectMapper).registerAndLogin("bia@example.com");
+    long biaChecking = api.checking(bia, "Conta da Bia");
+    api.createGroup(
+        bia,
+        api.variableBody(
+            "Salário",
+            "70.00",
+            biaChecking,
+            api.category(bia, "Salário"),
+            "2026-11-01",
+            "2026-11-05"));
+    setIncludeInBalance(bia, biaChecking, false);
+
+    JsonNode anaBalances = balances();
+    JsonNode biaBalances = balances(bia);
+
+    assertThat(anaBalances.get("total").asText()).isEqualTo("5000.00");
+    assertThat(of(anaBalances, itau)).isEqualTo("5000.00");
+    assertThat(includeInBalanceOf(anaBalances, itau)).isTrue();
+    assertThat(biaBalances.get("total").asText()).isEqualTo("0.00");
+    assertThat(of(biaBalances, biaChecking)).isEqualTo("70.00");
+    assertThat(includeInBalanceOf(biaBalances, biaChecking)).isFalse();
+  }
+
   @Test
   void exigeAutenticacao() throws Exception {
     mockMvc

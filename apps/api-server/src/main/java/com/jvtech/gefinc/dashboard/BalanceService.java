@@ -28,8 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
  * conta a partir dela). A transferência entre duas contas move saldo sem alterar a soma das duas.
  * Itens quitados por pagamento de fatura não entram de novo; receita legada em cartão é ignorada.
  * Saídas de cartão sem conta vinculada não debitam conta alguma e aparecem à parte. Todas as contas
- * voltam com o saldo real e a flag {@code active}, mas o total soma apenas as ativas: conta inativa
- * não entra no Saldo Geral, mesmo com saldo.
+ * voltam com o saldo real e as flags {@code active} e {@code includeInBalance}, mas o total soma
+ * apenas as contas ativas incluídas no Saldo Geral: conta inativa ou fora do Saldo Geral não entra
+ * no total, mesmo com saldo.
  */
 @Service
 public class BalanceService {
@@ -39,6 +40,7 @@ public class BalanceService {
       String name,
       AccountType type,
       boolean active,
+      boolean includeInBalance,
       BigDecimal balance,
       BigDecimal openingBalance) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
@@ -140,12 +142,13 @@ public class BalanceService {
                         a.getName(),
                         a.getType(),
                         a.isActive(),
+                        a.isIncludeInBalance(),
                         scale(balance.get(a.getId())),
                         scale(a.getOpeningBalance())))
             .toList();
     BigDecimal total =
         list.stream()
-            .filter(AccountBalance::active)
+            .filter(a -> a.active() && a.includeInBalance())
             .map(AccountBalance::balance)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
     return new Balances(today, scale(total), list, scale(unlinked));

@@ -1931,8 +1931,9 @@ paths:
         hoje) + transferências recebidas − transferências enviadas (`/transfers` com data até hoje;
         transferência de data futura só conta a partir dela). Uma transferência entre contas ativas não
         altera o `total`.
-        A lista traz todas as contas com o saldo real e a flag `active`, mas o `total` soma apenas as
-        contas ativas: conta inativa não entra no Saldo Geral, mesmo com saldo.
+        A lista traz todas as contas com o saldo real e as flags `active` e `includeInBalance`, mas o `total`
+        soma apenas as contas com `active=true` e `includeInBalance=true`: conta inativa ou excluída do Saldo
+        Geral não entra no total, mesmo com saldo.
         Saídas de cartão sem conta vinculada não debitam nenhuma conta e somam em `unlinkedCardPayments`.
         Itens de cartão quitados por pagamento de fatura não são contados de novo.
       responses:
@@ -2749,7 +2750,7 @@ components:
 
     Account:
       type: object
-      required: [id, name, type, active, version, openingBalance]
+      required: [id, name, type, active, version, openingBalance, includeInBalance]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -2772,6 +2773,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: "Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito e crediário."
+        includeInBalance:
+          type: boolean
+          description: "Se o saldo da conta entra no Saldo Geral (`GET /balances`). Sempre `true` em cartão de crédito e crediário."
         active: { type: boolean }
         version: { type: integer, format: int64 }
     AccountInput:
@@ -2793,6 +2797,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: "Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`."
+        includeInBalance:
+          type: boolean
+          description: "Incluir no Saldo Geral. Opcional: ausente vale `true`. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`."
       description: "`closingDay` e `dueDay` são obrigatórios para CREDIT_CARD e proibidos nos demais tipos. `holderType` é obrigatório em CHECKING e proibido nos demais. `bankAccountId` (conta bancária ativa do mesmo usuário) é obrigatório em CREDIT_CARD e proibido nos demais; conta de outro usuário responde 404 e conta inativa, 422 ACCOUNT_INACTIVE. `icon` ausente usa o padrão do tipo."
     AccountUpdate:
       type: object
@@ -2813,6 +2820,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: "Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`."
+        includeInBalance:
+          type: boolean
+          description: "Incluir no Saldo Geral. Opcional: ausente mantém o valor atual. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`."
         active: { type: boolean }
         version: { type: integer, format: int64 }
       description: "O tipo não pode ser alterado depois do cadastro; os demais campos seguem as regras de AccountInput. Cartão anterior ao vínculo (sem `bankAccountId`) precisa informá-lo ao ser editado, exceto quando só `active` muda."
@@ -3143,7 +3153,7 @@ components:
               amount: { $ref: '#/components/schemas/Money' }
     AccountBalance:
       type: object
-      required: [accountId, name, type, active, balance, openingBalance]
+      required: [accountId, name, type, active, includeInBalance, balance, openingBalance]
       properties:
         accountId: { type: integer, format: int64 }
         name: { type: string }
@@ -3151,6 +3161,9 @@ components:
           type: string
           enum: [CHECKING, CASH]
         active: { type: boolean, description: 'Conta inativa não entra em `Balances.total` e o painel não a exibe' }
+        includeInBalance:
+          type: boolean
+          description: 'Quando `false`, a conta continua em `accounts` com o saldo real, mas não entra em `Balances.total` nem aparece no painel de Saldo Geral.'
         balance:
           allOf:
             - $ref: '#/components/schemas/Money'
@@ -3164,7 +3177,7 @@ components:
         total:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: Soma dos saldos das contas ativas. Contas inativas aparecem em `accounts` com `active=false` e saldo real, mas não entram no total.
+          description: Soma dos saldos das contas com `active=true` e `includeInBalance=true`. Contas inativas ou fora do Saldo Geral aparecem em `accounts` com o saldo real, mas não entram no total.
         accounts:
           type: array
           items: { $ref: '#/components/schemas/AccountBalance' }

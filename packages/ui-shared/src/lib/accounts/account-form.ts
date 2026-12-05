@@ -175,6 +175,22 @@ function openingToField(opening: string | undefined): { amount: string | null; s
               <p class="gef-field-error">{{ message }}</p>
             }
           </div>
+          <div class="sm:col-span-2" data-field="includeInBalance">
+            <label class="gef-switch-row">
+              <input id="includeInBalance" type="checkbox" class="gef-switch" formControlName="includeInBalance" />
+              <span>Incluir no Saldo Geral</span>
+            </label>
+            <p class="mt-1 text-caption text-gefinc-muted" data-testid="include-in-balance-help">
+              {{
+                form.controls.includeInBalance.value
+                  ? 'O saldo desta conta entra na soma do Saldo Geral e aparece no painel de saldos.'
+                  : 'A conta continua ativa para lançamentos e transferências, mas seu saldo fica visível apenas na tela de Contas.'
+              }}
+            </p>
+            @if (serverErrors()['includeInBalance']; as message) {
+              <p class="gef-field-error">{{ message }}</p>
+            }
+          </div>
         }
 
         <div class="sm:col-span-2">
@@ -234,6 +250,8 @@ export class AccountForm {
       openingBalance: this.fb.control<string | null>(null),
       /** Sentido do saldo inicial: positivo ou negativo (conta que já começa devendo). */
       openingSign: this.fb.nonNullable.control<OpeningSign>('POSITIVE'),
+      /** Se o saldo da conta soma no Saldo Geral (`GET /balances`). */
+      includeInBalance: this.fb.nonNullable.control(true),
       bankAccountId: this.fb.control<number | null>(null),
       closingDay: this.fb.control<number | null>(null),
       dueDay: this.fb.control<number | null>(null),
@@ -272,6 +290,7 @@ export class AccountForm {
         colorHex: accountColor(account?.colorHex),
         openingBalance: opening.amount,
         openingSign: opening.sign,
+        includeInBalance: account?.includeInBalance ?? true,
         bankAccountId: account?.bankAccountId ?? null,
         closingDay: account?.closingDay ?? null,
         dueDay: account?.dueDay ?? null,
@@ -315,6 +334,23 @@ export class AccountForm {
   }
 
   /**
+   * Cartão e crediário nunca enviam `includeInBalance`. Conta nova envia apenas quando `false`
+   * (ausente vale `true` no servidor); conta existente só envia se o controle foi alterado.
+   */
+  private includeInBalancePart(raw: { type: AccountType; includeInBalance: boolean }): { includeInBalance?: boolean } {
+    if (!holdsBalance(raw)) {
+      return {};
+    }
+    const account = this.account();
+    if (!account) {
+      return raw.includeInBalance === false ? { includeInBalance: false } : {};
+    }
+    const changed =
+      this.form.controls.includeInBalance.dirty || raw.includeInBalance !== (account.includeInBalance ?? true);
+    return changed ? { includeInBalance: raw.includeInBalance } : {};
+  }
+
+  /**
    * Cor da conta no corpo. Escolhida: `#RRGGBB`. Sem cor: omitida (no `PUT`, ausente mantém a cor atual no servidor), exceto
    * quando a conta tinha cor e o usuário voltou ao padrão: aí vai `""`, o sinal explícito de "remover a cor".
    */
@@ -345,6 +381,7 @@ export class AccountForm {
       ...(raw.icon ? { icon: raw.icon } : {}),
       ...this.colorPart(raw.colorHex),
       ...this.openingPart(raw),
+      ...this.includeInBalancePart(raw),
     };
     const account = this.account();
     this.error.set(null);

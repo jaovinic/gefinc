@@ -41,7 +41,8 @@ public final class AccountDtos {
       Long bankAccountId,
       @Pattern(regexp = COLOR_REGEX, message = COLOR_MESSAGE) String colorHex,
       @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
-          BigDecimal openingBalance) {
+          BigDecimal openingBalance,
+      Boolean includeInBalance) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -65,6 +66,7 @@ public final class AccountDtos {
       @Pattern(regexp = COLOR_UPDATE_REGEX, message = COLOR_MESSAGE) String colorHex,
       @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
           BigDecimal openingBalance,
+      Boolean includeInBalance,
       @NotNull(message = "Informe se a conta está ativa.") Boolean active,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
@@ -86,6 +88,7 @@ public final class AccountDtos {
       String bankAccountName,
       String colorHex,
       BigDecimal openingBalance,
+      boolean includeInBalance,
       boolean active,
       long version) {
 
@@ -109,6 +112,7 @@ public final class AccountDtos {
           bank != null ? bank.getName() : null,
           a.getColorHex(),
           a.getOpeningBalance(),
+          a.isIncludeInBalance(),
           a.isActive(),
           a.getVersion());
     }

@@ -489,4 +489,77 @@ describe('AccountForm', () => {
     fixture.detectChanges();
     expect(el.querySelector('[data-field="openingBalance"]')?.textContent).toContain('Saldo inicial inválido.');
   });
+
+  describe('incluir no Saldo Geral', () => {
+    const toggleInclude = (el: HTMLElement, fixture: { detectChanges(): void }) => {
+      const input = el.querySelector('#includeInBalance') as HTMLInputElement;
+      input.click();
+      fixture.detectChanges();
+    };
+
+    it('aparece marcado por padrão em conta bancária e dinheiro; não aparece em cartão nem crediário', () => {
+      const { el, selectType } = setup();
+      expect((el.querySelector('#includeInBalance') as HTMLInputElement).checked).toBe(true);
+      expect(el.querySelector('[data-testid="include-in-balance-help"]')?.textContent).toContain('entra na soma do Saldo Geral');
+      selectType('CASH');
+      expect((el.querySelector('#includeInBalance') as HTMLInputElement).checked).toBe(true);
+      selectType('CREDIT_CARD');
+      expect(el.querySelector('[data-field="includeInBalance"]')).toBeNull();
+      selectType('STORE_CREDIT');
+      expect(el.querySelector('[data-field="includeInBalance"]')).toBeNull();
+    });
+
+    it('ao criar desmarcado envia includeInBalance=false e atualiza o texto de ajuda', () => {
+      const { http, el, fixture, type, submit, holder } = setup();
+      type('#name', 'Reserva');
+      holder('PF');
+      toggleInclude(el, fixture);
+      expect((el.querySelector('#includeInBalance') as HTMLInputElement).checked).toBe(false);
+      expect(el.querySelector('[data-testid="include-in-balance-help"]')?.textContent).toContain('continua ativa');
+      submit();
+      const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
+      expect(post.request.body).toEqual({ name: 'Reserva', type: 'CHECKING', holderType: 'PF', includeInBalance: false });
+      post.flush({ ...itau, includeInBalance: false }, { status: 201, statusText: 'Created' });
+    });
+
+    it('ao editar mostra o valor atual, não reenvia sem mudança e reenvia ao alternar', () => {
+      const { http, el, fixture, submit } = setup((h) => h.account.set({ ...itau, includeInBalance: false } as Account));
+      expect((el.querySelector('#includeInBalance') as HTMLInputElement).checked).toBe(false);
+      submit();
+      const first = http.expectOne({ method: 'PUT', url: `${API}/accounts/1` });
+      expect(first.request.body).not.toHaveProperty('includeInBalance');
+      first.flush({ ...itau, includeInBalance: false });
+
+      toggleInclude(el, fixture);
+      submit();
+      const second = http.expectOne({ method: 'PUT', url: `${API}/accounts/1` });
+      expect(second.request.body.includeInBalance).toBe(true);
+      second.flush({ ...itau, includeInBalance: true });
+    });
+
+    it('conta de cópia local antiga (sem includeInBalance) abre marcada e não reenvia sem mudança', () => {
+      const { http, el, submit } = setup((h) => h.account.set({ ...itau, includeInBalance: undefined as unknown as boolean } as Account));
+      expect((el.querySelector('#includeInBalance') as HTMLInputElement).checked).toBe(true);
+      submit();
+      const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/1` });
+      expect(put.request.body).not.toHaveProperty('includeInBalance');
+      put.flush({ ...itau });
+    });
+
+    it('mostra o erro do servidor no campo includeInBalance', () => {
+      const { http, el, fixture, type, submit, holder } = setup();
+      type('#name', 'Itaú');
+      holder('PF');
+      toggleInclude(el, fixture);
+      submit();
+      http
+        .expectOne({ method: 'POST', url: `${API}/accounts` })
+        .flush(
+          { status: 422, errors: [{ field: 'includeInBalance', message: 'Não permitido para este tipo.' }] },
+          { status: 422, statusText: 'Unprocessable' },
+        );
+      fixture.detectChanges();
+      expect(el.querySelector('[data-field="includeInBalance"]')?.textContent).toContain('Não permitido para este tipo.');
+    });
+  });
 });
