@@ -333,7 +333,7 @@ describe('UserDetail', () => {
     it('suspender pede o motivo, mostra o efeito, envia e recarrega detalhe e sessões', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-suspend')!.click();
+      action(el, 'action-suspend')?.click();
       await settle(harness);
       expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('perde o acesso');
       confirmButton(el).click();
@@ -357,7 +357,7 @@ describe('UserDetail', () => {
 
     it('depois da ação o foco volta ao título (o botão que abriu pode ter sumido)', async () => {
       const { harness, el } = await setup();
-      action(el, 'action-suspend')!.click();
+      action(el, 'action-suspend')?.click();
       await settle(harness);
       typeInto(el, '[data-testid="action-reason"]', 'Motivo');
       confirmButton(el).click();
@@ -370,7 +370,7 @@ describe('UserDetail', () => {
     it('reativar não pede motivo, explica que as sessões antigas não voltam e recarrega', async () => {
       const { harness, el } = await setup({ ...base, suspended: true });
 
-      action(el, 'action-reactivate')!.click();
+      action(el, 'action-reactivate')?.click();
       await settle(harness);
       expect(el.querySelector('[data-testid="action-reason"]')).toBeNull();
       expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('precisará entrar de novo');
@@ -385,7 +385,7 @@ describe('UserDetail', () => {
     it('retirar o bloqueio de login chama a API e atualiza o bloqueio', async () => {
       const { harness, el } = await setup({ ...base, loginLock: { lockedUntil: '2026-11-14T19:20:00Z' } });
 
-      action(el, 'action-unlock')!.click();
+      action(el, 'action-unlock')?.click();
       await settle(harness);
       expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('IP');
       confirmButton(el).click();
@@ -399,7 +399,7 @@ describe('UserDetail', () => {
     it('conceder o perfil exige a senha do administrador', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-grant')!.click();
+      action(el, 'action-grant')?.click();
       await settle(harness);
       expect(el.querySelector('[data-testid="action-reason"]')).toBeNull();
       confirmButton(el).click();
@@ -421,7 +421,7 @@ describe('UserDetail', () => {
     it('retirar o perfil envia USER com a senha', async () => {
       const { harness, el } = await setup({ ...base, role: 'ADMIN' });
 
-      action(el, 'action-revoke-role')!.click();
+      action(el, 'action-revoke-role')?.click();
       await settle(harness);
       typeInto(el, '[data-testid="action-password"]', 'senha-forte-123');
       confirmButton(el).click();
@@ -435,7 +435,7 @@ describe('UserDetail', () => {
 
     it('senha incorreta aparece dentro do diálogo, que não fecha, e nada é recarregado', async () => {
       const { harness, el } = await setup();
-      action(el, 'action-grant')!.click();
+      action(el, 'action-grant')?.click();
       await settle(harness);
       typeInto(el, '[data-testid="action-password"]', 'errada');
       await settle(harness);
@@ -455,7 +455,7 @@ describe('UserDetail', () => {
 
     it('recusa de regra (409) mostra a mensagem do servidor no diálogo', async () => {
       const { harness, el } = await setup();
-      action(el, 'action-suspend')!.click();
+      action(el, 'action-suspend')?.click();
       await settle(harness);
       typeInto(el, '[data-testid="action-reason"]', 'Motivo');
       confirmButton(el).click();
@@ -471,7 +471,7 @@ describe('UserDetail', () => {
 
     it('erro de validação do motivo no servidor aparece no diálogo', async () => {
       const { harness, el } = await setup();
-      action(el, 'action-suspend')!.click();
+      action(el, 'action-suspend')?.click();
       await settle(harness);
       typeInto(el, '[data-testid="action-reason"]', 'Motivo');
       confirmButton(el).click();
@@ -489,7 +489,7 @@ describe('UserDetail', () => {
 
     it('Cancelar fecha o diálogo sem chamar a API', async () => {
       const { harness, el } = await setup();
-      action(el, 'action-suspend')!.click();
+      action(el, 'action-suspend')?.click();
       await settle(harness);
 
       (el.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
@@ -537,7 +537,7 @@ describe('UserDetail', () => {
     it('reenvia o e-mail de redefinição de senha e recarrega o detalhe', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-reset-send')!.click();
+      action(el, 'action-reset-send')?.click();
       await settle(harness);
       expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('novo link de redefinição de senha');
       confirmButton(el).click();
@@ -554,7 +554,7 @@ describe('UserDetail', () => {
     it('força a redefinição de senha pedindo a senha do administrador e recarrega detalhe e sessões', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-reset-force')!.click();
+      action(el, 'action-reset-force')?.click();
       await settle(harness);
       expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('deixam de valer imediatamente');
       typeInto(el, '[data-testid="action-password"]', 'senha-forte-123');
@@ -572,7 +572,7 @@ describe('UserDetail', () => {
     it('falha no envio de e-mail (502 MAIL_DELIVERY_FAILED) mantém o diálogo aberto com a mensagem clara', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-reset-send')!.click();
+      action(el, 'action-reset-send')?.click();
       await settle(harness);
       confirmButton(el).click();
       http
@@ -603,7 +603,7 @@ describe('UserDetail', () => {
     it('solicitar troca de e-mail com sucesso fecha diálogo, exibe toast e recarrega', async () => {
       const { harness, el } = await setup();
 
-      action(el, 'action-email-change')!.click();
+      action(el, 'action-email-change')?.click();
       await settle(harness);
 
       const emailInput = el.querySelector('[data-testid="email-input"]') as HTMLInputElement;

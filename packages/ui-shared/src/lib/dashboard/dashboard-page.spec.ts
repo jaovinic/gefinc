@@ -111,7 +111,7 @@ describe('DashboardPage', () => {
 
   it('a legenda por cartão mostra o ícone do cartão', async () => {
     const { el } = await setup(full);
-    const legend = el.querySelector('ul[aria-label="Legenda do gráfico por cartão"]')!;
+    const legend = el.querySelector('ul[aria-label="Legenda do gráfico por cartão"]') as HTMLElement;
     expect(legend.textContent).toContain('Nubank');
     expect(legend.querySelector('svg')).not.toBeNull();
   });
@@ -158,7 +158,7 @@ describe('DashboardPage', () => {
     // sem animação infinita: o erro é estático (sem spinner nem esqueleto pulsando)
     expect(el.querySelector('gef-error .animate-spin, gef-error .animate-pulse, gef-error .gef-skeleton')).toBeNull();
 
-    const retry = alerts[0].querySelector('button')!;
+    const retry = alerts[0].querySelector('button') as HTMLButtonElement;
     expect(retry.textContent).toContain('Tentar novamente');
     retry.click();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -173,7 +173,7 @@ describe('DashboardPage', () => {
 
   it('mostra o painel de saldo com o saldo geral e uma linha por conta', async () => {
     const { el } = await setup(full);
-    const panel = el.querySelector('gef-balance-panel')!;
+    const panel = el.querySelector('gef-balance-panel') as HTMLElement;
     expect(panel.className).toContain('block');
     expect(panel.querySelector('[data-indicator="balance-total"] .financial-value')?.textContent).toContain('R$ 1.300,00');
     expect(panel.querySelectorAll('[data-testid="account-balance"]')).toHaveLength(2);
@@ -189,7 +189,7 @@ describe('DashboardPage', () => {
       ],
     };
     const { el } = await setup(full, withInactive);
-    const panel = el.querySelector('gef-balance-panel')!;
+    const panel = el.querySelector('gef-balance-panel') as HTMLElement;
     expect(panel.querySelectorAll('[data-testid="account-balance"]')).toHaveLength(2);
     expect(panel.textContent).not.toContain('Conta encerrada');
     expect(panel.querySelector('[data-indicator="balance-total"] .financial-value')?.textContent).toContain('R$ 1.300,00');
@@ -197,7 +197,10 @@ describe('DashboardPage', () => {
 
   it('o seletor de mês vem antes do painel de saldo e do "Neste mês"', async () => {
     const { el } = await setup(full);
-    const order = (selector: string) => Array.from(el.querySelectorAll('*')).indexOf(el.querySelector(selector)!);
+    const order = (selector: string) => {
+      const target = el.querySelector(selector);
+      return target ? Array.from(el.querySelectorAll('*')).indexOf(target) : -1;
+    };
     expect(el.querySelector('h1')?.textContent).toContain('Painel do mês');
     expect(order('h1')).toBeLessThan(order('gef-month-picker'));
     expect(order('gef-month-picker')).toBeLessThan(order('gef-balance-panel'));
@@ -219,7 +222,7 @@ describe('DashboardPage', () => {
   it('o rótulo de A vencer passa a A pagar e o total do mês vira legenda pequena', async () => {
     const { el } = await setup(full);
     expect(el.querySelector('[data-indicator="to-due"]')?.textContent).toContain('A pagar');
-    const legend = el.querySelector('[data-indicator="total-month"]')!;
+    const legend = el.querySelector('[data-indicator="total-month"]') as HTMLElement;
     expect(legend.tagName).toBe('P');
     expect(legend.textContent).toContain('Total do mês');
   });
@@ -371,7 +374,7 @@ describe('DashboardPage', () => {
 
   it('trocar o mês recarrega só o painel do mês; o saldo é global', async () => {
     const { http, fixture } = await setup(full);
-    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[aria-label="Mês anterior"]')!.click();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[aria-label="Mês anterior"]')?.click();
     fixture.detectChanges();
     await fixture.whenStable();
 

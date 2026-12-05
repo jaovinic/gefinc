@@ -19,13 +19,14 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
         <p class="text-caption text-gefinc-muted" role="status">Carregando convite…</p>
       } @else if (expired()) {
         <div class="space-y-4">
-          <p class="gef-alert-error" role="alert">Este convite expirou ou já foi utilizado.</p>
-          <p class="text-caption text-gefinc-muted">Solicite um novo convite ao administrador do sistema.</p>
+          <p class="gef-alert-error" role="alert">Este convite expirou, já foi utilizado ou foi substituído por um link mais recente.</p>
+          <p class="text-caption text-gefinc-muted">Confira se há um e-mail mais recente na sua caixa de entrada ou solicite um novo convite ao administrador do sistema.</p>
           <a class="gef-btn-secondary block text-center" routerLink="/login">Ir para o login</a>
         </div>
       } @else if (notFound()) {
         <div class="space-y-4">
           <p class="gef-alert-error" role="alert">Convite não encontrado ou link inválido.</p>
+          <p class="text-caption text-gefinc-muted">O link pode ter expirado ou sido substituído por um e-mail mais recente. Confira sua caixa de entrada ou solicite um novo convite.</p>
           <a class="gef-btn-secondary block text-center" routerLink="/login">Ir para o login</a>
         </div>
       } @else {

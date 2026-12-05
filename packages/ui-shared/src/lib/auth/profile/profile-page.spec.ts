@@ -16,7 +16,7 @@ describe('ProfilePage (Minha conta)', () => {
   }
 
   const submitForm = (el: HTMLElement, field: string) =>
-    (el.querySelector(field)!.closest('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    (el.querySelector(field)?.closest('form') as HTMLFormElement | null)?.dispatchEvent(new Event('submit'));
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 

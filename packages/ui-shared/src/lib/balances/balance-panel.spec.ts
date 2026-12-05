@@ -35,7 +35,7 @@ describe('BalancePanel', () => {
 
   it('destaca o saldo geral com a data de referência', () => {
     const { el } = setup();
-    const total = el.querySelector('[data-indicator="balance-total"]')!;
+    const total = el.querySelector('[data-indicator="balance-total"]') as HTMLElement;
     expect(total.textContent).toContain('Saldo geral');
     expect(total.querySelector('.financial-value')?.textContent).toContain('R$ 1.300,00');
     expect(total.textContent).toContain('até hoje, 10/11');
@@ -44,7 +44,7 @@ describe('BalancePanel', () => {
 
   it('saldo geral positivo é verde com ícone e texto para leitor de tela', () => {
     const { el } = setup();
-    const value = el.querySelector('[data-indicator="balance-total"] .financial-value')!;
+    const value = el.querySelector('[data-indicator="balance-total"] .financial-value') as HTMLElement;
     expect(value.className).toContain('text-gefinc-primary');
     expect(value.querySelector('svg')).not.toBeNull();
     expect(value.textContent).toContain('Saldo positivo');
@@ -52,8 +52,8 @@ describe('BalancePanel', () => {
 
   it('saldo geral negativo é vermelho, com sinal e ícone', () => {
     const { el } = setup({ ...balances, total: '-300.00' });
-    const card = el.querySelector('[data-indicator="balance-total"]')!;
-    const value = card.querySelector('.financial-value')!;
+    const card = el.querySelector('[data-indicator="balance-total"]') as HTMLElement;
+    const value = card.querySelector('.financial-value') as HTMLElement;
     expect(value.textContent).toContain('-R$ 300,00');
     expect(value.className).toContain('text-gefinc-danger');
     expect(value.querySelector('svg')).not.toBeNull();
@@ -106,7 +106,7 @@ describe('BalancePanel', () => {
         { accountId: 3, name: 'Carteira', type: 'CASH', active: false, balance: '0.00', openingBalance: '0.00' },
       ],
     });
-    const empty = el.querySelector('[data-testid="balance-empty"]')!;
+    const empty = el.querySelector('[data-testid="balance-empty"]') as HTMLElement;
     expect(empty.textContent).toContain('Nenhuma conta ativa');
     expect(empty.textContent).not.toContain('Nenhuma conta cadastrada');
     expect(empty.querySelector('a')?.getAttribute('href')).toBe('/accounts');
@@ -131,7 +131,7 @@ describe('BalancePanel', () => {
 
   it('avisa quando há pagamentos de cartões sem conta vinculada', () => {
     const { el } = setup({ ...balances, unlinkedCardPayments: '80.00' });
-    const note = el.querySelector('[data-testid="unlinked-note"]')!;
+    const note = el.querySelector('[data-testid="unlinked-note"]') as HTMLElement;
     expect(note.textContent).toContain('R$ 80,00 em pagamentos de cartões sem conta vinculada não entram no saldo');
   });
 

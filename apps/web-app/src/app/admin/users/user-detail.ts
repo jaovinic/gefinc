@@ -287,6 +287,7 @@ const ACTIONS: Record<ActionKind, ActionConfig> = {
     <gef-password-reset-dialog
       [open]="resetMode() !== null"
       [mode]="currentResetMode()"
+      [targetEmail]="user()?.email ?? ''"
       [busy]="resetBusy()"
       [error]="resetError()"
       (confirmed)="confirmReset($event)"

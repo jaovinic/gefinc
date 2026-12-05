@@ -176,7 +176,8 @@ test.describe('uso sem internet', () => {
 
     // enquanto isso, a conta é inativada em outro aparelho
     const accounts = (await apiGet(request, user, '/accounts')) as { id: number; name: string; type: string; version: number }[];
-    const itau = accounts.find((a) => a.name === 'Itaú')!;
+    const itau = accounts.find((a) => a.name === 'Itaú');
+    if (!itau) throw new Error('Conta Itaú não encontrada');
     const put = await request.put(`http://localhost:8080/api/v1/accounts/${itau.id}`, {
       headers: user.headers, data: { name: 'Itaú', type: 'CHECKING', holderType: 'PF', active: false, version: itau.version },
     });

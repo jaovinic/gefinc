@@ -136,7 +136,7 @@ public class EmailOutboxWorker implements SmartLifecycle {
   private void process(EmailOutbox item) {
     Instant now = clock.instant();
     if (!now.isBefore(item.getExpiresAt())) {
-      deleteRow(item.getId());
+      deleteRow(item.getId(), item.getLockedUntil());
       metrics.outboxExpired();
       log.info(
           "Item de outbox {} expirado sem envio após {} tentativa(s)",
@@ -154,7 +154,7 @@ public class EmailOutboxWorker implements SmartLifecycle {
     // Envio SMTP fora de qualquer transação de banco.
     MailOutcome attempt = mailService.send(mail, DeliveryMode.ATTEMPT);
     if (attempt.sent()) {
-      deleteRow(item.getId());
+      deleteRow(item.getId(), item.getLockedUntil());
       mailService.notifyDelivery(mail, MailOutcome.sent(item.getAttempts()));
       return;
     }
@@ -162,7 +162,7 @@ public class EmailOutboxWorker implements SmartLifecycle {
     MailFailureReason reason =
         attempt.reason() != null ? attempt.reason() : MailFailureReason.OTHER;
     if (isPermanent(reason) || item.getAttempts() >= properties.maxAttempts()) {
-      deleteRow(item.getId());
+      deleteRow(item.getId(), item.getLockedUntil());
       metrics.failed(toMetricReason(reason));
       log.error(
           "Falha ao enviar e-mail {} após {} tentativa(s): motivo={}",
@@ -189,7 +189,7 @@ public class EmailOutboxWorker implements SmartLifecycle {
         status -> {
           Optional<User> user = users.findById(item.getUserId());
           if (user.isEmpty()) {
-            outbox.deleteById(item.getId());
+            outbox.deleteByIdAndLease(item.getId(), item.getLockedUntil());
             metrics.outboxExpired();
             log.info("Item de outbox {} descartado: usuário não existe mais", item.getKind());
             return Optional.empty();
@@ -211,8 +211,14 @@ public class EmailOutboxWorker implements SmartLifecycle {
     }
   }
 
-  private void deleteRow(long id) {
-    transaction.executeWithoutResult(status -> outbox.deleteById(id));
+  private void deleteRow(long id, Instant expectedLease) {
+    Integer deleted = transaction.execute(status -> outbox.deleteByIdAndLease(id, expectedLease));
+    if (deleted == null || deleted == 0) {
+      log.info(
+          "Remoção do item {} ignorada: arrendamento já substituído por novo pedido ou outro"
+              + " worker",
+          id);
+    }
   }
 
   private void rescheduleRow(

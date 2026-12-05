@@ -86,7 +86,7 @@ test.describe('receita no celular (novo lançamento unificado)', () => {
     const future = futureIso(3);
     const accounts = (await apiGet(request, user, '/accounts')) as { id: number; type: string }[];
     await apiPost(request, user, '/transaction-groups', {
-      description: 'Freela futuro', recurrenceType: 'VARIABLE', totalAmount: '800.00', accountId: accounts.find((a) => a.type === 'CHECKING')!.id,
+      description: 'Freela futuro', recurrenceType: 'VARIABLE', totalAmount: '800.00', accountId: accounts.find((a) => a.type === 'CHECKING')?.id ?? 0,
       categoryId: await categoryId(request, user, 'Salário'), purchaseDate: future, firstDueDate: future,
     });
     await signIn(page, user.email);

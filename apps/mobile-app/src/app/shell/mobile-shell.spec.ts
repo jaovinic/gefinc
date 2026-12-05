@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { Capacitor } from '@capacitor/core';
 import { of } from 'rxjs';
 import { CurrentUser, SystemApi } from '@gefinc/ui-shared';
 import { LogoutAction } from '../core/logout';
@@ -232,7 +233,9 @@ describe('shell do app móvel', () => {
     expect(chipOf(el).getAttribute('aria-expanded')).toBe('true');
     expect(chipOf(el).classList.contains('gef-account-chip-active')).toBe(true);
 
-    (more(el)!.querySelector('button[aria-label="Fechar"]') as HTMLButtonElement).click();
+    const moreEl = more(el);
+    expect(moreEl).not.toBeNull();
+    (moreEl?.querySelector('button[aria-label="Fechar"]') as HTMLButtonElement).click();
     harness.detectChanges();
     expect(more(el)).toBeNull();
     expect(chipOf(el).getAttribute('aria-expanded')).toBe('false');
@@ -249,11 +252,12 @@ describe('shell do app móvel', () => {
     expect(chipOf(el).getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('o menu Mais dá acesso a Fluxo de caixa, Transferências, Categorias, Minha conta, Aparência e Sair', async () => {
+  it('o menu Mais dá acesso a Fluxo de caixa, Transferências, Categorias, Minha conta, Versão Desktop (web), Aparência e Sair', async () => {
+    jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false);
     const { harness, el } = await open('/');
     chipOf(el).click();
     harness.detectChanges();
-    const menu = more(el)!;
+    const menu = more(el) as HTMLElement;
 
     const links = [...menu.querySelectorAll('a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
     expect(links).toEqual([
@@ -261,7 +265,9 @@ describe('shell do app móvel', () => {
       ['Transferências', '/transferencias'],
       ['Categorias', '/categorias'],
       ['Minha conta', '/minha-conta'],
+      ['Versão Desktop', 'http://localhost:4200/?view=desktop'],
     ]);
+    expect(menu.querySelector('[data-testid="desktop-version-link"]')).not.toBeNull();
     expect(menu.querySelector('[role="radiogroup"][aria-label="Aparência"]')).not.toBeNull();
     const glass = menu.querySelector('input[role="switch"]') as HTMLInputElement;
     expect(glass.closest('label')?.textContent).toContain('Desfoque (vidro)');
@@ -272,6 +278,17 @@ describe('shell do app móvel', () => {
     harness.detectChanges();
     expect(logout.run).toHaveBeenCalledTimes(1);
     expect(more(el)).toBeNull();
+  });
+
+  it('no app nativo (Capacitor) o link Versão Desktop não aparece no menu Mais', async () => {
+    jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const { harness, el } = await open('/');
+    chipOf(el).click();
+    harness.detectChanges();
+    const menu = more(el) as HTMLElement;
+
+    expect(menu.querySelector('[data-testid="desktop-version-link"]')).toBeNull();
+    expect(menu.textContent).not.toContain('Versão Desktop');
   });
 
   it('rolar o conteúdo não marca a raiz: o desfoque não pausa na rolagem', async () => {
@@ -286,7 +303,7 @@ describe('shell do app móvel', () => {
     chipOf(el).click();
     harness.detectChanges();
 
-    (more(el)!.querySelector('a[href="/categorias"]') as HTMLAnchorElement).click();
+    (more(el)?.querySelector('a[href="/categorias"]') as HTMLAnchorElement).click();
     await harness.fixture.whenStable();
     harness.detectChanges();
     expect(TestBed.inject(Router).url).toBe('/categorias');

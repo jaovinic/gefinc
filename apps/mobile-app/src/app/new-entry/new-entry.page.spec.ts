@@ -73,7 +73,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
 
   it('o primeiro controle é o seletor de natureza, com Despesa marcada por padrão', async () => {
     const { el, fixture } = await setup();
-    const first = el.querySelector('form')!.querySelector('gef-kind-switch, gef-money-input, input, select, gef-select');
+    const first = el.querySelector('form')?.querySelector('gef-kind-switch, gef-money-input, input, select, gef-select');
     expect(first?.tagName.toLowerCase()).toBe('gef-kind-switch');
     expect((el.querySelector('#kind-EXPENSE') as HTMLInputElement).checked).toBe(true);
     expect(optionLabels(fixture, 'Categoria')).toEqual(['Alimentação', 'Outras despesas']);
@@ -266,11 +266,11 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
 
     it('despesa de hoje em conta mostra a chave ligada, ligada à dica da data, e envia payNow', async () => {
       const { el, http, fixture } = await setup();
-      const input = toggle(el)!;
+      const input = toggle(el);
       expect(input).not.toBeNull();
-      expect(input.checked).toBe(true);
-      expect(input.getAttribute('role')).toBe('switch');
-      expect(input.getAttribute('aria-describedby')).toBe('date-hint');
+      expect(input?.checked).toBe(true);
+      expect(input?.getAttribute('role')).toBe('switch');
+      expect(input?.getAttribute('aria-describedby')).toBe('date-hint');
       expect(el.querySelector('label.gef-switch-row')?.textContent).toContain('Já paguei, dar baixa hoje');
 
       type(el, 'gef-money-input input', '2550');
@@ -283,7 +283,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
 
     it('desligar a chave não envia payNow, mostra "Vence na data" e o aviso é o de registrado', async () => {
       const { el, http, fixture } = await setup();
-      toggle(el)!.click();
+      toggle(el)?.click();
       fixture.detectChanges();
       expect(el.querySelector('[data-testid="date-hint"]')?.textContent?.trim()).toBe('Vence na data');
 
@@ -311,12 +311,12 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
 
     it('voltar a data para hoje mostra a chave de novo, ainda ligada', async () => {
       const { el, fixture } = await setup();
-      toggle(el)!.click();
+      toggle(el)?.click();
       setDay(el, fixture, -1);
       expect(toggle(el)).toBeNull();
       setDay(el, fixture, 0);
       expect(toggle(el)).not.toBeNull();
-      expect(toggle(el)!.checked).toBe(false);
+      expect(toggle(el)?.checked).toBe(false);
     });
 
     it('cartão e receita não têm a chave nem enviam payNow', async () => {
@@ -343,7 +343,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
 
     it('o rascunho guarda a escolha e a retomada a restaura; rascunho antigo abre com a chave ligada', async () => {
       const first = await setup();
-      toggle(first.el)!.click();
+      toggle(first.el)?.click();
       first.fixture.detectChanges();
       TestBed.inject(DraftService).snapshotAll();
       const saved = JSON.parse(sessionStorage.getItem('gefinc:draft:quick-new') ?? '{}');
@@ -351,7 +351,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
       TestBed.resetTestingModule();
 
       const resumed = await setup();
-      expect(toggle(resumed.el)!.checked).toBe(false);
+      expect(toggle(resumed.el)?.checked).toBe(false);
       TestBed.resetTestingModule();
 
       sessionStorage.setItem(
@@ -359,7 +359,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
         JSON.stringify({ kind: 'EXPENSE', amount: '50.00', description: 'Mercado', accountId: 1, categoryId: 10, date: todayIso() }),
       );
       const old = await setup();
-      expect(toggle(old.el)!.checked).toBe(true);
+      expect(toggle(old.el)?.checked).toBe(true);
     });
   });
 

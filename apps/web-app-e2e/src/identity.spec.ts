@@ -50,7 +50,9 @@ test.describe('identidade visual Aurora FinTech (web)', () => {
       expect(response.ok(), href).toBe(true);
       expect(response.headers()['content-type'] ?? '', href).toMatch(/image|manifest|json/);
     }
-    const manifest = await (await request.get(hrefs.find((h) => h.endsWith('manifest.webmanifest'))!)).json();
+    const manifestHref = hrefs.find((h) => h.endsWith('manifest.webmanifest'));
+    if (!manifestHref) throw new Error('Manifest não encontrado');
+    const manifest = await (await request.get(manifestHref)).json();
     expect(manifest.name).toContain('GEFINC');
     expect(manifest.theme_color).toBe('#090D16');
     for (const icon of manifest.icons as { src: string }[]) {

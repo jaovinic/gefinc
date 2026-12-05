@@ -12,7 +12,8 @@ test.describe('atalho Minha conta na barra superior (web)', () => {
 
     const box = await chip.boundingBox();
     const viewport = page.viewportSize();
-    expect(box!.x + box!.width).toBeGreaterThan(viewport!.width - 48);
+    if (!box || !viewport) throw new Error('Bounding box ou viewport ausente');
+    expect(box.x + box.width).toBeGreaterThan(viewport.width - 48);
 
     await chip.click();
     await expect(page).toHaveURL(/\/settings$/);

@@ -14,6 +14,8 @@ import {
   type NavItem,
 } from '@gefinc/ui-shared';
 import { ADMIN_NAV_ITEMS, ADMIN_NAV_LABEL, type AdminNavItem } from '../admin/admin-nav';
+import { clearDesktopViewPreference, hasDesktopViewPreference } from '../core/view-preference';
+import { environment } from '../../environments/environment';
 
 const COLLAPSED_KEY = 'gefinc.ui.sidebar-collapsed';
 
@@ -170,6 +172,12 @@ function writeCollapsed(collapsed: boolean): void {
         </div>
         <div class="gef-sidenav-footer">
           <ng-container *ngTemplateOutlet="links; context: { $implicit: footerItems }" />
+          @if (desktopViewPreferred()) {
+            <button type="button" class="gef-nav-link" data-testid="mobile-version-link" (click)="switchToMobile()">
+              <gef-icon name="monitor" [size]="20" />
+              <span class="gef-nav-label">Versão mobile</span>
+            </button>
+          }
           <button type="button" class="gef-nav-link" aria-label="Sair" (click)="logout()">
             <gef-icon name="logout" [size]="20" />
             <span class="gef-nav-label">Sair</span>
@@ -191,7 +199,21 @@ export class Shell {
   protected readonly mainItems: readonly NavItem[] = NAV_ITEMS.filter((i) => i.key !== 'settings');
   protected readonly footerItems: readonly NavItem[] = NAV_ITEMS.filter((i) => i.key === 'settings');
   /** Destino do atalho Minha conta na barra do topo (o mesmo item do rodapé do menu). */
-  protected readonly profileLink = NAV_ITEMS.find((i) => i.key === 'settings')!.web;
+  protected readonly profileLink = NAV_ITEMS.find((i) => i.key === 'settings')?.web ?? '/settings';
+
+  protected desktopViewPreferred(): boolean {
+    return hasDesktopViewPreference();
+  }
+
+  protected switchToMobile(): void {
+    clearDesktopViewPreference();
+    this.drawerOpen.set(false);
+    this.navigateToMobile();
+  }
+
+  protected navigateToMobile(): void {
+    window.location.assign(environment.mobileUrl);
+  }
 
   /** Item do menu com a dica ativa (mouse ou foco); `null` quando nenhum. */
   private tipEl: HTMLElement | null = null;

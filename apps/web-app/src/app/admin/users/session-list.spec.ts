@@ -140,7 +140,7 @@ describe('SessionList', () => {
   it('Encerrar abre o diálogo com o efeito em texto e só encerra ao confirmar', async () => {
     const { fixture, host, el } = await setup();
 
-    button(rows(el)[0], 'revoke-session')!.click();
+    button(rows(el)[0], 'revoke-session')?.click();
     await settle(fixture);
     const dialog = el.querySelector('[role="alertdialog"]') as HTMLElement;
 
@@ -164,7 +164,7 @@ describe('SessionList', () => {
   it('Cancelar não encerra nada', async () => {
     const { fixture, host, el } = await setup();
 
-    button(rows(el)[0], 'revoke-session')!.click();
+    button(rows(el)[0], 'revoke-session')?.click();
     await settle(fixture);
     (el.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
     await settle(fixture);
@@ -177,7 +177,7 @@ describe('SessionList', () => {
   it('Encerrar todas pede confirmação, diz quantas e depois recarrega a lista', async () => {
     const { fixture, host, el } = await setup();
 
-    button(el, 'revoke-all')!.click();
+    button(el, 'revoke-all')?.click();
     await settle(fixture);
     expect(text(el.querySelector('[data-testid="action-effect"]'))).toContain('todas as 2 sessões');
     (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
@@ -195,7 +195,7 @@ describe('SessionList', () => {
   it('Encerrar todas com uma só sessão diz "a única sessão aberta", sem plural', async () => {
     const { fixture, el } = await setup([recent]);
 
-    button(el, 'revoke-all')!.click();
+    button(el, 'revoke-all')?.click();
     await settle(fixture);
     const effect = text(el.querySelector('[data-testid="action-effect"]'));
 
@@ -207,7 +207,7 @@ describe('SessionList', () => {
   it('falha ao encerrar aparece dentro do diálogo, que continua aberto', async () => {
     const { fixture, host, el } = await setup();
 
-    button(rows(el)[0], 'revoke-session')!.click();
+    button(rows(el)[0], 'revoke-session')?.click();
     await settle(fixture);
     (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
     http
@@ -251,7 +251,7 @@ describe('SessionList', () => {
   it('IP e dispositivo não vão para texto de erro nem de aviso', async () => {
     const { fixture, el } = await setup();
 
-    button(rows(el)[0], 'revoke-session')!.click();
+    button(rows(el)[0], 'revoke-session')?.click();
     await settle(fixture);
     (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
     http.expectOne((r) => r.method === 'DELETE').flush(null, { status: 204, statusText: 'No Content' });

@@ -40,7 +40,7 @@ describe('GroupForm', () => {
 
   it('a natureza (receita ou despesa) é o primeiro campo e é um seletor visível', async () => {
     const { el } = await setup();
-    const firstField = el.querySelector('form')!.querySelector('fieldset, label, input, select, gef-select');
+    const firstField = el.querySelector('form')?.querySelector('fieldset, label, input, select, gef-select');
     expect(firstField?.tagName).toBe('FIELDSET');
     expect(firstField?.textContent).toContain('Natureza');
     const options = Array.from(el.querySelectorAll('[data-field="kind"] label')).map((l) => l.textContent?.trim());
@@ -891,7 +891,7 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
       fill(el, fixture, '1');
       fixture.detectChanges();
 
-      const input = toggle(el)!;
+      const input = toggle(el) as HTMLInputElement;
       expect(input).not.toBeNull();
       expect(input.checked).toBe(true);
       expect(input.getAttribute('role')).toBe('switch');
@@ -909,7 +909,7 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
     it('desligar a chave não envia payNow', async () => {
       const { http, el, fixture } = await setup();
       fill(el, fixture, '1');
-      toggle(el)!.click();
+      toggle(el)?.click();
       fixture.detectChanges();
       expect(el.querySelector('#payNow-hint')?.textContent).toContain('pendente');
 

@@ -132,7 +132,11 @@ describe('Shell (menu lateral)', () => {
 
   it('a área atual fica marcada com aria-current e destaque que não depende só de cor', async () => {
     const { fixture, el, router } = await setup();
-    const link = (label: string) => Array.from(el.querySelectorAll<HTMLAnchorElement>('aside a.gef-nav-link')).find((l) => l.textContent?.includes(label))!;
+    const link = (label: string) => {
+      const found = Array.from(el.querySelectorAll<HTMLAnchorElement>('aside a.gef-nav-link')).find((l) => l.textContent?.includes(label));
+      if (!found) throw new Error(`Link ${label} não encontrado`);
+      return found;
+    };
     expect(link('Painel').getAttribute('aria-current')).toBe('page');
     expect(link('Lançamentos').getAttribute('aria-current')).toBeNull();
 
@@ -197,7 +201,7 @@ describe('Shell (menu lateral)', () => {
     const links = Array.from(drawer.querySelectorAll<HTMLAnchorElement>('a.gef-nav-link'));
     expect(links.map((l) => l.textContent?.trim())).toEqual(NAV_ITEMS.map((i) => i.label));
 
-    links.find((l) => l.textContent?.includes('Lançamentos'))!.click();
+    links.find((l) => l.textContent?.includes('Lançamentos'))?.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(el.querySelector('[role="dialog"]')).toBeNull();
@@ -493,6 +497,43 @@ describe('Shell (menu lateral)', () => {
 
     it('o menu compartilhado (usado pelo app móvel) nunca tem item de administração', () => {
       expect(NAV_ITEMS.some((i) => i.web.startsWith('/admin') || i.app.includes('admin'))).toBe(false);
+    });
+  });
+
+  describe('alternador Versão mobile na gaveta', () => {
+    afterEach(() => {
+      document.cookie = 'gefinc_view=; Path=/; Max-Age=0';
+    });
+
+    it('não exibe "Versão mobile" quando não há cookie gefinc_view=desktop', async () => {
+      document.cookie = 'gefinc_view=; Path=/; Max-Age=0';
+      const { fixture, el } = await setup(false);
+      (el.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(el.querySelector('[data-testid="mobile-version-link"]')).toBeNull();
+    });
+
+    it('exibe "Versão mobile" com cookie ativo, limpa o cookie e redireciona ao clicar', async () => {
+      document.cookie = 'gefinc_view=desktop; Path=/';
+      const { fixture, el } = await setup(false);
+      const navSpy = jest.spyOn(fixture.componentInstance as unknown as { navigateToMobile(): void }, 'navigateToMobile').mockImplementation(() => undefined);
+
+      (el.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const btn = el.querySelector('[data-testid="mobile-version-link"]') as HTMLButtonElement;
+      expect(btn).not.toBeNull();
+      expect(btn.textContent).toContain('Versão mobile');
+
+      btn.click();
+      fixture.detectChanges();
+      expect(document.cookie).not.toContain('gefinc_view=desktop');
+      expect(navSpy).toHaveBeenCalledTimes(1);
     });
   });
 });

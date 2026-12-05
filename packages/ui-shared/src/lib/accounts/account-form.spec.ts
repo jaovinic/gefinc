@@ -71,7 +71,8 @@ function setup(configure: (host: Host) => void = () => undefined) {
   const pickBank = (name: string) => {
     (el.querySelector('[data-field="bankAccountId"] button[aria-haspopup]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => o.textContent?.includes(name))!;
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => o.textContent?.includes(name));
+    if (!option) throw new Error(`Opção ${name} não encontrada`);
     option.click();
     fixture.detectChanges();
   };

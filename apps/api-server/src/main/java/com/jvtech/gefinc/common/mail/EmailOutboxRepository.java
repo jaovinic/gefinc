@@ -15,8 +15,9 @@ import org.springframework.data.repository.query.Param;
 public interface EmailOutboxRepository extends JpaRepository<EmailOutbox, Long> {
 
   /**
-   * Enfileira um pedido ou, se já houver pedido pendente do mesmo tipo para o usuário, funde o
-   * prazo e agenda para envio imediato caso não esteja em processamento.
+   * Enfileira um pedido ou, se já houver linha do mesmo tipo para o usuário (inclusive em
+   * processamento), reinicia a linha para garantir nova entrega. O fencing no {@code DELETE} e no
+   * {@code reschedule} impede que o worker anterior apague ou sobrescreva o novo pedido.
    */
   @Modifying
   @Query(
@@ -25,9 +26,12 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutbox, Long> 
           INSERT INTO email_outbox (kind, user_id, created_at, expires_at, attempts, next_attempt_at)
           VALUES (:kind, :userId, :now, :expiresAt, 0, :now)
           ON CONFLICT (user_id, kind) DO UPDATE
-          SET expires_at = EXCLUDED.expires_at,
-              next_attempt_at = EXCLUDED.next_attempt_at
-          WHERE email_outbox.locked_until IS NULL OR email_outbox.locked_until < :now
+          SET created_at = EXCLUDED.created_at,
+              expires_at = EXCLUDED.expires_at,
+              attempts = 0,
+              next_attempt_at = EXCLUDED.next_attempt_at,
+              locked_until = NULL,
+              last_failure = NULL
           """,
       nativeQuery = true)
   void enqueue(
@@ -81,6 +85,21 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutbox, Long> 
       @Param("expectedLease") Instant expectedLease,
       @Param("nextAttemptAt") Instant nextAttemptAt,
       @Param("lastFailure") String lastFailure);
+
+  /**
+   * Remove a linha apenas se o arrendamento ainda pertencer ao worker atual ({@code locked_until =
+   * :expectedLease}), evitando apagar um novo pedido que tenha substituído a linha durante o envio.
+   */
+  @Modifying
+  @Query(
+      value =
+          """
+          DELETE FROM email_outbox
+          WHERE id = :id
+            AND locked_until = :expectedLease
+          """,
+      nativeQuery = true)
+  int deleteByIdAndLease(@Param("id") long id, @Param("expectedLease") Instant expectedLease);
 
   /** Remove linhas vencidas que não estão em processamento ativo. */
   @Modifying
