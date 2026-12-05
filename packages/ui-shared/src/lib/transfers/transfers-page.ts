@@ -3,7 +3,7 @@ import { Component, OnInit, computed, effect, inject, signal, untracked } from '
 import { FormsModule } from '@angular/forms';
 import type { Transfer } from '@gefinc/core-models';
 import { currentMonth, formatBRL, isoToBR } from '@gefinc/utils';
-import { transferableAccounts } from '../accounts/account-rules';
+import { holdsBalance, transferableAccounts } from '../accounts/account-rules';
 import { DATA_FRESHNESS, NoticeService, ReferenceData, TRANSFERS_PAGE_SIZE, TransfersApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { Icon } from '../icons/icon';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -184,7 +184,7 @@ export class TransfersPage implements OnInit {
 
   protected readonly accountOptions = computed<SelectOption[]>(() => [
     { value: 0, label: 'Todas as contas' },
-    ...this.reference.accounts().filter((a) => a.type !== 'CREDIT_CARD').map((a) => ({ value: a.id, label: a.name })),
+    ...this.reference.accounts().filter(holdsBalance).map((a) => ({ value: a.id, label: a.name })),
   ]);
   /** Há ao menos duas contas elegíveis ativas: só então dá para transferir. */
   protected readonly canCreate = computed(() => transferableAccounts(this.reference.accounts()).length >= 2);

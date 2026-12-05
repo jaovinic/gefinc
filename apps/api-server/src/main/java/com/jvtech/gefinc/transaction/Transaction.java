@@ -62,6 +62,10 @@ public class Transaction {
   @Column(name = "settled_by_payment_id")
   private Long settledByPaymentId;
 
+  /** Conta CHECKING ou CASH de onde saiu o pagamento (usado em lançamentos de STORE_CREDIT). */
+  @Column(name = "paid_from_account_id")
+  private Long paidFromAccountId;
+
   @Version private long version;
 
   protected Transaction() {}
@@ -135,6 +139,10 @@ public class Transaction {
     return settledByPaymentId;
   }
 
+  public Long getPaidFromAccountId() {
+    return paidFromAccountId;
+  }
+
   public boolean isPaid() {
     return status == TransactionStatus.PAID;
   }
@@ -154,13 +162,19 @@ public class Transaction {
   }
 
   public void markPaid(LocalDate paymentDate) {
+    markPaid(paymentDate, null);
+  }
+
+  public void markPaid(LocalDate paymentDate, Long paidFromAccountId) {
     this.status = TransactionStatus.PAID;
     this.paymentDate = paymentDate;
+    this.paidFromAccountId = paidFromAccountId;
   }
 
   public void markPending() {
     this.status = TransactionStatus.PENDING;
     this.paymentDate = null;
     this.settledByPaymentId = null;
+    this.paidFromAccountId = null;
   }
 }

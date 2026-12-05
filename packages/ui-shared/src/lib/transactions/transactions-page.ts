@@ -11,6 +11,8 @@ import type {
 } from '@gefinc/core-models';
 import { DATA_FRESHNESS, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
+import { AccountPicker } from '../accounts/account-picker';
+import { transferableAccounts } from '../accounts/account-rules';
 import { Icon } from '../icons/icon';
 import { DateField } from '../date-field/date-field';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -47,7 +49,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
+  imports: [AccountBadge, AccountPicker, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -138,8 +140,20 @@ export const IMPACT_WAIT_MS = 3_000;
                 [ngModel]="paymentDate"
                 (ngModelChange)="paymentDate = $event; panelError.set(null)"
               />
-              <ng-container *ngTemplateOutlet="panelErrorTpl" />
             </div>
+            @if (isStoreCredit(p.tx)) {
+              <div class="max-w-xs" data-field="paidFromAccountId">
+                <gef-account-picker
+                  label="Pagar com a conta"
+                  placeholder="Escolha a conta…"
+                  [accounts]="payerAccounts()"
+                  emptyMessage="Cadastre uma conta bancária ou de dinheiro ativa para registrar o pagamento."
+                  [ngModel]="paidFromAccountId()"
+                  (ngModelChange)="paidFromAccountId.set($event); panelError.set(null)"
+                />
+              </div>
+            }
+            <ng-container *ngTemplateOutlet="panelErrorTpl" />
             <div class="flex gap-3">
               <button type="button" class="gef-btn-primary max-w-40" (click)="confirmPay(p.tx)">Confirmar</button>
               <button type="button" class="gef-btn-secondary" (click)="panel.set(null)">Cancelar</button>
@@ -271,6 +285,9 @@ export const IMPACT_WAIT_MS = 3_000;
                     {{ reference.category(tx.categoryId)?.name }}
                   </p>
                   <gef-account-badge class="mt-2" [account]="accountOf(tx)" [showHolder]="false" />
+                  @if (tx.status === 'PAID' && tx.paidFromAccountId) {
+                    <p class="mt-1 text-caption text-gefinc-muted" data-testid="paid-from">Pago via {{ reference.accountName(tx.paidFromAccountId) }}</p>
+                  }
                 </div>
                 <div class="shrink-0 text-right">
                   <p class="financial-value flex items-center justify-end gap-1 font-bold" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
@@ -319,7 +336,12 @@ export const IMPACT_WAIT_MS = 3_000;
                       {{ reference.category(tx.categoryId)?.name }}
                     </span>
                   </td>
-                  <td class="max-w-56 px-4 py-3"><gef-account-badge [account]="accountOf(tx)" [showHolder]="false" /></td>
+                  <td class="max-w-56 px-4 py-3">
+                    <gef-account-badge [account]="accountOf(tx)" [showHolder]="false" />
+                    @if (tx.status === 'PAID' && tx.paidFromAccountId) {
+                      <p class="mt-0.5 text-caption text-gefinc-muted" data-testid="paid-from">Pago via {{ reference.accountName(tx.paidFromAccountId) }}</p>
+                    }
+                  </td>
                   <td class="px-4 py-3 text-gefinc-muted">{{ installmentLabel(tx) }}</td>
                   <td class="financial-value whitespace-nowrap px-4 py-3 text-right" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
                     <span class="inline-flex items-center justify-end gap-1"><gef-icon [name]="isIncome(tx) ? 'arrow-up' : 'arrow-down'" [size]="14" />{{ signed(tx) }}</span>
@@ -461,6 +483,8 @@ export class TransactionsPage implements OnInit {
   /** Aviso das ações do painel (pagar, editar, novo valor): aparece dentro do painel, pois o aviso da página fica atrás do fundo do painel. */
   protected readonly panelError = signal<string | null>(null);
   protected paymentDate = todayIso();
+  protected readonly paidFromAccountId = signal<number | null>(null);
+  protected readonly payerAccounts = computed(() => transferableAccounts(this.reference.accounts()));
   protected editDueDate = '';
   protected readonly editAmount = signal<string | null>(null);
 
@@ -564,6 +588,10 @@ export class TransactionsPage implements OnInit {
     return this.reference.accounts().find((a) => a.id === tx.accountId)?.type === 'CREDIT_CARD';
   }
 
+  protected isStoreCredit(tx: Transaction): boolean {
+    return this.reference.accounts().find((a) => a.id === tx.accountId)?.type === 'STORE_CREDIT';
+  }
+
   /** Conta do lançamento para o selo; sem a conta carregada ainda mostra um traço. */
   protected accountOf(tx: Transaction): AccountLike {
     return this.reference.account(tx.accountId) ?? { name: '—', type: 'CHECKING' };
@@ -594,7 +622,7 @@ export class TransactionsPage implements OnInit {
 
   /** Receita liquidada pela data: só a receita fora de cartão. Em cartão (legado) vale a regra de despesa. */
   protected settlesByDate(tx: Transaction): boolean {
-    return this.isIncome(tx) && !this.isCard(tx);
+    return this.isIncome(tx) && !this.isCard(tx) && !this.isStoreCredit(tx);
   }
 
   /** Despesa (e receita legada em cartão) só se edita pendente; receita fora de cartão se edita também depois de recebida. */
@@ -633,6 +661,8 @@ export class TransactionsPage implements OnInit {
 
   protected openPay(tx: Transaction): void {
     this.paymentDate = todayIso();
+    const payers = this.payerAccounts();
+    this.paidFromAccountId.set(this.isStoreCredit(tx) && payers.length === 1 ? payers[0].id : null);
     this.panelError.set(null);
     this.panel.set({ kind: 'pay', tx });
   }
@@ -676,7 +706,17 @@ export class TransactionsPage implements OnInit {
       this.panelError.set('Informe uma data válida (dd/mm/aaaa).');
       return;
     }
-    this.run(this.api.pay(tx.id, this.paymentDate), income ? 'Recebimento registrado.' : 'Pagamento registrado.', () => this.unpay(tx, false));
+    const storeCredit = this.isStoreCredit(tx);
+    const paidFrom = storeCredit ? this.paidFromAccountId() : null;
+    if (storeCredit && !paidFrom) {
+      this.panelError.set('Escolha de qual conta o pagamento saiu.');
+      return;
+    }
+    this.run(
+      this.api.pay(tx.id, this.paymentDate, undefined, paidFrom ?? undefined),
+      income ? 'Recebimento registrado.' : 'Pagamento registrado.',
+      () => this.unpay(tx, false),
+    );
   }
 
   protected unpay(tx: Transaction, announce = true): void {

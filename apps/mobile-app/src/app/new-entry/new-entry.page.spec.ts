@@ -19,7 +19,7 @@ import { Provider, signal } from '@angular/core';
 import { NetworkStatus } from '../offline/network-status';
 import { OfflineState } from '../offline/offline-state';
 import { isoToBR, todayIso } from '@gefinc/utils';
-import { API, chooseAccount, configureMobileTesting, fillDate, optionLabels, pickOption, selectTrigger, type } from '../../test/testbed';
+import { ACCOUNTS, API, CATEGORIES, chooseAccount, configureMobileTesting, fillDate, optionLabels, pickOption, selectTrigger, type } from '../../test/testbed';
 import { NewEntryPage } from './new-entry.page';
 
 const dayIso = (offset: number) => todayIso(new Date(Date.now() + offset * 86_400_000));
@@ -881,6 +881,67 @@ describe('NewEntryPage - parcelamento no cartão', () => {
       await fixture.whenStable();
 
       expect(TestBed.inject(NoticeService).toasts()[0].message).toBe('Despesa registrada e paga.');
+    });
+  });
+
+  describe('crediário (STORE_CREDIT)', () => {
+    const accountsWithCrediario = [
+      ...ACCOUNTS,
+      { id: 3, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 },
+    ];
+
+    async function setupWithCrediario() {
+      const ctx = configureMobileTesting([
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}), data: {} } } },
+      ]);
+      const fixture = TestBed.createComponent(NewEntryPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(accountsWithCrediario);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { ...ctx, fixture, el: fixture.nativeElement as HTMLElement };
+    }
+
+    it('habilita parcelamento, oculta payNow e envia firstDueDate sem payNow', async () => {
+      const { el, http, fixture } = await setupWithCrediario();
+      chooseAccount(fixture, el, 3);
+      fixture.detectChanges();
+
+      expect(el.querySelector('[data-testid="installment-group"]')).not.toBeNull();
+      expect(el.querySelector('#payNow')).toBeNull();
+      expect(el.querySelector('[data-testid="date-hint"]')?.textContent?.trim()).toBe('Vence na data');
+
+      pickOption(fixture, 'Parcelas', '3x');
+      type(el, 'gef-money-input input', '10000');
+      fixture.detectChanges();
+
+      expect(el.querySelector('[data-testid="date-hint"]')?.textContent).toContain(`1ª parcela vence em ${isoToBR(todayIso())}`);
+      expect(el.querySelector('gef-installment-summary-card')).not.toBeNull();
+
+      submit(el);
+      const post = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+      expect(post.request.body).toEqual({
+        description: 'Outras despesas',
+        recurrenceType: 'INSTALLMENT',
+        totalAmount: '300.00',
+        totalInstallments: 3,
+        accountId: 3,
+        categoryId: 11,
+        purchaseDate: todayIso(),
+        firstDueDate: todayIso(),
+      });
+      post.flush({ id: 9 }, { status: 201, statusText: 'Created' });
+    });
+
+    it('trocar para Receita com crediário selecionado avisa e troca para conta bancária', async () => {
+      const { el, fixture } = await setupWithCrediario();
+      chooseAccount(fixture, el, 3);
+      fixture.detectChanges();
+      (el.querySelector('#kind-INCOME') as HTMLInputElement).click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="account-notice"]')?.textContent).toContain('Crediário não recebe receita');
     });
   });
 });

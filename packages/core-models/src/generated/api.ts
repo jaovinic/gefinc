@@ -3420,6 +3420,9 @@ export interface paths {
          * Marca o lançamento como pago (FR-019)
          * @description Em receita, só vale para receita futura (antecipação do recebimento). Receita com vencimento
          *     hoje ou anterior já entra paga automaticamente. Lançamento já pago responde `409`.
+         *     Em lançamento de conta `STORE_CREDIT` (Crediário), `paidFromAccountId` é obrigatório e deve
+         *     apontar para uma conta `CHECKING` ou `CASH` ativa do mesmo usuário; nos demais tipos de conta,
+         *     `paidFromAccountId` é proibido (`422`).
          */
         post: {
             parameters: {
@@ -3445,6 +3448,11 @@ export interface paths {
                     "application/json": {
                         /** Format: date */
                         paymentDate: string;
+                        /**
+                         * Format: int64
+                         * @description Conta `CHECKING` ou `CASH` ativa de onde saiu o pagamento. Obrigatório em lançamentos de conta `STORE_CREDIT`; proibido nos demais tipos.
+                         */
+                        paidFromAccountId?: number;
                     };
                 };
             };
@@ -4034,9 +4042,11 @@ export interface paths {
          * Saldo por conta e total, acumulado até hoje
          * @description Para cada conta `CHECKING` ou `CASH` (ativas e inativas): saldo inicial + receitas recebidas
          *     (`PAID` com pagamento até hoje) − despesas pagas da própria conta − saídas dos cartões vinculados
-         *     (despesas de cartão pagas individualmente e pagamentos de fatura com data até hoje) +
-         *     transferências recebidas − transferências enviadas (`/transfers` com data até hoje; transferência
-         *     de data futura só conta a partir dela). Uma transferência entre contas ativas não altera o `total`.
+         *     (despesas de cartão pagas individualmente e pagamentos de fatura com data até hoje) − pagamentos de
+         *     crediário (`STORE_CREDIT`) debitados nesta conta via `paidFromAccountId` (com data de pagamento até
+         *     hoje) + transferências recebidas − transferências enviadas (`/transfers` com data até hoje;
+         *     transferência de data futura só conta a partir dela). Uma transferência entre contas ativas não
+         *     altera o `total`.
          *     A lista traz todas as contas com o saldo real e a flag `active`, mas o `total` soma apenas as
          *     contas ativas: conta inativa não entra no Saldo Geral, mesmo com saldo.
          *     Saídas de cartão sem conta vinculada não debitam nenhuma conta e somam em `unlinkedCardPayments`.
@@ -4164,7 +4174,7 @@ export interface components {
         /** @example 2026-11 */
         Month: string;
         /** @enum {string} */
-        AccountType: "CHECKING" | "CASH" | "CREDIT_CARD";
+        AccountType: "CHECKING" | "CASH" | "CREDIT_CARD" | "STORE_CREDIT";
         /**
          * @description Titularidade da conta bancária: pessoa física ou jurídica (classificação, sem separar dados).
          * @enum {string}
@@ -4731,7 +4741,7 @@ export interface components {
             bankAccountName?: string;
             /** @description Cor personalizada do ícone, em maiúsculas. Ausente quando a conta usa o visual padrão do tipo. */
             colorHex?: string;
-            /** @description Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito. */
+            /** @description Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito e crediário. */
             openingBalance: components["schemas"]["Money"];
             active: boolean;
             /** Format: int64 */
@@ -4749,7 +4759,7 @@ export interface components {
             bankAccountId?: number;
             /** @description Cor personalizada do ícone (`#RRGGBB`; o servidor guarda em maiúsculas). Opcional: ausente usa o visual padrão do tipo. Texto vazio ou fora do formato responde `422` com erro no campo `colorHex`. */
             colorHex?: string;
-            /** @description Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD responde `422` com erro no campo `openingBalance`. */
+            /** @description Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`. */
             openingBalance?: components["schemas"]["Money"];
         };
         /** @description O tipo não pode ser alterado depois do cadastro; os demais campos seguem as regras de AccountInput. Cartão anterior ao vínculo (sem `bankAccountId`) precisa informá-lo ao ser editado, exceto quando só `active` muda. */
@@ -4764,7 +4774,7 @@ export interface components {
             bankAccountId?: number;
             /** @description Cor personalizada do ícone (`#RRGGBB`; o servidor guarda em maiúsculas). Ausente mantém a cor atual (assim um cliente antigo não apaga cores); a string vazia `""` remove a cor e volta ao visual padrão do tipo. Formato inválido responde `422` com erro no campo `colorHex`. */
             colorHex?: string;
-            /** @description Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD responde `422` com erro no campo `openingBalance`. */
+            /** @description Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`. */
             openingBalance?: components["schemas"]["Money"];
             active: boolean;
             /** Format: int64 */
@@ -4817,7 +4827,7 @@ export interface components {
             totalInstallments?: number;
             /**
              * Format: int64
-             * @description Receita (categoria `INCOME`) só pode entrar em conta `CHECKING` ou `CASH`: em conta do tipo `CREDIT_CARD` responde `422` com erro no campo `accountId` ("Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito.").
+             * @description Receita (categoria `INCOME`) só pode entrar em conta `CHECKING` ou `CASH`: em conta do tipo `CREDIT_CARD` ou `STORE_CREDIT` responde `422` com erro no campo `accountId`.
              */
             accountId: number;
             /** Format: int64 */
@@ -4829,7 +4839,7 @@ export interface components {
              * @description Obrigatório fora do cartão de crédito; ignorado em cartão (calculado pelo servidor). Para receita, é a data em que o dinheiro entra na conta: data de hoje ou anterior entra automaticamente (`PAID`); data futura fica `PENDING` até a data chegar.
              */
             firstDueDate?: string;
-            /** @description "Pagar agora": a ocorrência é criada já `PAID`, com `paymentDate` igual ao vencimento (`firstDueDate`), na mesma requisição. Vale só para despesa avulsa (`VARIABLE`, ou `INSTALLMENT` com 1 parcela) em conta `CHECKING` ou `CASH`, com vencimento de hoje ou anterior. Em cartão de crédito, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true` responde `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`. */
+            /** @description "Pagar agora": a ocorrência é criada já `PAID`, com `paymentDate` igual ao vencimento (`firstDueDate`), na mesma requisição. Vale só para despesa avulsa (`VARIABLE`, ou `INSTALLMENT` com 1 parcela) em conta `CHECKING` ou `CASH`, com vencimento de hoje ou anterior. Em cartão de crédito, crediário, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true` responde `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`. */
             payNow?: boolean;
         };
         TransactionGroupUpdate: {
@@ -4881,6 +4891,11 @@ export interface components {
             dueDate: string;
             /** Format: date */
             paymentDate?: string;
+            /**
+             * Format: int64
+             * @description Conta `CHECKING` ou `CASH` de onde saiu o pagamento (presente em lançamentos pagos de conta `STORE_CREDIT`).
+             */
+            paidFromAccountId?: number;
             /** @description Em receita, `PAID` automático quando `dueDate` é hoje ou anterior (o servidor liquida na consulta, com `paymentDate` igual a `dueDate`); receita futura fica `PENDING` até a data chegar, a menos que seja antecipada pela ação `pay`. */
             status: components["schemas"]["TransactionStatus"];
             /** @description Verdadeiro se foi marcado como pago pela quitação da fatura */

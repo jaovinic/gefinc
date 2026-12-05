@@ -62,10 +62,10 @@ export class TransactionsApi {
   }
 
   /** `idempotencyKey` (UUID) é usado pelo app ao reenviar operações feitas offline. */
-  pay(id: number, paymentDate: string, idempotencyKey?: string): Observable<Transaction> {
+  pay(id: number, paymentDate: string, idempotencyKey?: string, paidFromAccountId?: number): Observable<Transaction> {
     return this.http.post<Transaction>(
       `${this.base}/transactions/${id}/pay`,
-      { paymentDate },
+      { paymentDate, ...(paidFromAccountId !== undefined ? { paidFromAccountId } : {}) },
       { headers: idempotencyHeaders(idempotencyKey) },
     );
   }

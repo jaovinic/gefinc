@@ -50,6 +50,7 @@ public enum AccountIcon {
     return switch (type) {
       case CASH -> CASH;
       case CREDIT_CARD -> CARD;
+      case STORE_CREDIT -> SHOPPING_BAG;
       case CHECKING -> holderType == HolderType.PJ ? BUILDING : BANK;
     };
   }

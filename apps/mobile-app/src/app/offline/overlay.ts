@@ -7,6 +7,7 @@ import type {
   TransactionPage,
   TransactionStatus,
 } from '@gefinc/core-models';
+import { holdsBalance } from '@gefinc/ui-shared';
 import { fixedOccurrenceDueDate, invoiceDueDate, monthlyDueDate, scheduleInstallments } from '@gefinc/utils';
 import type { PendingOp } from './pending-queue';
 
@@ -118,12 +119,17 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
         rescheduled.add(item.id);
       }
     } else if (op.kind === 'PAY') {
+      const payBody = op.body as { paymentDate?: string; paidFromAccountId?: number } | null;
       item.status = 'PAID';
-      item.paymentDate = (op.body as { paymentDate?: string } | null)?.paymentDate;
+      item.paymentDate = payBody?.paymentDate;
+      if (payBody?.paidFromAccountId !== undefined) {
+        item.paidFromAccountId = payBody.paidFromAccountId;
+      }
       item.overdue = false;
     } else {
       item.status = 'PENDING';
       delete item.paymentDate;
+      delete item.paidFromAccountId;
       // Receita nunca fica atrasada: só deixa de entrar no caixa até a data.
       item.overdue = !isIncome(item.categoryId, ctx) && item.dueDate < ctx.today;
     }
@@ -150,8 +156,9 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
     const body = op.body as GroupBody;
     sequence++;
     const income = isIncome(body.categoryId, ctx);
-    // Receita em cartão o servidor recusa: não se fabrica o efeito dela na lista.
-    if (income && ctx.accounts.find((a) => a.id === body.accountId)?.type === 'CREDIT_CARD') {
+    // Receita em cartão ou crediário o servidor recusa: não se fabrica o efeito dela na lista.
+    const createAccount = ctx.accounts.find((a) => a.id === body.accountId);
+    if (income && createAccount && !holdsBalance(createAccount)) {
       continue;
     }
     for (const row of rowsFor(body, ctx)) {
@@ -247,7 +254,7 @@ function paidOnCreate(body: GroupBody, row: Row, income: boolean, ctx: OverlayCo
   }
   const single = body.recurrenceType === 'VARIABLE' || (body.recurrenceType === 'INSTALLMENT' && (body.totalInstallments ?? 1) === 1);
   const account = ctx.accounts.find((a) => a.id === body.accountId);
-  return single && !!account && account.type !== 'CREDIT_CARD';
+  return single && !!account && holdsBalance(account);
 }
 
 function matches(tx: Transaction, query: OverlayQuery, ctx: OverlayContext): boolean {

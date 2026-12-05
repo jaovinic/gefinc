@@ -23,7 +23,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
       "select count(t) from Transaction t where t.userId = :userId and t.categoryId = :categoryId")
   long countByCategory(@Param("userId") long userId, @Param("categoryId") long categoryId);
 
-  @Query("select count(t) from Transaction t where t.userId = :userId and t.accountId = :accountId")
+  @Query(
+      "select count(t) from Transaction t where t.userId = :userId"
+          + " and (t.accountId = :accountId or t.paidFromAccountId = :accountId)")
   long countByAccount(@Param("userId") long userId, @Param("accountId") long accountId);
 
   @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -68,7 +70,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
           + " and t.categoryId in (select c.id from Category c where c.userId = :userId"
           + " and c.type = com.jvtech.gefinc.category.CategoryType.INCOME)"
           + " and t.accountId in (select a.id from Account a where a.userId = :userId"
-          + " and a.type <> com.jvtech.gefinc.account.AccountType.CREDIT_CARD)")
+          + " and a.type in (com.jvtech.gefinc.account.AccountType.CHECKING,"
+          + " com.jvtech.gefinc.account.AccountType.CASH))")
   int settleDueIncome(@Param("userId") long userId, @Param("today") LocalDate today);
 
   @Query(

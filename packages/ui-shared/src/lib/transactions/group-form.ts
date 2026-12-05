@@ -461,7 +461,9 @@ export class GroupForm implements OnInit {
     }
     this.form.controls.accountId.setValue(next);
     const name = this.reference.account(next)?.name;
-    this.accountNotice.set(name ? `Cartão não recebe receita; conta trocada para ${name}.` : 'Cartão não recebe receita; escolha uma conta.');
+    const prev = this.reference.account(current);
+    const origin = prev?.type === 'STORE_CREDIT' ? 'Crediário' : 'Cartão';
+    this.accountNotice.set(name ? `${origin} não recebe receita; conta trocada para ${name}.` : `${origin} não recebe receita; escolha uma conta.`);
   }
 
   /** Data obrigatória apagada e já tocada (data digitada pela metade tem a mensagem do próprio campo). */

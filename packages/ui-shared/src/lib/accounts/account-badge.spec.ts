@@ -108,6 +108,7 @@ describe('gef-account-badge', () => {
 
     it.each([
       ['cartão', card, 'text-gefinc-accent'],
+      ['crediário', { name: 'Casas Bahia', type: 'STORE_CREDIT' }, 'text-gefinc-secondary'],
       ['dinheiro', { name: 'Carteira', type: 'CASH' }, 'text-gefinc-warning'],
       ['conta PJ', pj, 'text-gefinc-secondary'],
       ['conta PF', pf, 'text-gefinc-primary'],

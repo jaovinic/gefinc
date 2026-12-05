@@ -63,11 +63,12 @@ public class TransactionGroupService {
         categories
             .findByIdAndUserId(input.categoryId(), userId)
             .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
-    if (category.getType() == CategoryType.INCOME && account.isCreditCard()) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError(
-              "accountId",
-              "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito.");
+    if (category.getType() == CategoryType.INCOME && !account.holdsBalance()) {
+      String message =
+          account.isCreditCard()
+              ? "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito."
+              : "Receitas só podem entrar em conta bancária ou dinheiro, não em crediário.";
+      throw ApiException.validation("Há campos inválidos.").withFieldError("accountId", message);
     }
     int installments = input.totalInstallments() == null ? 1 : input.totalInstallments();
     if (input.recurrenceType() != RecurrenceType.INSTALLMENT && installments != 1) {
@@ -98,14 +99,16 @@ public class TransactionGroupService {
   }
 
   /**
-   * "Pagar agora" só vale para despesa avulsa (ou parcelada em 1x) fora de cartão, com vencimento
-   * até hoje; o pagamento de cartão passa pela fatura.
+   * "Pagar agora" só vale para despesa avulsa (ou parcelada em 1x) em conta bancária ou dinheiro,
+   * com vencimento até hoje; cartão passa pela fatura e crediário exige escolher a conta pagadora.
    */
   private void assertCanPayNow(
       Account account, Category category, GroupInput input, int installments) {
     String message;
     if (account.isCreditCard()) {
       message = "Compras no cartão são pagas pela fatura.";
+    } else if (!account.holdsBalance()) {
+      message = "Lançamentos de crediário devem ser baixados escolhendo a conta pagadora.";
     } else if (category.getType() != CategoryType.EXPENSE) {
       message = "Somente despesas podem ser pagas na criação.";
     } else if (input.recurrenceType() == RecurrenceType.FIXED

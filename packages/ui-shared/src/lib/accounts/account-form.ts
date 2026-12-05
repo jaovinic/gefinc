@@ -9,6 +9,7 @@ import { MoneyInput } from '../money-input/money-input';
 import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
 import { ACCOUNT_COLORS, accountColor } from './account-colors';
+import { holdsBalance } from './account-rules';
 import { IconPicker } from './icon-picker';
 import { AccountPicker } from './account-picker';
 
@@ -16,6 +17,7 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   CHECKING: 'Conta bancária',
   CASH: 'Dinheiro',
   CREDIT_CARD: 'Cartão de crédito',
+  STORE_CREDIT: 'Crediário',
 };
 
 export const HOLDER_LABELS: Record<HolderType, string> = {
@@ -142,7 +144,7 @@ function openingToField(opening: string | undefined): { amount: string | null; s
           </div>
         }
 
-        @if (form.controls.type.value !== 'CREDIT_CARD') {
+        @if (hasBalance()) {
           <div class="sm:col-span-2" data-field="openingBalance">
             <gef-money-input
               label="Saldo inicial (opcional)"
@@ -248,6 +250,10 @@ export class AccountForm {
    */
   protected readonly submitted = signal(false);
 
+  protected hasBalance(): boolean {
+    return holdsBalance({ type: this.form.controls.type.value });
+  }
+
   protected negative(): boolean {
     return this.form.controls.openingSign.value === 'NEGATIVE';
   }
@@ -298,7 +304,7 @@ export class AccountForm {
    * conta existente só o reenvia quando o valor ou o sentido foram mexidos (campo esvaziado vale `0.00`).
    */
   private openingPart(raw: { type: AccountType; openingBalance: string | null; openingSign: OpeningSign }): { openingBalance?: string } {
-    if (raw.type === 'CREDIT_CARD') {
+    if (!holdsBalance(raw)) {
       return {};
     }
     if (!this.account()) {

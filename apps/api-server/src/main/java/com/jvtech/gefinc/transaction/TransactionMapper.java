@@ -61,6 +61,7 @@ public class TransactionMapper {
         tx.getAmount(),
         tx.getDueDate(),
         tx.getPaymentDate(),
+        tx.getPaidFromAccountId(),
         tx.getStatus(),
         tx.getSettledByPaymentId() != null,
         overdue,

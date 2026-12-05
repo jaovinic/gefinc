@@ -3,7 +3,7 @@ import { ADMIN_ERROR_CODES, ACCOUNT_ICONS, ACCOUNT_TYPES, CATEGORY_TYPES, HOLDER
 
 describe('core-models', () => {
   it('expõe os valores dos enums do contrato', () => {
-    expect(ACCOUNT_TYPES).toEqual(['CHECKING', 'CASH', 'CREDIT_CARD']);
+    expect(ACCOUNT_TYPES).toEqual(['CHECKING', 'CASH', 'CREDIT_CARD', 'STORE_CREDIT']);
     expect(HOLDER_TYPES).toEqual(['PF', 'PJ']);
     expect(ACCOUNT_ICONS).toHaveLength(16);
     expect(ACCOUNT_ICONS).toContain('card-gold');

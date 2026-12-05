@@ -22,6 +22,7 @@ import {
   accountsFor,
   belowMinimumPerInstallment,
   effectiveTotal,
+  holdsBalance,
   incomeDateHint,
   messageFor,
   reconcileAccount,
@@ -230,16 +231,18 @@ export class NewEntryPage implements OnInit, OnDestroy {
 
   private readonly selectedAccount = computed(() => this.reference.account(this.accountId()));
   private readonly isCard = computed(() => this.selectedAccount()?.type === 'CREDIT_CARD');
+  private readonly isStoreCredit = computed(() => this.selectedAccount()?.type === 'STORE_CREDIT');
   /** Escolha do usuário em "dar baixa hoje" (ligada por padrão); só vale enquanto `canPayNow()` for verdadeiro. */
   protected readonly payNow = signal(true);
-  /** Parcelas só para despesa em cartão; receita, conta bancária e dinheiro são sempre à vista. */
-  protected readonly showInstallments = computed(() => !this.isIncome() && this.isCard());
+  /** Parcelas para despesa em cartão ou crediário; receita, conta bancária e dinheiro são sempre à vista. */
+  protected readonly showInstallments = computed(() => !this.isIncome() && (this.isCard() || this.isStoreCredit()));
   protected readonly installments = computed(() => (this.showInstallments() ? this.count() : 1));
   protected readonly parcelado = computed(() => this.installments() >= 2);
   /** "Dar baixa hoje" só para despesa à vista em conta bancária ou dinheiro com data de hoje; o servidor valida de novo. */
-  protected readonly canPayNow = computed(
-    () => !this.isIncome() && !!this.selectedAccount() && !this.isCard() && this.installments() === 1 && this.date() === this.today,
-  );
+  protected readonly canPayNow = computed(() => {
+    const account = this.selectedAccount();
+    return !this.isIncome() && !!account && holdsBalance(account) && this.installments() === 1 && this.date() === this.today;
+  });
   protected readonly moneyLabel = computed(() => {
     if (!this.parcelado()) {
       return 'Valor';
@@ -251,17 +254,32 @@ export class NewEntryPage implements OnInit, OnDestroy {
   protected readonly plan = computed(() => {
     const account = this.selectedAccount();
     const total = this.total();
-    if (!this.parcelado() || !account?.closingDay || !account.dueDay || !total || !this.date()) {
+    const date = this.date();
+    if (!this.parcelado() || !account || !total || !date) {
       return [];
     }
     try {
-      return scheduleInstallments({
-        closingDay: account.closingDay,
-        dueDay: account.dueDay,
-        purchaseDate: this.date(),
-        total,
-        count: this.installments(),
-      });
+      if (account.type === 'CREDIT_CARD') {
+        if (!account.closingDay || !account.dueDay) {
+          return [];
+        }
+        return scheduleInstallments({
+          closingDay: account.closingDay,
+          dueDay: account.dueDay,
+          purchaseDate: date,
+          total,
+          count: this.installments(),
+        });
+      }
+      if (account.type === 'STORE_CREDIT') {
+        return scheduleInstallments({
+          purchaseDate: date,
+          firstDueDate: date,
+          total,
+          count: this.installments(),
+        });
+      }
+      return [];
     } catch {
       return [];
     }
@@ -296,6 +314,9 @@ export class NewEntryPage implements OnInit, OnDestroy {
       } catch {
         return '';
       }
+    }
+    if (account?.type === 'STORE_CREDIT') {
+      return this.parcelado() ? `1ª parcela vence em ${isoToBR(date)}` : 'Vence na data';
     }
     return this.canPayNow() && this.payNow() ? 'Será dada baixa hoje e o valor sai do saldo da conta.' : 'Vence na data';
   });
@@ -411,7 +432,9 @@ export class NewEntryPage implements OnInit, OnDestroy {
       return;
     }
     const name = this.reference.account(next)?.name;
-    this.accountNotice.set(name ? `Cartão não recebe receita; conta trocada para ${name}.` : 'Cartão não recebe receita; escolha uma conta.');
+    const prev = this.reference.account(current);
+    const origin = prev?.type === 'STORE_CREDIT' ? 'Crediário' : 'Cartão';
+    this.accountNotice.set(name ? `${origin} não recebe receita; conta trocada para ${name}.` : `${origin} não recebe receita; escolha uma conta.`);
   }
 
   protected save(): void {
@@ -444,7 +467,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
       return;
     }
     // O "hoje" é recalculado aqui: a tela pode ter ficado aberta na virada do dia.
-    const payNow = this.payNow() && !income && !!account && account.type !== 'CREDIT_CARD' && !installment && value.date === todayIso();
+    const payNow = this.payNow() && !income && !!account && holdsBalance(account) && !installment && value.date === todayIso();
     const input: TransactionGroupInput = {
       description: value.description.trim() || category?.name || (income ? 'Receita' : 'Despesa'),
       recurrenceType: installment ? 'INSTALLMENT' : 'VARIABLE',

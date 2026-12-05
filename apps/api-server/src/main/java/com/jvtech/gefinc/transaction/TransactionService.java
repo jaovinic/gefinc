@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.transaction;
 
+import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -96,8 +97,9 @@ public class TransactionService {
     incomeSettlement.settleDue(userId);
     Transaction tx = load(userId, id);
     boolean card = guard.lockIfCard(userId, tx.getAccountId()).isPresent();
-    // Receita fora de cartão entra e sai do caixa pela data: editável mesmo depois de recebida.
-    boolean autoIncome = !card && isIncome(tx);
+    Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
+    // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
+    boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
     if (tx.isPaid() && !autoIncome) {
       throw new ApiException(
@@ -140,14 +142,42 @@ public class TransactionService {
   }
 
   @Transactional
-  public TransactionResponse pay(long userId, long id, LocalDate paymentDate) {
+  public TransactionResponse pay(
+      long userId, long id, LocalDate paymentDate, Long paidFromAccountId) {
     incomeSettlement.settleDue(userId);
     Transaction tx = load(userId, id);
     boolean card = guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     if (tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento já está pago.");
     }
-    tx.markPaid(paymentDate);
+    Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
+    if (account.isStoreCredit()) {
+      if (paidFromAccountId == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("paidFromAccountId", "Escolha de qual conta o pagamento saiu.");
+      }
+      Account payer =
+          accounts
+              .findForUpdate(paidFromAccountId, userId)
+              .orElseThrow(() -> ApiException.notFound("Conta pagadora não encontrada."));
+      if (!payer.holdsBalance()) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "paidFromAccountId", "O pagamento deve sair de uma conta bancária ou dinheiro.");
+      }
+      if (!payer.isActive()) {
+        throw new ApiException(ErrorCode.ACCOUNT_INACTIVE, "A conta escolhida está inativa.")
+            .withFieldError("paidFromAccountId", "A conta escolhida está inativa.");
+      }
+      tx.markPaid(paymentDate, paidFromAccountId);
+    } else {
+      if (paidFromAccountId != null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "paidFromAccountId", "A conta pagadora só se aplica a lançamentos de crediário.");
+      }
+      tx.markPaid(paymentDate);
+    }
     transactions.saveAndFlush(tx);
     if (card) {
       guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
@@ -162,9 +192,8 @@ public class TransactionService {
     if (!tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento não está pago.");
     }
-    if (!tx.getDueDate().isAfter(LocalDate.now(clock))
-        && isIncome(tx)
-        && guard.lockIfCard(userId, tx.getAccountId()).isEmpty()) {
+    Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
+    if (!tx.getDueDate().isAfter(LocalDate.now(clock)) && isIncome(tx) && account.holdsBalance()) {
       throw new ApiException(
           ErrorCode.CONFLICT,
           "Esta receita já entrou na conta na data informada. Para corrigir, edite ou exclua o lançamento.");

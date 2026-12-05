@@ -91,7 +91,7 @@ public class BalanceService {
 
     Map<Long, BigDecimal> balance = new HashMap<>();
     for (Account a : all) {
-      if (!a.isCreditCard()) {
+      if (a.holdsBalance()) {
         balance.put(a.getId(), a.getOpeningBalance());
       }
     }
@@ -99,13 +99,20 @@ public class BalanceService {
 
     for (Object[] row : paidRows(userId, today)) {
       Account account = byId.get((Long) row[0]);
-      CategoryType kind = (CategoryType) row[1];
-      BigDecimal sum = (BigDecimal) row[2];
+      Long paidFromAccountId = (Long) row[1];
+      CategoryType kind = (CategoryType) row[2];
+      BigDecimal sum = (BigDecimal) row[3];
       if (account.isCreditCard()) {
         if (kind == CategoryType.EXPENSE) {
           unlinked = debitCard(balance, account, sum, unlinked);
         }
-      } else {
+      } else if (account.isStoreCredit()) {
+        if (kind == CategoryType.EXPENSE
+            && paidFromAccountId != null
+            && balance.containsKey(paidFromAccountId)) {
+          balance.merge(paidFromAccountId, sum.negate(), BigDecimal::add);
+        }
+      } else if (account.holdsBalance()) {
         balance.merge(
             account.getId(), kind == CategoryType.INCOME ? sum : sum.negate(), BigDecimal::add);
       }
@@ -125,7 +132,7 @@ public class BalanceService {
 
     List<AccountBalance> list =
         all.stream()
-            .filter(a -> !a.isCreditCard())
+            .filter(Account::holdsBalance)
             .map(
                 a ->
                     new AccountBalance(
@@ -156,15 +163,16 @@ public class BalanceService {
   }
 
   /**
-   * Linhas {@code [accountId, tipoDaCategoria, soma]} dos itens pagos até hoje que não foram
-   * quitados por pagamento de fatura.
+   * Linhas {@code [accountId, paidFromAccountId, tipoDaCategoria, soma]} dos itens pagos até hoje
+   * que não foram quitados por pagamento de fatura.
    */
   private List<Object[]> paidRows(long userId, LocalDate today) {
     return em.createQuery(
-            "select t.accountId, c.type, sum(t.amount)"
+            "select t.accountId, t.paidFromAccountId, c.type, sum(t.amount)"
                 + " from Transaction t, Category c where c.id = t.categoryId and c.userId = t.userId"
                 + " and t.userId = :userId and t.status = :paid and t.settledByPaymentId is null"
-                + " and t.paymentDate <= :today group by t.accountId, c.type",
+                + " and t.paymentDate <= :today"
+                + " group by t.accountId, t.paidFromAccountId, c.type",
             Object[].class)
         .setParameter("userId", userId)
         .setParameter("paid", TransactionStatus.PAID)

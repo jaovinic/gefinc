@@ -247,12 +247,12 @@ public class DashboardService {
                 + " from Transaction t, Category c, Account a"
                 + " where c.id = t.categoryId and c.userId = t.userId"
                 + " and a.id = t.accountId and a.userId = t.userId"
-                + " and a.type <> :card"
+                + " and a.type in (:balanceTypes)"
                 + " and c.type = :income and t.userId = :userId and t.referenceMonth = :month",
             Object[].class)
         .setParameter("paid", TransactionStatus.PAID)
         .setParameter("today", today)
-        .setParameter("card", AccountType.CREDIT_CARD)
+        .setParameter("balanceTypes", List.of(AccountType.CHECKING, AccountType.CASH))
         .setParameter("income", CategoryType.INCOME)
         .setParameter("userId", userId)
         .setParameter("month", month)

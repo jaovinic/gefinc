@@ -109,7 +109,7 @@ export type RevokeAllRequest = Schemas['RevokeAllRequest'];
 export type RevokeAllResult = Schemas['RevokeAllResult'];
 
 /** Valores dos enums para uso em tempo de execução (listas, selects, validações). */
-export const ACCOUNT_TYPES = ['CHECKING', 'CASH', 'CREDIT_CARD'] as const satisfies readonly AccountType[];
+export const ACCOUNT_TYPES = ['CHECKING', 'CASH', 'CREDIT_CARD', 'STORE_CREDIT'] as const satisfies readonly AccountType[];
 export const HOLDER_TYPES = ['PF', 'PJ'] as const satisfies readonly HolderType[];
 /** Catálogo de ícones de conta e cartão (cada chave tem um desenho em `@gefinc/ui-shared`). */
 export const ACCOUNT_ICONS = [

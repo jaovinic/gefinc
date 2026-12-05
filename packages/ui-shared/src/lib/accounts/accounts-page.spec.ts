@@ -711,5 +711,18 @@ describe('AccountsPage', () => {
       expect(cards.map((c) => c.querySelector('[data-testid="account-transfer"]') != null)).toEqual([true, true, false]);
       expect(cards[0].querySelector('[data-testid="account-transfer"]')?.getAttribute('aria-label')).toBe('Transferir de Itaú pessoal');
     });
+
+    it('crediário exibe rótulo Crediário, não mostra saldo nem ação Transferir', () => {
+      const crediario = { id: 9, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 };
+      const { el, fixture, expectList, expectBalances } = setup();
+      expectList(false).flush([itau, carteira, crediario]);
+      expectBalances().flush(withBalances);
+      fixture.detectChanges();
+
+      const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Casas Bahia')) as HTMLElement;
+      expect(row.textContent).toContain('Crediário');
+      expect(row.querySelector('[data-testid="account-balance"]')?.textContent?.trim()).toBe('—');
+      expect(row.querySelector('[data-testid="account-transfer"]')).toBeNull();
+    });
   });
 });

@@ -2,7 +2,6 @@ package com.jvtech.gefinc.transfer;
 
 import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
-import com.jvtech.gefinc.account.AccountType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.transfer.TransferDtos.TransferInput;
@@ -211,10 +210,12 @@ public class TransferService {
   }
 
   private static void requireEligible(Account account, String field, String role) {
-    if (account.getType() == AccountType.CREDIT_CARD) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError(
-              field, "Cartão de crédito não participa de transferências. Escolha outra conta.");
+    if (!account.holdsBalance()) {
+      String message =
+          account.isCreditCard()
+              ? "Cartão de crédito não participa de transferências. Escolha outra conta."
+              : "Crediário não participa de transferências. Escolha outra conta.";
+      throw ApiException.validation("Há campos inválidos.").withFieldError(field, message);
     }
     if (!account.isActive()) {
       String message = "A conta " + role + " está inativa.";
