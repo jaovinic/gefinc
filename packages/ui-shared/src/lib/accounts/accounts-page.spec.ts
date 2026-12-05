@@ -475,6 +475,29 @@ describe('AccountsPage', () => {
       put.flush({ ...carteira, active: false, version: 4 });
       expectList(false).flush([]);
     });
+
+    it('empilha o switch acima e distribui os botões Transferir e Nova conta de forma simétrica no cabeçalho responsivo', () => {
+      const { el, fixture, expectList } = setup(true);
+      expectList(false).flush([itau]);
+      fixture.detectChanges();
+
+      const actions = el.querySelector('[data-testid="accounts-header-actions"]') as HTMLElement;
+      expect(actions).not.toBeNull();
+      const controlsBar = actions.parentElement as HTMLElement;
+      expect(controlsBar.className).toContain('flex-col');
+      expect(controlsBar.className).toContain('sm:flex-row');
+
+      const buttons = Array.from(actions.querySelectorAll('button'));
+      expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Transferir', 'Nova conta']);
+      for (const btn of buttons) {
+        expect(btn.className).toContain('flex-1');
+        expect(btn.className).toContain('sm:flex-none');
+      }
+
+      const transferBtn = actions.querySelector('[data-testid="transfer-button"]') as HTMLButtonElement;
+      expect(transferBtn.disabled).toBe(true);
+      expect(transferBtn.getAttribute('aria-describedby')).toBe('transfer-hint');
+    });
   });
 
   it('no desktop continua com a tabela', async () => {

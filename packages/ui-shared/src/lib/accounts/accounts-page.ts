@@ -20,14 +20,25 @@ import { blockedAccountMessage } from './account-usage';
     <section class="space-y-4">
       <header class="space-y-3">
         <h1 class="text-title-lg font-bold">Contas e cartões</h1>
-        <div class="flex items-center justify-between gap-3">
-          <label class="gef-switch-row">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <label class="gef-switch-row self-start sm:self-auto">
             <input type="checkbox" class="gef-switch" [checked]="showInactive()" (change)="toggleInactive($event)" />
             <span>Mostrar inativas</span>
           </label>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" class="gef-btn-secondary" data-testid="transfer-button" [disabled]="!canTransferAny()" [attr.aria-describedby]="canTransferAny() ? null : 'transfer-hint'" (click)="startTransfer()">Transferir</button>
-            <button type="button" class="gef-btn-secondary" (click)="startCreate()">Nova conta</button>
+          <div class="flex flex-wrap items-stretch gap-2 sm:items-center sm:justify-end" data-testid="accounts-header-actions">
+            <button
+              type="button"
+              class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center text-center sm:flex-none sm:basis-auto"
+              data-testid="transfer-button"
+              [disabled]="!canTransferAny()"
+              [attr.aria-describedby]="canTransferAny() ? null : 'transfer-hint'"
+              (click)="startTransfer()"
+            >Transferir</button>
+            <button
+              type="button"
+              class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center text-center sm:flex-none sm:basis-auto"
+              (click)="startCreate()"
+            >Nova conta</button>
           </div>
         </div>
         @if (!loading() && !loadError() && !canTransferAny()) {
