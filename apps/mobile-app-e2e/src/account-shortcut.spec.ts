@@ -14,7 +14,9 @@ test.describe('atalho Minha conta no cabeçalho (app): abre o menu Mais', () => 
     await expect(chip).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(chip).toHaveAttribute('aria-expanded', 'false');
     const box = await chip.boundingBox();
-    expect(box!.x + box!.width).toBeGreaterThan(page.viewportSize()!.width - 24);
+    const viewport = page.viewportSize();
+    if (!box || !viewport) throw new Error('Bounding box ou viewport ausente');
+    expect(box.x + box.width).toBeGreaterThan(viewport.width - 24);
 
     await chip.click();
     const more = page.getByRole('dialog', { name: 'Mais', exact: true });

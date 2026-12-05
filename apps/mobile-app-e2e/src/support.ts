@@ -80,7 +80,8 @@ export async function categoryId(request: APIRequestContext, user: TestUser, nam
   const categories = (await apiGet(request, user, '/categories')) as { id: number; name: string }[];
   const found = categories.find((c) => c.name === name);
   expect(found, `categoria ${name}`).toBeTruthy();
-  return found!.id;
+  if (!found) throw new Error(`Categoria ${name} não encontrada`);
+  return found.id;
 }
 
 /** Data local de hoje em ISO, como o app usa por padrão. */

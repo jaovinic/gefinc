@@ -179,8 +179,9 @@ test.describe('tema claro e escuro (web)', () => {
     const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
     expect(scrollHeight).toBeLessThanOrEqual(640);
 
-    const toggle = (await page.getByTestId('theme-toggle').boundingBox())!;
-    const card = (await page.locator('gef-auth-card section').boundingBox())!;
+    const toggle = await page.getByTestId('theme-toggle').boundingBox();
+    const card = await page.locator('gef-auth-card section').boundingBox();
+    if (!toggle || !card) throw new Error('Bounding box ausente');
     expect(toggle.y + toggle.height).toBeLessThanOrEqual(card.y);
   });
 });

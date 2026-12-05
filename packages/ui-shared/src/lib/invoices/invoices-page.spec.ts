@@ -7,7 +7,8 @@ import { NoticeService } from '../api';
 import { Viewport } from '../viewport/viewport';
 import { InvoicesPage } from './invoices-page';
 
-const month = currentMonth();
+const NOW = new Date(2026, 10, 3, 12, 0);
+const month = currentMonth(NOW);
 const item = (over: object) => ({
   id: 1, groupId: 9, accountId: 2, categoryId: 10, description: 'Notebook', recurrenceType: 'VARIABLE',
   installmentNumber: 1, totalInstallments: 1, amount: '600.00', dueDate: `${month}-17`, status: 'PENDING',
@@ -48,7 +49,15 @@ describe('InvoicesPage', () => {
     http.expectOne((r) => r.url === `${API}/invoices/projection`).flush(projection);
   };
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask', 'setImmediate'] });
+    jest.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    jest.useRealTimers();
+  });
 
   it('sem cartão cadastrado orienta a cadastrar um', async () => {
     const ctx = configureHttpTesting();
@@ -273,7 +282,15 @@ describe('InvoicesPage', () => {
 });
 
 describe('InvoicesPage - toque duplo', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask', 'setImmediate'] });
+    jest.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    jest.useRealTimers();
+  });
 
   it('tocar duas vezes em Confirmar registra o pagamento da fatura uma única vez', async () => {
     const ctx = configureHttpTesting();

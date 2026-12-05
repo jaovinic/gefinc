@@ -14,6 +14,18 @@ const fab = (page: Page) => page.getByRole('link', { name: 'Novo lançamento' })
 const backdrop = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backdropFilter);
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
+async function requireBox(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Bounding box ausente');
+  return box;
+}
+
+function requireViewport(page: Page) {
+  const view = page.viewportSize();
+  if (!view) throw new Error('Viewport ausente');
+  return view;
+}
+
 async function seed(request: Parameters<typeof newUser>[0]) {
   const user = await newUser(request);
   const itau = await apiPost(request, user, '/accounts', { name: 'Itaú', type: 'CHECKING', holderType: 'PF' });
@@ -126,13 +138,13 @@ test.describe('ilha de navegação e contraste (app)', () => {
     await expect(links).toHaveText(['Painel', 'Lançamentos', 'Faturas', 'Contas']);
     await expect(links.first()).toHaveAttribute('aria-current', 'page');
 
-    const box = (await nav.boundingBox())!;
-    const view = page.viewportSize()!;
+    const box = await requireBox(nav);
+    const view = requireViewport(page);
     expect(box.y + box.height).toBeLessThan(view.height - 4); // flutua, não cola na borda
     expect(box.x).toBeGreaterThan(4);
     expect(box.x + box.width).toBeLessThan(view.width - 4);
     for (const link of await links.all()) {
-      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await requireBox(link)).height).toBeGreaterThanOrEqual(44);
     }
 
     await links.nth(2).click();
@@ -148,8 +160,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     const glass = nav.locator('.gef-tab-glass');
     const near = async (index: number) => {
       await settle(page);
-      const g = (await glass.boundingBox())!;
-      const l = (await links.nth(index).boundingBox())!;
+      const g = await requireBox(glass);
+      const l = await requireBox(links.nth(index));
       expect(Math.abs(g.x - l.x)).toBeLessThanOrEqual(2);
       expect(Math.abs(g.width - l.width)).toBeLessThanOrEqual(2);
     };
@@ -194,7 +206,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
 
     expect(await backdrop(fab(page))).toContain('blur(12px)');
     // o contêiner fixo do botão nunca leva filtro (quebraria os painéis `fixed`)
-    expect(await fab(page).evaluate((el) => getComputedStyle(el.parentElement!).backdropFilter)).toBe('none');
+    expect(await fab(page).evaluate((el) => (el.parentElement ? getComputedStyle(el.parentElement).backdropFilter : 'none'))).toBe('none');
     expect(await page.locator('header.gef-app-header').evaluate((el) => getComputedStyle(el).backdropFilter)).toBe('none');
   });
 
@@ -204,14 +216,15 @@ test.describe('ilha de navegação e contraste (app)', () => {
     // faixa de listras de alto contraste atrás da ilha; com o desfoque, as bordas das listras se misturam
     await page.addStyleTag({ content: `body::before { background: repeating-linear-gradient(90deg, #fff 0 3px, #000 3px 6px) !important; z-index: 0 !important; }
       .gef-tabbar { background-color: rgb(128 128 128 / 0.05) !important; }` });
-    const box = (await nav(page).boundingBox())!;
+    const box = await requireBox(nav(page));
     const clip = { x: box.x + box.width / 2 - 40, y: box.y + 2, width: 80, height: 6 };
     const spread = async () => {
       const png = await page.screenshot({ clip });
       return page.evaluate(async (b64) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
         const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext('2d')!;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Contexto 2D indisponível');
         ctx.drawImage(image, 0, 0);
         const data = ctx.getImageData(0, 0, image.width, image.height).data;
         let min = 255;
@@ -320,8 +333,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     });
     expect(bad).toEqual([]);
     // o painel continua fixo ao conteúdo da tela (não preso ao pai), com a ilha por baixo
-    const box = (await page.locator('.gef-sheet').boundingBox())!;
-    expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height - 2);
+    const box = await requireBox(page.locator('.gef-sheet'));
+    expect(box.y + box.height).toBeGreaterThan(requireViewport(page).height - 2);
 
     // sólido: o fundo do painel também perde o desfoque
     await page.evaluate(() => document.documentElement.setAttribute('data-glass', 'flat'));
@@ -336,7 +349,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
       const filler = document.createElement('div');
       filler.style.height = '4000px';
       main.appendChild(filler);
-      const island = document.querySelector('nav.gef-tabbar')!;
+      const island = document.querySelector('nav.gef-tabbar');
+      if (!island) throw new Error('Ilha de navegação não encontrada');
       const action = document.querySelector('a.gef-quick-action');
       const samples: { marked: boolean; filter: string; actionFilter: string; bg: string }[] = [];
       main.addEventListener('scroll', () => {
@@ -387,8 +401,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     const user = await newUser(request);
     await page.setViewportSize({ width: 360, height: 640 });
     await signIn(page, user.email);
-    const fab = (await page.getByRole('link', { name: 'Novo lançamento' }).boundingBox())!;
-    const island = (await page.getByRole('navigation', { name: 'Navegação principal' }).boundingBox())!;
+    const fab = await requireBox(page.getByRole('link', { name: 'Novo lançamento' }));
+    const island = await requireBox(page.getByRole('navigation', { name: 'Navegação principal' }));
     expect(fab.y + fab.height).toBeLessThanOrEqual(island.y);
   });
 
@@ -491,8 +505,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
     expect(scrollHeight).toBeLessThanOrEqual(640);
 
-    const toggle = (await page.getByTestId('theme-toggle').boundingBox())!;
-    const card = (await page.locator('gef-auth-card section').boundingBox())!;
+    const toggle = await requireBox(page.getByTestId('theme-toggle'));
+    const card = await requireBox(page.locator('gef-auth-card section'));
     expect(toggle.y + toggle.height).toBeLessThanOrEqual(card.y);
   });
 });

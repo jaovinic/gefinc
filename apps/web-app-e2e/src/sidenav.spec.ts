@@ -18,8 +18,9 @@ test.describe('menu lateral do web', () => {
     const side = page.getByTestId('sidenav');
     await expect(side).toBeVisible();
     const box = await side.boundingBox();
-    expect(box!.x).toBeLessThan(2);
-    expect(box!.width).toBeGreaterThan(200);
+    if (!box) throw new Error('Bounding box ausente');
+    expect(box.x).toBeLessThan(2);
+    expect(box.width).toBeGreaterThan(200);
     await expect(side.getByLabel('GEFINC, ir para o painel')).toBeVisible();
 
     for (const [name] of AREAS) {
@@ -50,7 +51,8 @@ test.describe('menu lateral do web', () => {
     const side = page.getByTestId('sidenav');
     await side.getByRole('button', { name: 'Recolher menu' }).click();
     await expect(side).toHaveAttribute('data-collapsed', 'true');
-    expect((await side.boundingBox())!.width).toBeLessThan(100);
+    const collapsedBox = await side.boundingBox();
+    expect(collapsedBox?.width).toBeLessThan(100);
     await expect(side.getByRole('link', { name: 'Faturas', exact: true })).toBeVisible();
     await side.getByRole('link', { name: 'Faturas', exact: true }).hover();
     await expect(side.getByRole('link', { name: 'Faturas', exact: true })).toHaveAttribute('data-label', 'Faturas');

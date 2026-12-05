@@ -33,7 +33,9 @@ async function get(request: APIRequestContext, user: User, path: string) {
 
 async function categoryId(request: APIRequestContext, user: User, name: string): Promise<number> {
   const categories = (await get(request, user, '/categories')) as { id: number; name: string }[];
-  return categories.find((c) => c.name === name)!.id;
+  const found = categories.find((c) => c.name === name);
+  if (!found) throw new Error(`Categoria ${name} não encontrada`);
+  return found.id;
 }
 
 /**
@@ -54,7 +56,8 @@ async function seed(request: APIRequestContext) {
   await post(request, user, '/transaction-groups', { ...base, description: 'Freela', totalAmount: '300.00', accountId: itau.id, categoryId: salary, purchaseDate: future, firstDueDate: future });
   const list = (await get(request, user, '/transactions?size=100')) as { content: { id: number; description: string }[] };
   const market = list.content.find((t) => t.description === 'Mercado');
-  await post(request, user, `/transactions/${market!.id}/pay`, { paymentDate: today });
+  if (!market) throw new Error('Transação de mercado não encontrada');
+  await post(request, user, `/transactions/${market.id}/pay`, { paymentDate: today });
   return user;
 }
 

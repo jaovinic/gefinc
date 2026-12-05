@@ -62,8 +62,10 @@ describe('EmailChangeDialog', () => {
     expect(text(el.querySelector('[data-testid="email-error"]'))).toContain('Informe um endereço de e-mail válido');
 
     // Preenche e-mail válido
-    emailInput(el)!.value = 'novo@dominio.com';
-    emailInput(el)!.dispatchEvent(new Event('input'));
+    const input = emailInput(el);
+    if (!input) throw new Error('Campo de e-mail não encontrado');
+    input.value = 'novo@dominio.com';
+    input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     confirmBtn(el).click();
@@ -85,8 +87,10 @@ describe('EmailChangeDialog', () => {
     expect(cancelPendingBtn(el)).not.toBeNull();
 
     // Validação de código incompleto
-    codeInput(el)!.value = '123';
-    codeInput(el)!.dispatchEvent(new Event('input'));
+    const input = codeInput(el);
+    if (!input) throw new Error('Campo de código não encontrado');
+    input.value = '123';
+    input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     confirmBtn(el).click();
@@ -95,15 +99,17 @@ describe('EmailChangeDialog', () => {
     expect(text(el.querySelector('[data-testid="code-error"]'))).toContain('6 dígitos numéricos');
 
     // Preenche 6 dígitos
-    codeInput(el)!.value = '123456';
-    codeInput(el)!.dispatchEvent(new Event('input'));
+    const code = codeInput(el);
+    if (!code) throw new Error('Campo de código não encontrado');
+    code.value = '123456';
+    code.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     confirmBtn(el).click();
     expect(host.onConfirm).toHaveBeenCalledWith('123456');
 
     // Cancelar pendência
-    cancelPendingBtn(el)!.click();
+    cancelPendingBtn(el)?.click();
     expect(host.onCancelPending).toHaveBeenCalled();
   });
 });

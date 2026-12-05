@@ -371,7 +371,7 @@ describe('AccountsPage', () => {
     const holders = Array.from(el.querySelectorAll('[data-holder]')).map((h) => h.textContent?.trim());
     expect(holders).toEqual(expect.arrayContaining(['PF', 'PJ']));
     expect(el.querySelectorAll('tbody gef-account-badge svg').length).toBe(4);
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((r) => r.textContent?.includes('Nubank'))!;
+    const row = Array.from(el.querySelectorAll('tbody tr')).find((r) => r.textContent?.includes('Nubank')) as HTMLElement;
     expect(row.textContent).toContain('Itaú pessoal');
   });
 
@@ -383,7 +383,8 @@ describe('AccountsPage', () => {
     const choose = (label: string) => {
       const radio = Array.from(el.querySelectorAll<HTMLInputElement>('[data-field="holderFilter"] input')).find((i) =>
         i.closest('label')?.textContent?.includes(label),
-      )!;
+      );
+      if (!radio) throw new Error(`Filtro ${label} não encontrado`);
       radio.click();
       fixture.detectChanges();
     };
@@ -416,8 +417,8 @@ describe('AccountsPage', () => {
     expectList(false).flush([itau, nubank]);
     fixture.detectChanges();
 
-    (Array.from(el.querySelectorAll('tbody tr')).find((r) => r.textContent?.includes('Itaú pessoal'))!
-      .querySelectorAll('button')[1] as HTMLButtonElement).click();
+    (Array.from(el.querySelectorAll('tbody tr')).find((r) => r.textContent?.includes('Itaú pessoal'))
+      ?.querySelectorAll('button')[1] as HTMLButtonElement | undefined)?.click();
     fixture.detectChanges();
     http.expectNone({ method: 'PUT', url: `${API}/accounts/7` });
     expect(document.body.textContent).toContain('Nubank');

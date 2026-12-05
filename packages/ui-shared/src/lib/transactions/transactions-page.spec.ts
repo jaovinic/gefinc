@@ -197,7 +197,11 @@ describe('TransactionsPage', () => {
   it('o status tem ícone além do texto e da cor (pago, vencido, pendente)', async () => {
     const { el, http } = await setup();
     const badges = Array.from(el.querySelectorAll('tbody td span.rounded-full'));
-    const byText = (text: string) => badges.find((b) => b.textContent?.includes(text))!;
+    const byText = (text: string) => {
+      const found = badges.find((b) => b.textContent?.includes(text));
+      if (!found) throw new Error(`Badge ${text} não encontrado`);
+      return found;
+    };
     for (const label of ['Pago', 'Vencido', 'Pend']) {
       expect(byText(label).querySelector('svg')).not.toBeNull();
     }

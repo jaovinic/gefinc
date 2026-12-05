@@ -86,7 +86,7 @@ describe('ActionDialog', () => {
   it('Escape, Cancelar e o fundo fecham, sem confirmar', async () => {
     const { host, el } = await setup();
 
-    dialog(el)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    dialog(el)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     cancel(el).click();
     (el.querySelector('.gef-sheet-backdrop') as HTMLElement).click();
 
@@ -198,7 +198,7 @@ describe('ActionDialog', () => {
 
     expect(confirm(el).disabled).toBe(true);
     confirm(el).click();
-    dialog(el)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    dialog(el)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
     expect(host.confirmed).not.toHaveBeenCalled();
     expect(host.cancelled).not.toHaveBeenCalled();

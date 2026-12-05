@@ -45,7 +45,7 @@ describe('CacheStore (cópia local cifrada)', () => {
     const hit = await s.get<{ total: number }>('http://api/transactions?month=2026-11');
 
     expect(hit?.value).toEqual({ total: 3, description: 'Aluguel' });
-    expect(hit!.syncedAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(hit?.syncedAt.getTime()).toBeGreaterThanOrEqual(before);
     const raw = JSON.stringify([...backend.entries.values()]);
     expect(raw).not.toContain('Aluguel');
   });
@@ -95,7 +95,9 @@ describe('CacheStore (cópia local cifrada)', () => {
     const s = store();
     await s.put('http://api/accounts', ['x']);
     const [key] = [...backend.entries.keys()];
-    backend.entries.set(key, { ...backend.entries.get(key)!, payload: 'v1.AAAA.BBBB' });
+    const existing = backend.entries.get(key);
+    if (!existing) throw new Error('Entrada esperada no backend');
+    backend.entries.set(key, { ...existing, payload: 'v1.AAAA.BBBB' });
 
     expect(await s.get('http://api/accounts')).toBeNull();
     expect(backend.entries.size).toBe(0);

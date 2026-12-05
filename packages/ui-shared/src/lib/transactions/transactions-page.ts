@@ -389,9 +389,12 @@ export class TransactionsPage implements OnInit {
   protected readonly pageSize = PAGE_SIZE;
   /** Filtros iniciais vindos da rota (ex.: toque em um lembrete): `month`, `status` e `kind`. */
   private readonly initial = this.route?.snapshot.queryParamMap;
-  protected readonly month = signal(/^\d{4}-(0[1-9]|1[0-2])$/.test(this.initial?.get('month') ?? '') ? this.initial!.get('month')! : currentMonth());
-  protected readonly kind = signal<CategoryType | ''>(['EXPENSE', 'INCOME'].includes(this.initial?.get('kind') ?? '') ? (this.initial!.get('kind') as CategoryType) : '');
-  protected readonly status = signal<TransactionStatus | ''>(['PENDING', 'PAID'].includes(this.initial?.get('status') ?? '') ? (this.initial!.get('status') as TransactionStatus) : '');
+  private readonly initialMonth = this.initial?.get('month') ?? '';
+  private readonly initialKind = this.initial?.get('kind') ?? '';
+  private readonly initialStatus = this.initial?.get('status') ?? '';
+  protected readonly month = signal(/^\d{4}-(0[1-9]|1[0-2])$/.test(this.initialMonth) ? this.initialMonth : currentMonth());
+  protected readonly kind = signal<CategoryType | ''>(this.initialKind === 'EXPENSE' || this.initialKind === 'INCOME' ? this.initialKind : '');
+  protected readonly status = signal<TransactionStatus | ''>(this.initialStatus === 'PENDING' || this.initialStatus === 'PAID' ? this.initialStatus : '');
   protected readonly accountId = signal(0);
   protected readonly categoryId = signal(0);
   /** Período de vencimento (`AAAA-MM-DD`, inclusivo); vazio é sem limite. Com algum limite preenchido, o mês não é usado. */

@@ -47,7 +47,11 @@ describe('gef-date-field', () => {
     const input = () => el.querySelector('input') as HTMLInputElement;
     const calendarButton = () => el.querySelector('button[aria-haspopup="dialog"]') as HTMLButtonElement;
     const days = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="grid"] button[data-day]'));
-    const day = (iso: string) => document.querySelector<HTMLButtonElement>(`[role="grid"] button[data-day="${iso}"]`)!;
+    const day = (iso: string) => {
+      const btn = document.querySelector<HTMLButtonElement>(`[role="grid"] button[data-day="${iso}"]`);
+      if (!btn) throw new Error(`Dia ${iso} não encontrado`);
+      return btn;
+    };
     const flush = async () => {
       fixture.detectChanges();
       await fixture.whenStable();
@@ -373,13 +377,13 @@ describe('gef-date-field', () => {
       key(day('2026-11-05'), 'ArrowRight');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-06'));
-      key(document.activeElement!, 'ArrowDown');
+      key(document.activeElement as Element, 'ArrowDown');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-13'));
-      key(document.activeElement!, 'ArrowLeft');
+      key(document.activeElement as Element, 'ArrowLeft');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-12'));
-      key(document.activeElement!, 'ArrowUp');
+      key(document.activeElement as Element, 'ArrowUp');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-05'));
     });
@@ -399,15 +403,15 @@ describe('gef-date-field', () => {
       key(day('2026-11-05'), 'Home');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-01'));
-      key(document.activeElement!, 'End');
+      key(document.activeElement as Element, 'End');
       await flush();
       expect(document.activeElement).toBe(day('2026-11-07'));
-      key(document.activeElement!, 'PageDown');
+      key(document.activeElement as Element, 'PageDown');
       await flush();
       expect(document.activeElement).toBe(day('2026-12-07'));
-      key(document.activeElement!, 'PageUp');
+      key(document.activeElement as Element, 'PageUp');
       await flush();
-      key(document.activeElement!, 'PageUp');
+      key(document.activeElement as Element, 'PageUp');
       await flush();
       expect(document.activeElement).toBe(day('2026-10-07'));
     });

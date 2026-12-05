@@ -126,7 +126,7 @@ describe('gef-color-swatch', () => {
     it('a marca tem contraste de pelo menos 4:1 com a cor onde aparece (o mínimo para gráficos é 3:1), em toda a paleta', async () => {
       const { radios } = await render();
       for (const radio of radios()) {
-        expect(ratio(radio.dataset['color']!, toHex(radio.style.color))).toBeGreaterThanOrEqual(4);
+        expect(ratio(radio.dataset['color'] ?? '', toHex(radio.style.color))).toBeGreaterThanOrEqual(4);
       }
     });
   });
@@ -181,10 +181,10 @@ describe('gef-color-swatch', () => {
 
     it('trocar para uma cor da paleta mantém "Cor atual" disponível para voltar', async () => {
       const { host, radios, checked, flush } = await render('#123ABC');
-      radios().find((r) => r.dataset['color'] === '#F97316')!.click();
+      radios().find((r) => r.dataset['color'] === '#F97316')?.click();
       await flush();
       expect(host.control.value).toBe('#F97316');
-      const current = radios().find((r) => r.getAttribute('aria-label') === 'Cor atual (#123ABC)')!;
+      const current = radios().find((r) => r.getAttribute('aria-label') === 'Cor atual (#123ABC)') as HTMLElement;
       expect(current).toBeTruthy();
       current.click();
       await flush();
@@ -222,7 +222,7 @@ describe('gef-color-swatch', () => {
       await flush();
       expect(checked()[0]).toBe(radios()[start]);
 
-      host.control.setValue(radios()[0].dataset['color']!);
+      host.control.setValue(radios()[0].dataset['color'] ?? null);
       await flush();
       key(radios()[0], 'ArrowUp');
       await flush();
@@ -250,7 +250,7 @@ describe('gef-color-swatch', () => {
       const el = fixture.nativeElement as HTMLElement;
       const radios = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
       expect(radios.find((r) => r.getAttribute('aria-checked') === 'true')?.dataset['color']).toBe('#16A34A');
-      radios.find((r) => r.dataset['color'] === '#8B5CF6')!.click();
+      radios.find((r) => r.dataset['color'] === '#8B5CF6')?.click();
       expect(fixture.componentInstance.value).toBe('#8B5CF6');
     });
   });
@@ -305,7 +305,7 @@ describe('gef-color-swatch', () => {
     it('"Usar a cor padrão" grava null, desmarca tudo e some', async () => {
       const { host, checked, defaultButton, flush } = await renderPalette('#2563EB');
       expect(checked()).toHaveLength(1);
-      defaultButton()!.click();
+      defaultButton()?.click();
       await flush();
       expect(host.control.value).toBeNull();
       expect(host.control.dirty).toBe(true);
@@ -317,9 +317,9 @@ describe('gef-color-swatch', () => {
       const { host, el, radios, defaultButton, flush } = await renderPalette('#16A34A');
       document.body.appendChild(el);
       try {
-        defaultButton()!.focus();
+        defaultButton()?.focus();
         expect(document.activeElement).toBe(defaultButton());
-        defaultButton()!.click();
+        defaultButton()?.click();
         await flush();
         expect(host.control.value).toBeNull();
         expect(defaultButton()).toBeNull();

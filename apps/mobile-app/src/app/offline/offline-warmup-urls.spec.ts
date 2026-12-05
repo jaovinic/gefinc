@@ -22,7 +22,8 @@ import { OfflineWarmup } from './offline-warmup';
 import { UserScope } from './user-scope';
 
 const API = 'http://api.test/api/v1';
-const month = currentMonth();
+const NOW = new Date(2026, 10, 3, 12, 0);
+const month = currentMonth(NOW);
 
 class NeverVisible {
   observe = jest.fn();
@@ -78,8 +79,11 @@ describe('aquecimento x telas: as URLs que a tela pede ao abrir são as que o aq
   const realObserver = globalThis.IntersectionObserver;
   beforeAll(() => ((globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver = NeverVisible));
   afterAll(() => ((globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver = realObserver));
+  afterEach(() => jest.useRealTimers());
 
   async function screenUrls(component: Type<unknown>): Promise<string[]> {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask', 'setImmediate'] });
+    jest.setSystemTime(NOW);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: API }],
@@ -89,11 +93,13 @@ describe('aquecimento x telas: as URLs que a tela pede ao abrir são as que o aq
     fixture.detectChanges();
     const urls = await collect(fixture, http);
     http.verify();
+    jest.useRealTimers();
     return urls;
   }
 
   async function warmedUrls(): Promise<Set<string>> {
     jest.useFakeTimers();
+    jest.setSystemTime(NOW);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [

@@ -25,7 +25,8 @@ async function seed(request: APIRequestContext) {
   await apiPost(request, user, '/transaction-groups', { ...base, description: 'Freela', totalAmount: '300.00', accountId: itau.id, categoryId: salary, purchaseDate: future, firstDueDate: future });
   const list = (await apiGet(request, user, '/transactions?size=100')) as { content: { id: number; description: string }[] };
   const market = list.content.find((t) => t.description === 'Mercado');
-  await apiPost(request, user, `/transactions/${market!.id}/pay`, { paymentDate: today });
+  if (!market) throw new Error('Transação de mercado não encontrada');
+  await apiPost(request, user, `/transactions/${market.id}/pay`, { paymentDate: today });
   return user;
 }
 

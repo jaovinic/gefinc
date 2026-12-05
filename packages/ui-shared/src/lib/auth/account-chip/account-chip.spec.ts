@@ -68,7 +68,7 @@ describe('AccountChip (atalho Minha conta)', () => {
     http.expectOne(ME).flush(profile('Ana Souza'));
     fixture.detectChanges();
 
-    const visible = chip().querySelector('.gef-account-chip-name')!.textContent!.trim();
+    const visible = chip().querySelector('.gef-account-chip-name')?.textContent?.trim() ?? '';
     expect(chip().getAttribute('aria-label')).toContain(visible);
   });
 
