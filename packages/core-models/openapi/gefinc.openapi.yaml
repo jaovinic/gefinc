@@ -1626,6 +1626,9 @@ paths:
       description: |
         Em receita, só vale para receita futura (antecipação do recebimento). Receita com vencimento
         hoje ou anterior já entra paga automaticamente. Lançamento já pago responde `409`.
+        Em lançamento de conta `STORE_CREDIT` (Crediário), `paidFromAccountId` é obrigatório e deve
+        apontar para uma conta `CHECKING` ou `CASH` ativa do mesmo usuário; nos demais tipos de conta,
+        `paidFromAccountId` é proibido (`422`).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1637,6 +1640,10 @@ paths:
               required: [paymentDate]
               properties:
                 paymentDate: { type: string, format: date }
+                paidFromAccountId:
+                  type: integer
+                  format: int64
+                  description: "Conta `CHECKING` ou `CASH` ativa de onde saiu o pagamento. Obrigatório em lançamentos de conta `STORE_CREDIT`; proibido nos demais tipos."
       responses:
         '200':
           description: Pago
@@ -1919,9 +1926,11 @@ paths:
       description: |
         Para cada conta `CHECKING` ou `CASH` (ativas e inativas): saldo inicial + receitas recebidas
         (`PAID` com pagamento até hoje) − despesas pagas da própria conta − saídas dos cartões vinculados
-        (despesas de cartão pagas individualmente e pagamentos de fatura com data até hoje) +
-        transferências recebidas − transferências enviadas (`/transfers` com data até hoje; transferência
-        de data futura só conta a partir dela). Uma transferência entre contas ativas não altera o `total`.
+        (despesas de cartão pagas individualmente e pagamentos de fatura com data até hoje) − pagamentos de
+        crediário (`STORE_CREDIT`) debitados nesta conta via `paidFromAccountId` (com data de pagamento até
+        hoje) + transferências recebidas − transferências enviadas (`/transfers` com data até hoje;
+        transferência de data futura só conta a partir dela). Uma transferência entre contas ativas não
+        altera o `total`.
         A lista traz todas as contas com o saldo real e a flag `active`, mas o `total` soma apenas as
         contas ativas: conta inativa não entra no Saldo Geral, mesmo com saldo.
         Saídas de cartão sem conta vinculada não debitam nenhuma conta e somam em `unlinkedCardPayments`.
@@ -2154,7 +2163,7 @@ components:
       example: '2026-11'
     AccountType:
       type: string
-      enum: [CHECKING, CASH, CREDIT_CARD]
+      enum: [CHECKING, CASH, CREDIT_CARD, STORE_CREDIT]
     HolderType:
       type: string
       enum: [PF, PJ]
@@ -2762,7 +2771,7 @@ components:
         openingBalance:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: "Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito."
+          description: "Saldo inicial da conta (parte do saldo de `GET /balances`). Sempre devolvido; `0.00` quando nunca informado e sempre `0.00` em cartão de crédito e crediário."
         active: { type: boolean }
         version: { type: integer, format: int64 }
     AccountInput:
@@ -2783,7 +2792,7 @@ components:
         openingBalance:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: "Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD responde `422` com erro no campo `openingBalance`."
+          description: "Saldo inicial da conta, pode ser negativo. Opcional: ausente vale `0.00`. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`."
       description: "`closingDay` e `dueDay` são obrigatórios para CREDIT_CARD e proibidos nos demais tipos. `holderType` é obrigatório em CHECKING e proibido nos demais. `bankAccountId` (conta bancária ativa do mesmo usuário) é obrigatório em CREDIT_CARD e proibido nos demais; conta de outro usuário responde 404 e conta inativa, 422 ACCOUNT_INACTIVE. `icon` ausente usa o padrão do tipo."
     AccountUpdate:
       type: object
@@ -2803,7 +2812,7 @@ components:
         openingBalance:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: "Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD responde `422` com erro no campo `openingBalance`."
+          description: "Saldo inicial da conta. Opcional: ausente mantém o valor atual. Valor diferente de zero em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `openingBalance`."
         active: { type: boolean }
         version: { type: integer, format: int64 }
       description: "O tipo não pode ser alterado depois do cadastro; os demais campos seguem as regras de AccountInput. Cartão anterior ao vínculo (sem `bankAccountId`) precisa informá-lo ao ser editado, exceto quando só `active` muda."
@@ -2869,8 +2878,7 @@ components:
           format: int64
           description: >-
             Receita (categoria `INCOME`) só pode entrar em conta `CHECKING` ou `CASH`: em conta do tipo
-            `CREDIT_CARD` responde `422` com erro no campo `accountId`
-            ("Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito.").
+            `CREDIT_CARD` ou `STORE_CREDIT` responde `422` com erro no campo `accountId`.
         categoryId: { type: integer, format: int64 }
         purchaseDate: { type: string, format: date }
         firstDueDate:
@@ -2886,8 +2894,8 @@ components:
             "Pagar agora": a ocorrência é criada já `PAID`, com `paymentDate` igual ao vencimento
             (`firstDueDate`), na mesma requisição. Vale só para despesa avulsa (`VARIABLE`, ou `INSTALLMENT`
             com 1 parcela) em conta `CHECKING` ou `CASH`, com vencimento de hoje ou anterior. Em cartão de
-            crédito, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true` responde
-            `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`.
+            crédito, crediário, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true`
+            responde `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`.
     TransactionGroupUpdate:
       type: object
       required: [description, categoryId, version]
@@ -2936,6 +2944,10 @@ components:
         amount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date }
         paymentDate: { type: string, format: date }
+        paidFromAccountId:
+          type: integer
+          format: int64
+          description: "Conta `CHECKING` ou `CASH` de onde saiu o pagamento (presente em lançamentos pagos de conta `STORE_CREDIT`)."
         status:
           allOf:
             - $ref: '#/components/schemas/TransactionStatus'

@@ -21,4 +21,9 @@ describe('defaultIconFor', () => {
   it('cartão de crédito usa o cartão', () => {
     expect(defaultIconFor('CREDIT_CARD', 'PJ')).toBe('card');
   });
+
+  it('crediário usa a sacola de compras', () => {
+    expect(defaultIconFor('STORE_CREDIT', null)).toBe('shopping-bag');
+    expect(defaultIconFor('STORE_CREDIT')).toBe('shopping-bag');
+  });
 });

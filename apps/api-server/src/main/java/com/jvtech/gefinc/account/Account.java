@@ -128,6 +128,14 @@ public class Account {
     return type == AccountType.CREDIT_CARD;
   }
 
+  public boolean isStoreCredit() {
+    return type == AccountType.STORE_CREDIT;
+  }
+
+  public boolean holdsBalance() {
+    return type.holdsBalance();
+  }
+
   public void rename(String name) {
     this.name = name;
   }

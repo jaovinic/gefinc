@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { currentMonth, todayIso } from '@gefinc/utils';
-import { API, clickButton, configureHttpTesting, fillDate, optionLabels, pickOption, type } from '../../testing/testbed';
+import { ACCOUNTS, API, CATEGORIES, clickButton, configureHttpTesting, fillDate, optionLabels, pickOption, type } from '../../testing/testbed';
 import { NoticeService } from '../api';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
 import { Viewport } from '../viewport/viewport';
@@ -911,5 +911,70 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
     fixture.detectChanges();
 
     expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  describe('pagamento de crediário (escolha da conta pagadora)', () => {
+    const accountsWithStoreCredit = [
+      ...ACCOUNTS,
+      { id: 3, name: 'Carteira', type: 'CASH', icon: 'cash', active: true, version: 0 },
+      { id: 4, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 },
+    ];
+    const credPending = { ...pending, id: 50, groupId: 500, accountId: 4, description: 'Fogão' };
+    const credPaid = { ...credPending, id: 51, status: 'PAID', paymentDate: '2026-11-10', paidFromAccountId: 3 };
+
+    async function setupCrediario(content: unknown[], accounts = accountsWithStoreCredit) {
+      const ctx = configureHttpTesting();
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page(content));
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(accounts);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { ...ctx, fixture, el: fixture.nativeElement as HTMLElement };
+    }
+
+    it('exige escolher a conta pagadora e envia paidFromAccountId ao pagar crediário', async () => {
+      const { http, el, fixture } = await setupCrediario([credPending]);
+
+      (el.querySelector('button[aria-label="Pagar Fogão"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-field="paidFromAccountId"]')).not.toBeNull();
+
+      clickButton(el, 'Confirmar');
+      fixture.detectChanges();
+      http.expectNone((r) => r.method === 'POST' && r.url === `${API}/transactions/50/pay`);
+      expect(el.querySelector('#panel-error')?.textContent).toContain('Escolha de qual conta o pagamento saiu.');
+
+      (el.querySelector('[data-field="paidFromAccountId"] button[aria-haspopup]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const opt = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => o.textContent?.includes('Carteira'))!;
+      opt.click();
+      fixture.detectChanges();
+
+      clickButton(el, 'Confirmar');
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/transactions/50/pay`);
+      expect(post.request.body).toEqual({ paymentDate: todayIso(), paidFromAccountId: 3 });
+      post.flush(credPaid);
+      listRequest(http).flush(page([credPaid]));
+      fixture.detectChanges();
+
+      expect(el.querySelector('[data-testid="paid-from"]')?.textContent).toContain('Pago via Carteira');
+    });
+
+    it('pré-seleciona a conta pagadora quando há apenas uma conta elegível', async () => {
+      const onlyOnePayer = [ACCOUNTS[0], accountsWithStoreCredit[3]];
+      const { http, el, fixture } = await setupCrediario([credPending], onlyOnePayer);
+
+      (el.querySelector('button[aria-label="Pagar Fogão"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      clickButton(el, 'Confirmar');
+
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/transactions/50/pay`);
+      expect(post.request.body).toEqual({ paymentDate: todayIso(), paidFromAccountId: 1 });
+      post.flush({ ...credPaid, paidFromAccountId: 1 });
+      listRequest(http).flush(page([{ ...credPaid, paidFromAccountId: 1 }]));
+    });
   });
 });

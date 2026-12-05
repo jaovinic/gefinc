@@ -6,7 +6,7 @@ export type AccountIconKey = string;
  * jurídica, dinheiro em espécie e cartão. Conta bancária sem titular é tratada como pessoa física.
  */
 export function defaultIconFor(
-  type: 'CHECKING' | 'CASH' | 'CREDIT_CARD',
+  type: 'CHECKING' | 'CASH' | 'CREDIT_CARD' | 'STORE_CREDIT',
   holderType?: 'PF' | 'PJ' | null,
 ): AccountIconKey {
   switch (type) {
@@ -14,6 +14,8 @@ export function defaultIconFor(
       return 'cash';
     case 'CREDIT_CARD':
       return 'card';
+    case 'STORE_CREDIT':
+      return 'shopping-bag';
     default:
       return holderType === 'PJ' ? 'building' : 'bank';
   }

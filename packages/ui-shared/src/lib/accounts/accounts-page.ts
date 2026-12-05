@@ -9,7 +9,7 @@ import { TransferForm } from '../transfers/transfer-form';
 import { Viewport } from '../viewport/viewport';
 import { AccountBadge } from './account-badge';
 import { ACCOUNT_TYPE_LABELS, AccountForm, HOLDER_LABELS } from './account-form';
-import { canTransfer, transferableAccounts } from './account-rules';
+import { canTransfer, holdsBalance, transferableAccounts } from './account-rules';
 import { blockedAccountMessage } from './account-usage';
 
 /** Cadastro de contas bancárias, dinheiro e cartões de crédito (FR-011 a FR-013). */
@@ -86,7 +86,7 @@ import { blockedAccountMessage } from './account-usage';
                   {{ account.active ? 'Ativa' : 'Inativa' }}
                 </span>
               </div>
-              @if (account.type !== 'CREDIT_CARD') {
+              @if (hasBalance(account)) {
                 <p class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2" data-testid="account-balance">
                   <span class="text-caption text-gefinc-muted">Saldo atual</span>
                   @if (balanceOf(account); as value) {
@@ -129,7 +129,7 @@ import { blockedAccountMessage } from './account-usage';
                   <td class="max-w-72 px-4 py-3"><gef-account-badge [account]="account" [showBank]="true" /></td>
                   <td class="px-4 py-3">{{ labels[account.type] }}</td>
                   <td class="px-4 py-3 text-right" data-testid="account-balance">
-                    @if (account.type === 'CREDIT_CARD') {
+                    @if (!hasBalance(account)) {
                       <span class="text-gefinc-muted">—</span>
                     } @else if (balanceOf(account); as value) {
                       <gef-balance-value [value]="value" />
@@ -289,13 +289,17 @@ export class AccountsPage implements OnInit {
     this.load();
   }
 
+  protected hasBalance(account: Account): boolean {
+    return holdsBalance(account);
+  }
+
   /**
    * Saldo da conta bancária ou de dinheiro; `null` enquanto não carregou ou se falhou. Conta inativa
-   * com saldo zero não vem em `/balances` e vale `0.00`. Cartão não tem saldo.
+   * com saldo zero não vem em `/balances` e vale `0.00`. Cartão e crediário não têm saldo.
    */
   protected balanceOf(account: Account): string | null {
     const map = this.balances();
-    if (account.type === 'CREDIT_CARD' || map === null) {
+    if (!holdsBalance(account) || map === null) {
       return null;
     }
     return map.get(account.id) ?? '0.00';

@@ -310,7 +310,7 @@ public class AccountService {
       if (holderType != null) {
         error = field(error, "holderType", "Somente contas bancárias têm tipo de titular.");
       }
-      if (type == AccountType.CASH && bankAccountId != null) {
+      if (type != AccountType.CREDIT_CARD && bankAccountId != null) {
         error = field(error, "bankAccountId", "Somente cartões de crédito têm conta vinculada.");
       }
       if (type == AccountType.CREDIT_CARD && bankAccountId == null && requireBank) {
@@ -364,10 +364,14 @@ public class AccountService {
     }
   }
 
-  /** Cartão de crédito não tem saldo inicial: só aceita ausente ou zero. */
+  /** Contas que não guardam saldo (cartão de crédito e crediário) não têm saldo inicial. */
   private void validateOpeningBalance(AccountType type, BigDecimal openingBalance) {
-    if (type == AccountType.CREDIT_CARD && openingBalance != null && openingBalance.signum() != 0) {
-      throw field(null, "openingBalance", "Cartão de crédito não tem saldo inicial.");
+    if (!type.holdsBalance() && openingBalance != null && openingBalance.signum() != 0) {
+      String message =
+          type == AccountType.CREDIT_CARD
+              ? "Cartão de crédito não tem saldo inicial."
+              : "Crediário não tem saldo inicial.";
+      throw field(null, "openingBalance", message);
     }
   }
 

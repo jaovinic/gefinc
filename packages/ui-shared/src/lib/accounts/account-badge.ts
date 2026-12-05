@@ -73,6 +73,9 @@ export class AccountBadge {
     if (a.type === 'CREDIT_CARD') {
       return 'text-gefinc-accent';
     }
+    if (a.type === 'STORE_CREDIT') {
+      return 'text-gefinc-secondary';
+    }
     if (a.type === 'CASH') {
       return 'text-gefinc-warning';
     }

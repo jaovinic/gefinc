@@ -7,9 +7,14 @@ export interface RuledAccount {
   active: boolean;
 }
 
-/** Receita só entra em conta bancária ou dinheiro, nunca em cartão de crédito; despesa vai a qualquer uma. */
+/** Contas que mantêm saldo próprio (`CHECKING` e `CASH`). Cartão de crédito e crediário não têm saldo. */
+export function holdsBalance(account: { type: string }): boolean {
+  return account.type === 'CHECKING' || account.type === 'CASH';
+}
+
+/** Receita só entra em conta bancária ou dinheiro; despesa vai a qualquer uma. */
 export function isAccountAllowed(kind: CategoryType, account: { type: string }): boolean {
-  return kind === 'EXPENSE' || account.type !== 'CREDIT_CARD';
+  return kind === 'EXPENSE' || holdsBalance(account);
 }
 
 /** Contas que a natureza aceita, na ordem recebida. */
@@ -35,9 +40,9 @@ export function reconcileAccount(
   return preferred?.id ?? allowed.find((account) => account.active)?.id ?? 0;
 }
 
-/** Só conta bancária e dinheiro, ativas, participam de transferências: cartão nunca (pagar fatura é outro fluxo). */
+/** Só conta bancária e dinheiro, ativas, participam de transferências e podem pagar crediário. */
 export function canTransfer(account: { type: string; active: boolean }): boolean {
-  return account.active && account.type !== 'CREDIT_CARD';
+  return account.active && holdsBalance(account);
 }
 
 /** Contas elegíveis a origem ou destino de uma transferência, na ordem recebida. */

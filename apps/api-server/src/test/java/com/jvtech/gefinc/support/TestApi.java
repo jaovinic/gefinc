@@ -216,6 +216,10 @@ public final class TestApi {
     return account(user, name, "CASH", null, null).get("id").asLong();
   }
 
+  public long storeCredit(TestUser user, String name) throws Exception {
+    return account(user, name, "STORE_CREDIT", null, null).get("id").asLong();
+  }
+
   /** Corpo de uma transferência (criação); a descrição é opcional. */
   public Map<String, Object> transferBody(
       long fromAccountId, long toAccountId, String amount, String transferDate) {

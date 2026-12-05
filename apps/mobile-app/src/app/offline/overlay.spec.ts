@@ -5,6 +5,7 @@ import type { PendingOp } from './pending-queue';
 const accounts: Account[] = [
   { id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0, openingBalance: '0.00' },
   { id: 2, name: 'Nubank', type: 'CREDIT_CARD', closingDay: 10, dueDay: 17, active: true, version: 0, openingBalance: '0.00' },
+  { id: 3, name: 'Casas Bahia', type: 'STORE_CREDIT', active: true, version: 0, openingBalance: '0.00' },
 ];
 const categories: Category[] = [
   { id: 10, name: 'Alimentação', type: 'EXPENSE', colorHex: '#F97316' },
@@ -449,5 +450,33 @@ describe('applyPending - dar baixa hoje na criação (payNow)', () => {
   it('só entra na lista paga se combinar com o filtro de status', () => {
     expect(applyPending(empty(), [despesa({})], ctx, { month: '2026-11', status: 'PENDING' }).content).toHaveLength(0);
     expect(applyPending(empty(), [despesa({})], ctx, { month: '2026-11', status: 'PAID' }).content).toHaveLength(1);
+  });
+
+  it('crediário (STORE_CREDIT): PAY aplica paidFromAccountId, UNPAY limpa, receita e payNow são ignorados', () => {
+    const payOp: PendingOp = {
+      id: 'p-cred', kind: 'PAY', method: 'POST', schema: 2, path: '/transactions/5/pay',
+      body: { paymentDate: '2026-11-10', paidFromAccountId: 1 }, createdAt: 2, state: 'PENDING', label: 'pagar',
+      entity: { type: 'TRANSACTION', id: 5 },
+    };
+    const unpayOp: PendingOp = {
+      id: 'u-cred', kind: 'UNPAY', method: 'POST', schema: 2, path: '/transactions/5/unpay',
+      body: null, createdAt: 3, state: 'PENDING', label: 'desfazer',
+      entity: { type: 'TRANSACTION', id: 5 },
+    };
+    const credItem = item({ id: 5, accountId: 3 });
+
+    const paid = applyPending(pageOf(credItem), [payOp], ctx, { month: '2026-11' }).content[0];
+    expect(paid.status).toBe('PAID');
+    expect(paid.paidFromAccountId).toBe(1);
+
+    const unpaid = applyPending(pageOf(credItem), [payOp, unpayOp], ctx, { month: '2026-11' }).content[0];
+    expect(unpaid.status).toBe('PENDING');
+    expect(unpaid.paidFromAccountId).toBeUndefined();
+
+    const incomeInCred = create({ ...base, accountId: 3, categoryId: 20, recurrenceType: 'VARIABLE', totalAmount: '100.00', firstDueDate: '2026-11-10' });
+    expect(applyPending(empty(), [incomeInCred], ctx, { month: '2026-11' }).content).toHaveLength(0);
+
+    const payNowInCred = create({ ...base, accountId: 3, recurrenceType: 'VARIABLE', totalAmount: '100.00', firstDueDate: '2026-11-10', payNow: true });
+    expect(applyPending(empty(), [payNowInCred], ctx, { month: '2026-11' }).content[0].status).toBe('PENDING');
   });
 });

@@ -45,8 +45,12 @@ function setup(configure: (host: Host) => void = () => undefined) {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
   };
-  const selectType = (value: 'CHECKING' | 'CASH' | 'CREDIT_CARD') => {
-    pickOption(fixture, 'Tipo', { CHECKING: 'Conta bancária', CASH: 'Dinheiro', CREDIT_CARD: 'Cartão de crédito' }[value]);
+  const selectType = (value: 'CHECKING' | 'CASH' | 'CREDIT_CARD' | 'STORE_CREDIT') => {
+    pickOption(
+      fixture,
+      'Tipo',
+      { CHECKING: 'Conta bancária', CASH: 'Dinheiro', CREDIT_CARD: 'Cartão de crédito', STORE_CREDIT: 'Crediário' }[value],
+    );
   };
   const submit = () => {
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
@@ -445,6 +449,32 @@ describe('AccountForm', () => {
     const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/1` });
     expect(put.request.body.openingBalance).toBe('0.00');
     put.flush({ ...itau });
+  });
+
+  it('crediário não pede titular, vínculo, dias nem saldo inicial ao criar ou editar', () => {
+    const { http, el, type, selectType, submit } = setup();
+    selectType('STORE_CREDIT');
+    expect(el.querySelector('#holder-PF')).toBeNull();
+    expect(el.querySelector('[data-field="bankAccountId"]')).toBeNull();
+    expect(el.querySelector('#closingDay')).toBeNull();
+    expect(el.querySelector('#dueDay')).toBeNull();
+    expect(el.querySelector('[data-field="openingBalance"]')).toBeNull();
+    type('#name', 'Casas Bahia');
+    submit();
+    const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
+    expect(post.request.body).toEqual({ name: 'Casas Bahia', type: 'STORE_CREDIT' });
+    post.flush({ id: 10, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 }, { status: 201, statusText: 'Created' });
+    TestBed.resetTestingModule();
+
+    const edited = setup((h) =>
+      h.account.set({ id: 10, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 } as Account),
+    );
+    expect(edited.el.querySelector('[data-field="openingBalance"]')).toBeNull();
+    edited.type('#name', 'Crediário Loja');
+    edited.submit();
+    const put = edited.http.expectOne({ method: 'PUT', url: `${API}/accounts/10` });
+    expect(put.request.body).toEqual({ name: 'Crediário Loja', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 });
+    put.flush({ id: 10, name: 'Crediário Loja', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 1 });
   });
 
   it('mostra o erro do servidor no campo de saldo inicial', () => {

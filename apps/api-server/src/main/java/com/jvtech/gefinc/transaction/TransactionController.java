@@ -58,7 +58,7 @@ public class TransactionController {
 
   @PostMapping("/{id}/pay")
   public TransactionResponse pay(@PathVariable long id, @Valid @RequestBody PayRequest body) {
-    return service.pay(CurrentUser.id(), id, body.paymentDate());
+    return service.pay(CurrentUser.id(), id, body.paymentDate(), body.paidFromAccountId());
   }
 
   @PostMapping("/{id}/unpay")

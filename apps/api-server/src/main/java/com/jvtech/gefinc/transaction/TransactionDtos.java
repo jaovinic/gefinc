@@ -91,7 +91,8 @@ public final class TransactionDtos {
   }
 
   public record PayRequest(
-      @NotNull(message = "Informe a data do pagamento.") LocalDate paymentDate) {
+      @NotNull(message = "Informe a data do pagamento.") LocalDate paymentDate,
+      Long paidFromAccountId) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -111,6 +112,7 @@ public final class TransactionDtos {
       BigDecimal amount,
       LocalDate dueDate,
       LocalDate paymentDate,
+      Long paidFromAccountId,
       TransactionStatus status,
       Boolean settledByInvoicePayment,
       boolean overdue,
