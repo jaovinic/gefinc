@@ -54,7 +54,9 @@ test.describe('receita no celular (novo lançamento unificado)', () => {
     await openTab(page, 'Lançamentos');
     const card = page.getByTestId('transaction-card').filter({ hasText: 'R$ 5.000,00' });
     await expect(card).toContainText('Recebido');
-    await expect(card.getByRole('button', { name: /Receber|Antecipar/ })).toHaveCount(0);
+    await card.getByRole('button', { name: /Ações para/ }).click();
+    await expect(page.getByRole('menuitem', { name: /Receber|Antecipar/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
   });
 
   test('o endereço antigo de nova receita abre o novo lançamento já em Receita', async ({ page, request }) => {
@@ -98,11 +100,14 @@ test.describe('receita no celular (novo lançamento unificado)', () => {
     const card = page.getByTestId('transaction-card').filter({ hasText: 'Freela futuro' });
     await expect(card).toContainText('A receber');
 
-    await card.getByRole('button', { name: /Antecipar recebimento/ }).click();
+    await page.getByRole('button', { name: 'Ações para Freela futuro' }).click();
+    await page.getByRole('menuitem', { name: 'Antecipar recebimento', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByTestId('transaction-card').filter({ hasText: 'Freela futuro' })).toContainText('Recebido');
     // antecipada, ainda de data futura: pode voltar a "A receber"
-    await expect(page.getByTestId('transaction-card').filter({ hasText: 'Freela futuro' }).getByRole('button', { name: /Desfazer/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Ações para Freela futuro' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Desfazer', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
   });
 
   test('o cadastro completo pede receita ou despesa logo no início e a receita tem uma só data', async ({ page, request }) => {

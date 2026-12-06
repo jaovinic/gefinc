@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TransactionService {
 
   private static final int MAX_PAGE_SIZE = 200;
+  private static final int MAX_SEARCH_LENGTH = 120;
 
   private final TransactionRepository transactions;
   private final TransactionGroupRepository groups;
@@ -67,6 +68,9 @@ public class TransactionService {
         && filter.dateFrom().isAfter(filter.dateTo())) {
       throw new ApiException(ErrorCode.BAD_REQUEST, "A data inicial não pode ser após a final.");
     }
+    if (filter.q() != null && filter.q().strip().length() > MAX_SEARCH_LENGTH) {
+      throw new ApiException(ErrorCode.BAD_REQUEST, "Busca muito longa.");
+    }
     incomeSettlement.settleDue(userId);
     TransactionSearch.Result result = search.search(userId, filter, page, size);
     return new TransactionPage(
@@ -96,18 +100,28 @@ public class TransactionService {
   public TransactionResponse patch(long userId, long id, Patch patch) {
     incomeSettlement.settleDue(userId);
     Transaction tx = load(userId, id);
-    boolean card = guard.lockIfCard(userId, tx.getAccountId()).isPresent();
+    boolean hasFinancialChange = patch.amount() != null || patch.dueDate() != null;
+    boolean hasDescription = patch.description() != null;
+    boolean card = hasFinancialChange && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
-    if (tx.isPaid() && !autoIncome) {
+    if (!hasFinancialChange && !hasDescription) {
+      throw ApiException.validation("Informe a descrição, o valor ou o vencimento.");
+    }
+    if (hasFinancialChange && tx.isPaid() && !autoIncome) {
       throw new ApiException(
           ErrorCode.CONFLICT,
           "Ocorrências já pagas não podem ser editadas. Desfaça o pagamento antes.");
     }
-    if (patch.amount() == null && patch.dueDate() == null) {
-      throw ApiException.validation("Informe o valor ou o vencimento.");
+    String newDescription = null;
+    if (hasDescription) {
+      newDescription = patch.description().strip();
+      if (newDescription.isEmpty()) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("description", "Informe a descrição.");
+      }
     }
     boolean dueDateChanged = patch.dueDate() != null && !patch.dueDate().equals(tx.getDueDate());
     if (dueDateChanged) {
@@ -129,16 +143,23 @@ public class TransactionService {
         tx.markPaid(tx.getDueDate());
       }
     }
-    try {
-      transactions.saveAndFlush(tx);
-    } catch (DataIntegrityViolationException e) {
-      throw new ApiException(
-          ErrorCode.CONFLICT, "Já existe uma ocorrência deste lançamento no mês escolhido.");
+    TransactionGroup group = group(tx);
+    if (newDescription != null) {
+      group.setDescription(newDescription);
+      groups.saveAndFlush(group);
     }
-    if (card) {
-      guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
+    if (hasFinancialChange) {
+      try {
+        transactions.saveAndFlush(tx);
+      } catch (DataIntegrityViolationException e) {
+        throw new ApiException(
+            ErrorCode.CONFLICT, "Já existe uma ocorrência deste lançamento no mês escolhido.");
+      }
+      if (card) {
+        guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
+      }
     }
-    return mapper.toResponse(tx, group(tx));
+    return mapper.toResponse(tx, group);
   }
 
   @Transactional

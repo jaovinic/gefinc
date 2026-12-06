@@ -61,7 +61,8 @@ test.describe('lembretes de vencimento', () => {
 
     // pagar um dos itens muda a contagem do aviso
     await openTab(page, 'Lançamentos');
-    await page.getByRole('button', { name: 'Pagar Aluguel' }).click();
+    await page.getByRole('button', { name: 'Ações para Aluguel' }).click();
+    await page.getByRole('menuitem', { name: 'Pagar', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByTestId('transaction-card').filter({ hasText: 'Aluguel' })).toContainText('Pago');
     await expect.poll(() => bodies(page), { timeout: 10_000 }).toEqual(['1 conta vence amanhã']);

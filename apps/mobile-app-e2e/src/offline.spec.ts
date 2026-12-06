@@ -58,14 +58,16 @@ test.describe('uso sem internet', () => {
     await newExpense(page, 'Padaria', '1200');
     await expect(card(page, 'Padaria')).toContainText('Pendente de envio');
     await expect(banner(page)).toContainText('1 operação pendente de envio');
-    await page.getByRole('button', { name: 'Pagar Mercado' }).click();
+    await page.getByRole('button', { name: 'Ações para Mercado' }).click();
+    await page.getByRole('menuitem', { name: 'Pagar', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(card(page, 'Mercado')).toContainText('Pago');
     await expect(banner(page)).toContainText('2 operações pendentes de envio');
     await expect(banner(page)).toContainText('Painel, faturas e fluxo de caixa ainda não incluem');
 
     // excluir sem conexão é aceito: a confirmação avisa que será aplicado ao reconectar e o item sai da lista
-    await page.getByRole('button', { name: 'Excluir Luz' }).click();
+    await page.getByRole('button', { name: 'Ações para Luz' }).click();
+    await page.getByRole('menuitem', { name: 'Excluir', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toContainText('será aplicada quando a conexão voltar');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Excluir "Luz"' }).click();
     await expect(card(page, 'Luz')).toHaveCount(0);

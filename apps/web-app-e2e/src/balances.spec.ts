@@ -93,7 +93,8 @@ test.describe('saldo por conta', () => {
     }
     const row = page.getByRole('row', { name: /Freela/ });
     await expect(row).toContainText('A receber');
-    await row.getByRole('button', { name: 'Antecipar recebimento' }).click();
+    await page.getByRole('button', { name: 'Ações para Freela' }).click();
+    await page.getByRole('menuitem', { name: 'Antecipar recebimento', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByRole('row', { name: /Freela/ })).toContainText('Recebido');
 

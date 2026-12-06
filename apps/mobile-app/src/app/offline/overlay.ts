@@ -30,6 +30,7 @@ export interface OverlayQuery {
   kind?: CategoryType;
   status?: TransactionStatus;
   recurrenceType?: RecurrenceType;
+  q?: string;
 }
 
 interface GroupBody {
@@ -115,7 +116,17 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
     }
     mark(item);
     if (op.kind === 'EDIT_TX') {
-      if (editTransaction(item, op.body as EditBody, ctx)) {
+      const editBody = op.body as EditBody;
+      if (editBody.description) {
+        const trimmed = editBody.description.trim();
+        if (trimmed) {
+          for (const sibling of items.filter((t) => t.groupId === item.groupId)) {
+            sibling.description = trimmed;
+            mark(sibling);
+          }
+        }
+      }
+      if (editTransaction(item, editBody, ctx)) {
         rescheduled.add(item.id);
       }
     } else if (op.kind === 'PAY') {
@@ -144,6 +155,10 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
   // Itens que mudaram de status deixam de combinar com o filtro de status da tela.
   if (query.status) {
     items = items.filter((t) => t.status === query.status);
+  }
+  const searchTerm = query.q?.trim().toLowerCase();
+  if (searchTerm) {
+    items = items.filter((t) => t.description.toLowerCase().includes(searchTerm));
   }
   const dropped = initial - items.length;
 
@@ -274,6 +289,10 @@ function matches(tx: Transaction, query: OverlayQuery, ctx: OverlayContext): boo
     return false;
   }
   if (query.kind && ctx.categories.find((c) => c.id === tx.categoryId)?.type !== query.kind) {
+    return false;
+  }
+  const searchTerm = query.q?.trim().toLowerCase();
+  if (searchTerm && !tx.description.toLowerCase().includes(searchTerm)) {
     return false;
   }
   return true;

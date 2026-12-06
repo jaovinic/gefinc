@@ -26,6 +26,11 @@ async function newTransaction(
   await form.getByRole('button', { name: 'Salvar' }).click();
 }
 
+async function chooseAction(page: Page, description: string, action: string) {
+  await page.getByRole('button', { name: `Ações para ${description}` }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
 test.describe('receitas e despesas', () => {
   test('avulso: cadastra, paga, desfaz o pagamento e exclui', async ({ page }) => {
     await register(page, uniqueEmail());
@@ -38,14 +43,14 @@ test.describe('receitas e despesas', () => {
     await expect(row).toContainText('R$ 150,00');
     await expect(row).toContainText('Pend');
 
-    await row.getByRole('button', { name: 'Pagar' }).click();
+    await chooseAction(page, 'Mercado', 'Pagar');
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByRole('row', { name: /Mercado/ })).toContainText('Pago');
 
-    await page.getByRole('row', { name: /Mercado/ }).getByRole('button', { name: 'Desfazer' }).click();
+    await chooseAction(page, 'Mercado', 'Desfazer');
     await expect(page.getByRole('row', { name: /Mercado/ })).toContainText('Pend');
 
-    await page.getByRole('row', { name: /Mercado/ }).getByRole('button', { name: 'Excluir' }).click();
+    await chooseAction(page, 'Mercado', 'Excluir');
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('1 lançamento(s)');
     await expect(confirm.getByRole('button', { name: 'Cancelar' })).toBeFocused();
@@ -53,9 +58,49 @@ test.describe('receitas e despesas', () => {
     await expect(confirm).toHaveCount(0);
     await expect(page.getByRole('row', { name: /Mercado/ })).toHaveCount(1);
 
-    await page.getByRole('row', { name: /Mercado/ }).getByRole('button', { name: 'Excluir' }).click();
+    await chooseAction(page, 'Mercado', 'Excluir');
     await confirm.getByRole('button', { name: 'Excluir "Mercado"' }).click();
     await expect(page.getByText('Nenhum lançamento neste mês')).toBeVisible();
+  });
+
+  test('edita descrição de pendente e pago e pesquisa por descrição', async ({ page }) => {
+    await register(page, uniqueEmail());
+    await createAccount(page, 'Itaú', 'CHECKING');
+    await page.getByRole('link', { name: 'Lançamentos' }).click();
+
+    await newTransaction(page, { description: 'Mercado Bairro', account: 'Itaú', category: 'Alimentação', cents: '12000', due: todayIso() });
+    await newTransaction(page, { description: 'Cinema Shopping', account: 'Itaú', category: 'Lazer', cents: '4500', due: todayIso() });
+
+    // edita descrição de lançamento pendente
+    await chooseAction(page, 'Mercado Bairro', 'Editar');
+    const editDialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    await editDialog.getByLabel('Descrição').fill('Supermercado Central');
+    await editDialog.getByRole('button', { name: 'Salvar' }).click();
+    await expect(page.getByRole('row', { name: /Supermercado Central/ })).toBeVisible();
+
+    // paga e edita apenas a descrição do lançamento pago
+    await chooseAction(page, 'Supermercado Central', 'Pagar');
+    await page.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(page.getByRole('row', { name: /Supermercado Central/ })).toContainText('Pago');
+
+    await chooseAction(page, 'Supermercado Central', 'Editar');
+    await expect(editDialog.getByLabel('Descrição')).toBeVisible();
+    await expect(editDialog.getByLabel('Valor')).toHaveCount(0);
+    await editDialog.getByLabel('Descrição').fill('Feira Orgânica');
+    await editDialog.getByRole('button', { name: 'Salvar' }).click();
+    await expect(page.getByRole('row', { name: /Feira Orgânica/ })).toContainText('Pago');
+
+    // pesquisa por descrição e limpa busca
+    const search = page.getByLabel('Pesquisar por descrição');
+    await search.fill('cinema');
+    await expect(page.getByRole('row', { name: /Cinema Shopping/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Feira Orgânica/ })).toHaveCount(0);
+
+    await search.fill('inexistente');
+    await expect(page.getByText('Nenhum lançamento encontrado')).toBeVisible();
+    await page.getByRole('button', { name: 'Limpar busca' }).first().click();
+    await expect(page.getByRole('row', { name: /Feira Orgânica/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Cinema Shopping/ })).toBeVisible();
   });
 
   test('fixo: repete nos meses seguintes e pode ser encerrado', async ({ page }) => {
@@ -71,7 +116,7 @@ test.describe('receitas e despesas', () => {
 
     // encerra no mês corrente: o mês seguinte fica sem a ocorrência
     await page.getByRole('button', { name: 'Mês anterior' }).click();
-    await page.getByRole('row', { name: /Internet/ }).getByRole('button', { name: 'Encerrar Internet' }).click();
+    await chooseAction(page, 'Internet', 'Encerrar aqui');
     await expect(page.getByRole('alertdialog')).toContainText('As ocorrências pendentes depois deste mês serão removidas');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Encerrar lançamento' }).click();
     await page.getByRole('button', { name: 'Próximo mês' }).click();

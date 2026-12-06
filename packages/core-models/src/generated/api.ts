@@ -3289,6 +3289,8 @@ export interface paths {
                     kind?: components["schemas"]["CategoryType"];
                     recurrenceType?: components["schemas"]["RecurrenceType"];
                     status?: components["schemas"]["TransactionStatus"];
+                    /** @description Busca literal na descrição do lançamento, sem diferenciar maiúsculas e minúsculas (até 120 caracteres). Combinável com os demais filtros. */
+                    q?: string;
                     page?: number;
                     size?: number;
                 };
@@ -3357,11 +3359,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Edita valor ou vencimento de uma ocorrência (FR-025)
-         * @description Despesa: só ocorrências pendentes (paga responde `409`). Receita (fora do cartão): também
-         *     a já recebida. O status só é reavaliado quando o `dueDate` muda: novo `dueDate` hoje ou
-         *     anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate` futuro fica `PENDING`.
-         *     Editar só o valor não altera `status` nem `paymentDate`.
+         * Edita descrição, valor ou vencimento de uma ocorrência (FR-025)
+         * @description `description` atualiza a descrição do grupo (refletida em todas as ocorrências do grupo) e
+         *     pode ser alterada inclusive em ocorrências já pagas quando não há alteração financeira.
+         *     Despesa: `amount` e `dueDate` só em ocorrências pendentes (paga responde `409`). Receita
+         *     (fora do cartão): também na já recebida. O status só é reavaliado quando o `dueDate` muda:
+         *     novo `dueDate` hoje ou anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate`
+         *     futuro fica `PENDING`. Editar só o valor ou a descrição não altera `status` nem `paymentDate`.
          */
         patch: {
             parameters: {
@@ -4915,6 +4919,7 @@ export interface components {
             version: number;
         };
         TransactionPatch: {
+            description?: string;
             amount?: components["schemas"]["Money"];
             /** Format: date */
             dueDate?: string;

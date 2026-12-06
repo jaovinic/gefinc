@@ -28,6 +28,8 @@ export interface TransactionFilter {
   dateFrom?: string;
   /** Vencimento até esta data (`AAAA-MM-DD`, inclusiva). */
   dateTo?: string;
+  /** Busca literal por descrição (sem diferenciar maiúsculas e minúsculas). */
+  q?: string;
   page?: number;
   size?: number;
 }

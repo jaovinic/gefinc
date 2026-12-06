@@ -1563,6 +1563,12 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/TransactionStatus' }
+        - name: q
+          in: query
+          description: >-
+            Busca literal na descrição do lançamento, sem diferenciar maiúsculas e minúsculas
+            (até 120 caracteres). Combinável com os demais filtros.
+          schema: { type: string, maxLength: 120 }
         - name: page
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
@@ -1592,12 +1598,14 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Transactions]
-      summary: Edita valor ou vencimento de uma ocorrência (FR-025)
+      summary: Edita descrição, valor ou vencimento de uma ocorrência (FR-025)
       description: |
-        Despesa: só ocorrências pendentes (paga responde `409`). Receita (fora do cartão): também
-        a já recebida. O status só é reavaliado quando o `dueDate` muda: novo `dueDate` hoje ou
-        anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate` futuro fica `PENDING`.
-        Editar só o valor não altera `status` nem `paymentDate`.
+        `description` atualiza a descrição do grupo (refletida em todas as ocorrências do grupo) e
+        pode ser alterada inclusive em ocorrências já pagas quando não há alteração financeira.
+        Despesa: `amount` e `dueDate` só em ocorrências pendentes (paga responde `409`). Receita
+        (fora do cartão): também na já recebida. O status só é reavaliado quando o `dueDate` muda:
+        novo `dueDate` hoje ou anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate`
+        futuro fica `PENDING`. Editar só o valor ou a descrição não altera `status` nem `paymentDate`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2977,6 +2985,7 @@ components:
       type: object
       required: [version]
       properties:
+        description: { type: string, minLength: 1, maxLength: 120 }
         amount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date }
         version: { type: integer, format: int64 }

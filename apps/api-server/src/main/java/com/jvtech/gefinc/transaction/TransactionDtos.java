@@ -78,6 +78,7 @@ public final class TransactionDtos {
   }
 
   public record Patch(
+      @Size(max = 120, message = "Descrição muito longa.") String description,
       @DecimalMin(value = "0.01", message = POSITIVE)
           @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
           BigDecimal amount,

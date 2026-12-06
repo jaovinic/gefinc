@@ -33,3 +33,4 @@ export * from './lib/transactions/kind-switch';
 export * from './lib/balances/balance-panel';
 export * from './lib/balances/balance-value';
 export * from './lib/theme';
+export * from './lib/action-menu/action-menu';

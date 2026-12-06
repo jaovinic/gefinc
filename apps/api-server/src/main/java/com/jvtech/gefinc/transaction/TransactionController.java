@@ -38,11 +38,12 @@ public class TransactionController {
       @RequestParam(required = false) TransactionStatus status,
       @RequestParam(required = false) LocalDate dateFrom,
       @RequestParam(required = false) LocalDate dateTo,
+      @RequestParam(required = false) String q,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "50") int size) {
     var filter =
         new TransactionSearch.Filter(
-            month, accountId, categoryId, kind, recurrenceType, status, dateFrom, dateTo);
+            month, accountId, categoryId, kind, recurrenceType, status, dateFrom, dateTo, q);
     return service.list(CurrentUser.id(), filter, page, size);
   }
 

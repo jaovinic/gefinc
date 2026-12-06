@@ -479,4 +479,22 @@ describe('applyPending - dar baixa hoje na criação (payNow)', () => {
     const payNowInCred = create({ ...base, accountId: 3, recurrenceType: 'VARIABLE', totalAmount: '100.00', firstDueDate: '2026-11-10', payNow: true });
     expect(applyPending(empty(), [payNowInCred], ctx, { month: '2026-11' }).content[0].status).toBe('PENDING');
   });
+
+  it('editar descrição via EDIT_TX atualiza todas as ocorrências do mesmo grupo e filtra por q', () => {
+    const page = pageOf(
+      item({ id: 5, groupId: 50, description: 'Internet', recurrenceType: 'FIXED', dueDate: '2026-11-10' }),
+      item({ id: 6, groupId: 50, description: 'Internet', recurrenceType: 'FIXED', dueDate: '2026-12-10' }),
+      item({ id: 7, groupId: 51, description: 'Água', dueDate: '2026-11-15' }),
+    );
+    const edited = applyPending(page, [editTx(5, { description: 'Internet Fibra' })], ctx, {});
+    expect(edited.content.filter((t) => t.groupId === 50).map((t) => t.description)).toEqual(['Internet Fibra', 'Internet Fibra']);
+    expect(edited.content.filter((t) => t.groupId === 50).every((t) => isPendingChange(t))).toBe(true);
+
+    const filteredOut = applyPending(page, [editTx(5, { description: 'Fibra Óptica' })], ctx, { q: 'internet' });
+    expect(filteredOut.content).toHaveLength(0);
+
+    const created = create({ ...base, description: 'Supermercado Local', recurrenceType: 'VARIABLE', totalAmount: '50.00', firstDueDate: '2026-11-12' });
+    expect(applyPending(empty(), [created], ctx, { month: '2026-11', q: 'MERCADO' }).content).toHaveLength(1);
+    expect(applyPending(empty(), [created], ctx, { month: '2026-11', q: 'padaria' }).content).toHaveLength(0);
+  });
 });

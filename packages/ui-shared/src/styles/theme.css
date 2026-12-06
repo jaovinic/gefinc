@@ -560,6 +560,25 @@ table td {
   .gef-btn-sm-danger {
     @apply border-gefinc-danger/40 bg-gefinc-danger/10 text-gefinc-danger-soft hover:border-gefinc-danger hover:text-gefinc-danger-soft;
   }
+  /* Menu suspenso de ações (popover desktop): quase opaco, sem backdrop-filter (evita prender `fixed` e garante AA). */
+  .gef-menu {
+    @apply fixed z-50 min-w-52 max-w-[min(18rem,calc(100vw-1rem))] rounded-xl border p-1.5;
+    background-color: var(--glass-sheet-bg);
+    border-color: var(--glass-sheet-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 18px 40px -16px rgb(0 0 0 / 0.55);
+    animation: gef-pop-in 0.14s ease-out;
+  }
+  .gef-menu-item {
+    @apply flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-body-base font-medium text-gefinc-text transition-colors hover:bg-gefinc-border/50 focus-visible:bg-gefinc-border/50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .gef-menu-item-primary {
+    @apply font-semibold text-gefinc-primary hover:bg-gefinc-primary/10 focus-visible:bg-gefinc-primary/10;
+  }
+  .gef-menu-item-danger {
+    @apply font-semibold text-gefinc-danger-soft hover:bg-gefinc-danger/10 focus-visible:bg-gefinc-danger/10;
+  }
   .gef-link {
     @apply text-gefinc-secondary underline underline-offset-2 hover:no-underline;
   }

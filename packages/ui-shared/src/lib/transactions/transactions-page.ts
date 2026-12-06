@@ -1,8 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { type Observable, TimeoutError, timeout } from 'rxjs';
+import { type Observable, type Subscription, TimeoutError, timeout } from 'rxjs';
 import type {
   CategoryType,
   GroupImpact,
@@ -10,6 +10,7 @@ import type {
   TransactionStatus,
 } from '@gefinc/core-models';
 import { DATA_FRESHNESS, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
 import { transferableAccounts } from '../accounts/account-rules';
@@ -42,6 +43,8 @@ type Confirming =
   | { kind: 'end'; tx: Transaction };
 
 const PAGE_SIZE = TRANSACTIONS_PAGE_SIZE;
+const SEARCH_DEBOUNCE_MS = 300;
+const MAX_DESCRIPTION_LENGTH = 120;
 
 /** Quanto esperar o impacto da exclusão no app móvel antes de seguir sem ele (rede "conectada" que não responde). */
 export const IMPACT_WAIT_MS = 3_000;
@@ -49,7 +52,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
+  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -91,6 +94,30 @@ export const IMPACT_WAIT_MS = 3_000;
         }
         <ng-container *ngTemplateOutlet="filtersTpl" />
       }
+
+      <div class="relative">
+        <gef-icon class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gefinc-muted" name="search" [size]="18" />
+        <input
+          type="search"
+          class="gef-input pl-10"
+          [class.pr-11]="searchInput().length > 0"
+          maxlength="120"
+          aria-label="Pesquisar por descrição"
+          placeholder="Pesquisar por descrição…"
+          [ngModel]="searchInput()"
+          (ngModelChange)="onSearchInput($event)"
+        />
+        @if (searchInput().length > 0) {
+          <button
+            type="button"
+            class="gef-icon-btn absolute right-0 top-1/2 -translate-y-1/2"
+            aria-label="Limpar busca"
+            (click)="clearSearch()"
+          >
+            <gef-icon name="close" [size]="16" />
+          </button>
+        }
+      </div>
 
       <ng-template #filtersTpl>
         <div class="space-y-3">
@@ -165,23 +192,40 @@ export const IMPACT_WAIT_MS = 3_000;
           }
           @case ('edit') {
             <p>Editar <strong>{{ p.tx.description }}</strong></p>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <gef-money-input label="Valor" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)" />
-              @if (!isCard(p.tx)) {
-                <div>
-                  <gef-date-field
-                    inputId="editDue"
-                    [label]="isIncome(p.tx) ? 'Data do recebimento' : 'Vencimento'"
-                    [describedBy]="panelError() ? 'panel-error' : null"
-                    [ngModel]="editDueDate"
-                    (ngModelChange)="editDueDate = $event; panelError.set(null)"
-                  />
-                  @if (isIncome(p.tx) && editDueDate) {
-                    <p class="mt-1 text-caption text-gefinc-muted" aria-live="polite">{{ incomeHint(editDueDate) }}</p>
-                  }
-                </div>
+            <div>
+              <label class="gef-label" for="editDescription">Descrição</label>
+              <input
+                id="editDescription"
+                type="text"
+                maxlength="120"
+                class="gef-input"
+                [attr.aria-describedby]="panelError() ? 'panel-error' : null"
+                [ngModel]="editDescription"
+                (ngModelChange)="editDescription = $event; panelError.set(null)"
+              />
+              @if (p.tx.recurrenceType !== 'VARIABLE') {
+                <p class="mt-1 text-caption text-gefinc-muted">A descrição é atualizada em todas as ocorrências deste lançamento.</p>
               }
             </div>
+            @if (canEditFinancial(p.tx)) {
+              <div class="grid gap-3 sm:grid-cols-2">
+                <gef-money-input label="Valor" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)" />
+                @if (!isCard(p.tx)) {
+                  <div>
+                    <gef-date-field
+                      inputId="editDue"
+                      [label]="isIncome(p.tx) ? 'Data do recebimento' : 'Vencimento'"
+                      [describedBy]="panelError() ? 'panel-error' : null"
+                      [ngModel]="editDueDate"
+                      (ngModelChange)="editDueDate = $event; panelError.set(null)"
+                    />
+                    @if (isIncome(p.tx) && editDueDate) {
+                      <p class="mt-1 text-caption text-gefinc-muted" aria-live="polite">{{ incomeHint(editDueDate) }}</p>
+                    }
+                  </div>
+                }
+              </div>
+            }
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
@@ -269,7 +313,11 @@ export const IMPACT_WAIT_MS = 3_000;
         <p class="gef-alert-error" role="alert">{{ text }}</p>
       } @else if (items().length === 0) {
         <gef-empty icon="list" [title]="emptyTitle()" [hint]="emptyHint()">
-          <button type="button" class="gef-btn-secondary" (click)="formOpen.set(true)">Novo lançamento</button>
+          @if (searchQuery()) {
+            <button type="button" class="gef-btn-secondary" (click)="clearSearch()">Limpar busca</button>
+          } @else {
+            <button type="button" class="gef-btn-secondary" (click)="formOpen.set(true)">Novo lançamento</button>
+          }
         </gef-empty>
       } @else if (viewport.compact()) {
         <ul class="space-y-3">
@@ -374,20 +422,12 @@ export const IMPACT_WAIT_MS = 3_000;
         <span class="inline-flex items-center gap-1 text-caption text-gefinc-warning" data-testid="pending-change"><gef-icon name="clock" [size]="12" />Pendente de envio</span>
       </ng-template>
       <ng-template #actionsTpl let-tx>
-        @if (tx.status === 'PENDING') {
-          <button type="button" class="gef-btn-sm gef-btn-sm-primary" [attr.aria-label]="payLabel(tx) + ' ' + tx.description" (click)="openPay(tx)">{{ payLabel(tx) }}</button>
-        }
-        @if (canEdit(tx)) {
-          <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + tx.description" (click)="openEdit(tx)">Editar</button>
-        }
-        @if (canUndo(tx)) {
-          <button type="button" class="gef-btn-sm" [attr.aria-label]="'Desfazer ' + tx.description" (click)="unpay(tx)">Desfazer</button>
-        }
-        @if (tx.recurrenceType === 'FIXED' && tx.status === 'PENDING') {
-          <button type="button" class="gef-btn-sm" [attr.aria-label]="'Alterar valor ' + tx.description" (click)="openAmount(tx)">Alterar valor daqui</button>
-          <button type="button" class="gef-btn-sm" [attr.aria-label]="'Encerrar ' + tx.description" (click)="askEnd(tx)">Encerrar aqui</button>
-        }
-        <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + tx.description" (click)="openDelete(tx)">Excluir</button>
+        <gef-action-menu
+          [label]="'Ações para ' + tx.description"
+          [heading]="tx.description"
+          [items]="menuItemsFor(tx)"
+          (selected)="onMenuAction(tx, $event)"
+        />
       </ng-template>
       <ng-template #paginationTpl>
         <nav class="flex flex-wrap items-center justify-between gap-2 text-body-base text-gefinc-muted" aria-label="Paginação">
@@ -426,6 +466,8 @@ export class TransactionsPage implements OnInit {
   /** Período de vencimento (`AAAA-MM-DD`, inclusivo); vazio é sem limite. Com algum limite preenchido, o mês não é usado. */
   protected readonly dateFrom = signal('');
   protected readonly dateTo = signal('');
+  protected readonly searchInput = signal('');
+  protected readonly searchQuery = signal('');
   protected readonly periodActive = computed(() => this.dateFrom() !== '' || this.dateTo() !== '');
   protected readonly periodError = computed(() =>
     this.dateFrom() && this.dateTo() && this.dateFrom() > this.dateTo() ? 'A data inicial não pode ser após a final.' : null,
@@ -442,15 +484,24 @@ export class TransactionsPage implements OnInit {
   private readonly staleAt = signal<Date | null>(null);
   protected readonly emptyTitle = computed(() => {
     const since = this.staleAt();
-    return since ? `Nenhum lançamento na última sincronização (${formatSyncedAt(since)})` : this.periodActive() ? 'Nenhum lançamento no período' : 'Nenhum lançamento neste mês';
+    if (since) {
+      return `Nenhum lançamento na última sincronização (${formatSyncedAt(since)})`;
+    }
+    if (this.searchQuery()) {
+      return 'Nenhum lançamento encontrado';
+    }
+    return this.periodActive() ? 'Nenhum lançamento no período' : 'Nenhum lançamento neste mês';
   });
-  protected readonly emptyHint = computed(() =>
-    this.staleAt()
-      ? 'Estes são os dados salvos neste aparelho; podem estar desatualizados. Conecte-se para atualizar.'
-      : this.periodActive()
-        ? 'Cadastre um lançamento ou ajuste o período.'
-        : 'Cadastre um lançamento ou escolha outro mês.',
-  );
+  protected readonly emptyHint = computed(() => {
+    if (this.staleAt()) {
+      return 'Estes são os dados salvos neste aparelho; podem estar desatualizados. Conecte-se para atualizar.';
+    }
+    const q = this.searchQuery();
+    if (q) {
+      return `Nenhum lançamento corresponde a "${q}".`;
+    }
+    return this.periodActive() ? 'Cadastre um lançamento ou ajuste o período.' : 'Cadastre um lançamento ou escolha outro mês.';
+  });
   protected readonly message = signal<string | null>(null);
   protected readonly formOpen = signal(false);
   protected readonly filtersOpen = signal(false);
@@ -489,15 +540,24 @@ export class TransactionsPage implements OnInit {
   protected paymentDate = todayIso();
   protected readonly paidFromAccountId = signal<number | null>(null);
   protected readonly payerAccounts = computed(() => transferableAccounts(this.reference.accounts()));
+  protected editDescription = '';
   protected editDueDate = '';
   protected readonly editAmount = signal<string | null>(null);
+
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private loadSub: Subscription | null = null;
+  private loadSeq = 0;
 
   private readonly incomeIds = computed(
     () => new Set(this.reference.categories().filter((c) => c.type === 'INCOME').map((c) => c.id)),
   );
 
   constructor() {
-    // Qualquer mudança de mês ou filtro volta à primeira página e recarrega.
+    inject(DestroyRef).onDestroy(() => {
+      this.clearSearchTimer();
+      this.loadSub?.unsubscribe();
+    });
+    // Qualquer mudança de mês, busca ou filtro volta à primeira página e recarrega.
     effect(() => {
       this.month();
       this.kind();
@@ -506,6 +566,7 @@ export class TransactionsPage implements OnInit {
       this.categoryId();
       this.dateFrom();
       this.dateTo();
+      this.searchQuery();
       untracked(() => {
         this.page.set(0);
         this.load();
@@ -530,7 +591,35 @@ export class TransactionsPage implements OnInit {
     this.month.set(currentMonth());
   }
 
+  protected onSearchInput(value: string): void {
+    this.searchInput.set(value);
+    this.clearSearchTimer();
+    const trimmed = value.trim();
+    if (trimmed === this.searchQuery()) {
+      return;
+    }
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      this.searchQuery.set(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+  }
+
+  protected clearSearch(): void {
+    this.clearSearchTimer();
+    this.searchInput.set('');
+    this.searchQuery.set('');
+  }
+
+  private clearSearchTimer(): void {
+    if (this.searchTimer !== null) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+  }
+
   protected load(): void {
+    this.loadSub?.unsubscribe();
+    this.loadSub = null;
     if (this.periodError()) {
       // Período invertido: a tela avisa em vez de chamar o servidor.
       this.loading.set(false);
@@ -541,7 +630,8 @@ export class TransactionsPage implements OnInit {
     }
     this.loading.set(true);
     this.loadError.set(null);
-    this.api
+    const seq = ++this.loadSeq;
+    this.loadSub = this.api
       .list({
         month: this.periodActive() ? undefined : this.month(),
         dateFrom: this.dateFrom() || undefined,
@@ -550,17 +640,24 @@ export class TransactionsPage implements OnInit {
         status: this.status() || undefined,
         accountId: this.accountId() || undefined,
         categoryId: this.categoryId() || undefined,
+        q: this.searchQuery() || undefined,
         page: this.page(),
         size: PAGE_SIZE,
       })
       .subscribe({
         next: (result) => {
+          if (seq !== this.loadSeq) {
+            return;
+          }
           this.items.set(result.content);
           this.total.set(result.totalElements);
           this.staleAt.set(this.freshness());
           this.loading.set(false);
         },
         error: (e: unknown) => {
+          if (seq !== this.loadSeq) {
+            return;
+          }
           const problem = toProblem(e);
           this.loadError.set(messageFor(problem));
           this.loadOffline.set(isOfflineProblem(problem));
@@ -629,14 +726,54 @@ export class TransactionsPage implements OnInit {
     return this.isIncome(tx) && !this.isCard(tx) && !this.isStoreCredit(tx);
   }
 
-  /** Despesa (e receita legada em cartão) só se edita pendente; receita fora de cartão se edita também depois de recebida. */
-  protected canEdit(tx: Transaction): boolean {
+  /** Despesa (e receita legada em cartão) só edita valor/vencimento pendente; receita fora de cartão também depois de recebida. */
+  protected canEditFinancial(tx: Transaction): boolean {
     return this.settlesByDate(tx) || tx.status === 'PENDING';
   }
 
   /** Receita já na conta (data de hoje ou anterior) não volta a pendente: só a antecipada (data futura) desfaz. */
   protected canUndo(tx: Transaction): boolean {
     return tx.status === 'PAID' && (!this.settlesByDate(tx) || this.isFuture(tx));
+  }
+
+  protected menuItemsFor(tx: Transaction): ActionMenuItem[] {
+    const actions: ActionMenuItem[] = [];
+    if (tx.status === 'PENDING') {
+      actions.push({ id: 'pay', label: this.payLabel(tx), icon: 'check', tone: 'primary' });
+    }
+    actions.push({ id: 'edit', label: 'Editar', icon: 'edit' });
+    if (this.canUndo(tx)) {
+      actions.push({ id: 'unpay', label: 'Desfazer', icon: 'undo' });
+    }
+    if (tx.recurrenceType === 'FIXED' && tx.status === 'PENDING') {
+      actions.push({ id: 'amount', label: 'Alterar valor daqui', icon: 'edit' });
+      actions.push({ id: 'end', label: 'Encerrar aqui', icon: 'close' });
+    }
+    actions.push({ id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' });
+    return actions;
+  }
+
+  protected onMenuAction(tx: Transaction, actionId: string): void {
+    switch (actionId) {
+      case 'pay':
+        this.openPay(tx);
+        break;
+      case 'edit':
+        this.openEdit(tx);
+        break;
+      case 'unpay':
+        this.unpay(tx);
+        break;
+      case 'amount':
+        this.openAmount(tx);
+        break;
+      case 'end':
+        this.askEnd(tx);
+        break;
+      case 'delete':
+        this.openDelete(tx);
+        break;
+    }
   }
 
   protected installmentLabel(tx: Transaction): string {
@@ -672,6 +809,7 @@ export class TransactionsPage implements OnInit {
   }
 
   protected openEdit(tx: Transaction): void {
+    this.editDescription = tx.description;
     this.editAmount.set(tx.amount);
     this.editDueDate = tx.dueDate;
     this.panelError.set(null);
@@ -728,18 +866,29 @@ export class TransactionsPage implements OnInit {
   }
 
   protected confirmEdit(tx: Transaction): void {
-    const amount = this.editAmount();
-    if (!amount) {
+    const description = this.editDescription.trim();
+    if (!description) {
+      this.panelError.set('Informe a descrição.');
       return;
     }
-    if (!this.isCard(tx) && !this.editDueDate) {
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
+      this.panelError.set('Descrição muito longa.');
+      return;
+    }
+    const financial = this.canEditFinancial(tx);
+    const amount = financial ? this.editAmount() : null;
+    if (financial && !amount) {
+      return;
+    }
+    if (financial && !this.isCard(tx) && !this.editDueDate) {
       this.panelError.set('Informe uma data válida (dd/mm/aaaa).');
       return;
     }
     this.run(
       this.api.patch(tx.id, {
-        amount,
-        ...(this.isCard(tx) ? {} : { dueDate: this.editDueDate }),
+        description,
+        ...(financial && amount ? { amount } : {}),
+        ...(financial && !this.isCard(tx) ? { dueDate: this.editDueDate } : {}),
         version: tx.version,
       }),
       'Lançamento atualizado.',

@@ -33,7 +33,8 @@ test('fatura do cartão com pagamento parcial e conferência dos totais do paine
   await add('Cinema', 'Itaú', 'Lazer', '9000', today, today); // R$ 90,00, será pago
   await add('Mouse', 'Nubank', 'Compras', '10000', firstOfMonth); // R$ 100,00 na fatura do mês
 
-  await page.getByRole('row', { name: /Cinema/ }).getByRole('button', { name: 'Pagar' }).click();
+  await page.getByRole('button', { name: 'Ações para Cinema' }).click();
+  await page.getByRole('menuitem', { name: 'Pagar', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByRole('row', { name: /Cinema/ })).toContainText('Pago');
 

@@ -51,8 +51,13 @@ async function openWarm(page: Page, user: TestUser) {
   await expect(card(page, 'Mercado')).toBeVisible();
 }
 
+async function chooseAction(page: Page, description: string, action: string) {
+  await page.getByRole('button', { name: `Ações para ${description}` }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
 async function editPanel(page: Page, description: string, cents: string, dueIso?: string) {
-  await page.getByRole('button', { name: `Editar ${description}` }).click();
+  await chooseAction(page, description, 'Editar');
   const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
   await dialog.getByLabel('Valor').fill(cents);
   if (dueIso) {
@@ -125,7 +130,7 @@ test.describe('editar e excluir sem internet', () => {
     await openWarm(page, user);
     await context.setOffline(true);
 
-    await page.getByRole('button', { name: 'Excluir Luz' }).click();
+    await chooseAction(page, 'Luz', 'Excluir');
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText('será aplicada quando a conexão voltar');
     await dialog.getByRole('button', { name: 'Excluir "Luz"' }).click();
@@ -160,8 +165,10 @@ test.describe('editar e excluir sem internet', () => {
     await expect(card(page, 'Padaria').getByRole('button')).toHaveCount(0);
     // um item do servidor com alteração pendente, ao contrário, continua com as ações
     await editPanel(page, 'Mercado', '17550');
-    await expect(card(page, 'Mercado').getByRole('button', { name: 'Excluir Mercado' })).toBeVisible();
-    await expect(card(page, 'Mercado').getByRole('button', { name: 'Editar Mercado' })).toBeVisible();
+    await card(page, 'Mercado').getByRole('button', { name: 'Ações para Mercado' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Excluir', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
   });
 });
 
@@ -226,7 +233,7 @@ test.describe('envio confiável', () => {
       return route.continue();
     });
 
-    await page.getByRole('button', { name: 'Pagar Mercado' }).click();
+    await chooseAction(page, 'Mercado', 'Pagar');
     await page.getByRole('button', { name: 'Confirmar' }).click();
 
     // sem "Sincronizar agora": a segunda tentativa sai antes da primeira espera de reagendamento (2 s)
@@ -299,7 +306,7 @@ test.describe('envio confiável', () => {
     await openWarm(page, user);
     await context.setOffline(true);
 
-    await page.getByRole('button', { name: 'Desfazer Mercado' }).click();
+    await chooseAction(page, 'Mercado', 'Desfazer');
     await editPanel(page, 'Mercado', '17550');
     await expect(banner(page)).toContainText('2 operações pendentes de envio');
 

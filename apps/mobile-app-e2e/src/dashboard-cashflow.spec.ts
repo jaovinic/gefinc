@@ -85,7 +85,8 @@ test.describe('painel e fluxo de caixa no celular', () => {
     await expect(indicator(page, 'paid')).toContainText('R$ 0,00');
 
     await openTab(page, 'Lançamentos');
-    await page.getByRole('button', { name: 'Pagar Mercado' }).click();
+    await page.getByRole('button', { name: 'Ações para Mercado' }).click();
+    await page.getByRole('menuitem', { name: 'Pagar', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar' }).click();
     await expect(page.getByTestId('transaction-card').filter({ hasText: 'Mercado' })).toContainText('Pago');
 

@@ -615,6 +615,14 @@ describe('offlineInterceptor', () => {
       expect(result).toMatchObject({ status: 202 });
     });
 
+    it('editar descrição sem conexão inclui a descrição no rótulo da fila', async () => {
+      online.set(false);
+      await new Promise<unknown>((resolve) =>
+        http.patch(`${API}/transactions/9`, { description: 'Mercado Novo', version: 3 }, { observe: 'response' }).subscribe(resolve),
+      );
+      expect(queue.enqueue.mock.calls[0][0].label).toContain('descrição "Mercado Novo"');
+    });
+
     it('editar o grupo (PUT) e excluir o grupo (DELETE) sem conexão entram na fila; o ?confirm=true segue no caminho enviado', async () => {
       online.set(false);
       http.put(`${API}/transaction-groups/4`, { description: 'Supermercado', categoryId: 10, version: 1 }).subscribe();
@@ -750,6 +758,22 @@ describe('offlineInterceptor', () => {
       );
 
       expect(page.content[0]).toMatchObject({ status: 'PAID', paymentDate: today, overdue: false });
+    });
+
+    it('filtra lançamentos locais pelo termo de busca q (case-insensitive)', async () => {
+      ops.set([op]);
+      online.set(false);
+      cache.get.mockResolvedValue({ value: { content: [], page: 0, size: 25, totalElements: 0 }, syncedAt: new Date() });
+
+      const hit = await new Promise<{ totalElements: number }>((resolve) =>
+        http.get<never>(`${API}/transactions?month=2026-11&q=MERC`).subscribe(resolve as never),
+      );
+      expect(hit.totalElements).toBe(1);
+
+      const miss = await new Promise<{ totalElements: number }>((resolve) =>
+        http.get<never>(`${API}/transactions?month=2026-11&q=farmacia`).subscribe(resolve as never),
+      );
+      expect(miss.totalElements).toBe(0);
     });
   });
 });

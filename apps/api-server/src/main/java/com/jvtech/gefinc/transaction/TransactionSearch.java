@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Repository;
 
 /** Listagem filtrada e paginada de lançamentos, sempre restrita ao usuário (Princípio III). */
@@ -22,7 +23,8 @@ class TransactionSearch {
       RecurrenceType recurrenceType,
       TransactionStatus status,
       LocalDate dateFrom,
-      LocalDate dateTo) {}
+      LocalDate dateTo,
+      String q) {}
 
   record Row(Transaction transaction, TransactionGroup group) {}
 
@@ -71,6 +73,13 @@ class TransactionSearch {
       where.append(" and t.dueDate <= :dateTo");
       params.add(new Object[] {"dateTo", filter.dateTo()});
     }
+    if (filter.q() != null) {
+      String term = filter.q().strip();
+      if (!term.isEmpty()) {
+        where.append(" and lower(g.description) like :q escape '\\'");
+        params.add(new Object[] {"q", "%" + escapeLike(term.toLowerCase(Locale.ROOT)) + "%"});
+      }
+    }
 
     Query count = em.createQuery("select count(t)" + where);
     Query select =
@@ -90,5 +99,9 @@ class TransactionSearch {
       rows.add(new Row((Transaction) pair[0], (TransactionGroup) pair[1]));
     }
     return new Result(rows, total);
+  }
+
+  private static String escapeLike(String value) {
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 }

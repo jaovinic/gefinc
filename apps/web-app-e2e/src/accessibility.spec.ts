@@ -92,10 +92,16 @@ test.describe('acessibilidade (WCAG AA)', () => {
     // receita de hoje já entra na conta: aparece como Recebido, sem ação de receber
     const row = page.getByRole('row', { name: /Salário/ });
     await expect(row).toContainText('Recebido');
-    await expect(row.getByRole('button', { name: /Receber|Antecipar/ })).toHaveCount(0);
     await expect(row.locator('span.rounded-full svg')).toBeVisible();
     await expect(page.getByTestId('toast')).toContainText('Lançamento registrado.');
     expect(await violations(page), 'lançamentos com sinal e ícones').toEqual([]);
+
+    await page.getByRole('button', { name: 'Ações para Salário' }).click();
+    const menu = page.getByRole('menu', { name: 'Ações para Salário' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /Receber|Antecipar/ })).toHaveCount(0);
+    expect(await violations(page), 'menu de ações aberto').toEqual([]);
+    await page.keyboard.press('Escape');
   });
 
   test('o foco dos campos de digitação é neutro: nunca verde nem ciano', async ({ page }) => {

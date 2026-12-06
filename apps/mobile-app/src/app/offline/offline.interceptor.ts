@@ -39,8 +39,12 @@ function queueable(req: HttpRequest<unknown>, base: string): NewPendingOp | null
   }
   const tx = /^\/transactions\/(\d+)$/.exec(path);
   if (req.method === 'PATCH' && tx) {
-    const body = (req.body ?? {}) as { amount?: string; dueDate?: string };
-    const parts = [body.amount ? `valor ${formatBRL(body.amount)}` : null, body.dueDate ? `vencimento ${isoToBR(body.dueDate)}` : null].filter(Boolean);
+    const body = (req.body ?? {}) as { description?: string; amount?: string; dueDate?: string };
+    const parts = [
+      body.description ? `descrição "${body.description}"` : null,
+      body.amount ? `valor ${formatBRL(body.amount)}` : null,
+      body.dueDate ? `vencimento ${isoToBR(body.dueDate)}` : null,
+    ].filter(Boolean);
     return {
       kind: 'EDIT_TX',
       method: 'PATCH',
@@ -93,6 +97,7 @@ function queryOf(req: HttpRequest<unknown>): OverlayQuery {
     kind: (params.get('kind') as CategoryType | null) ?? undefined,
     status: (params.get('status') as TransactionStatus | null) ?? undefined,
     recurrenceType: (params.get('recurrenceType') as RecurrenceType | null) ?? undefined,
+    q: params.get('q') ?? undefined,
   };
 }
 

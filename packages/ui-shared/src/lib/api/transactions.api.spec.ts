@@ -70,4 +70,14 @@ describe('TransactionsApi - listagem', () => {
     expect(request.request.params.has('dateFrom')).toBe(false);
     expect(request.request.params.has('dateTo')).toBe(false);
   });
+
+  it('envia q quando informado e omite quando vazio ou ausente', () => {
+    api.list({ month: '2026-11', q: 'mercado' }).subscribe();
+    const withQ = http.expectOne((r) => r.url === '/api/v1/transactions');
+    expect(withQ.request.params.get('q')).toBe('mercado');
+
+    api.list({ month: '2026-11', q: '' }).subscribe();
+    const withoutQ = http.expectOne((r) => r.url === '/api/v1/transactions');
+    expect(withoutQ.request.params.has('q')).toBe(false);
+  });
 });

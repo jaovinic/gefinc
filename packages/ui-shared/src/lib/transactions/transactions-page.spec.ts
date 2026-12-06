@@ -26,6 +26,40 @@ function page(content: unknown[]) {
   return { content, page: 0, size: 25, totalElements: content.length };
 }
 
+function openActions(fixture: { detectChanges(): void }, el: HTMLElement, description: string): HTMLElement {
+  const trigger = el.querySelector<HTMLButtonElement>(`button[aria-label="Ações para ${description}"]`);
+  if (!trigger) {
+    throw new Error(`Botão de ações para "${description}" não encontrado`);
+  }
+  trigger.click();
+  fixture.detectChanges();
+  const menu = el.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) {
+    throw new Error(`Menu de ações para "${description}" não abriu`);
+  }
+  return menu;
+}
+
+function chooseAction(fixture: { detectChanges(): void }, el: HTMLElement, description: string, actionLabel: string): void {
+  const menu = openActions(fixture, el, description);
+  const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+    (b) => b.textContent?.trim() === actionLabel,
+  );
+  if (!item) {
+    throw new Error(`Ação "${actionLabel}" não encontrada no menu de "${description}"`);
+  }
+  item.click();
+  fixture.detectChanges();
+}
+
+function menuLabels(fixture: { detectChanges(): void }, el: HTMLElement, description: string): string[] {
+  const menu = openActions(fixture, el, description);
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).map((b) => b.textContent?.trim() ?? '');
+  el.querySelector<HTMLButtonElement>(`button[aria-label="Ações para ${description}"]`)?.click();
+  fixture.detectChanges();
+  return items;
+}
+
 describe('TransactionsPage', () => {
   async function setup(
     content: unknown[] = [pending, late, paid, fixedIncome],
@@ -75,15 +109,15 @@ describe('TransactionsPage', () => {
   });
 
   it('receita usa Receber e A receber, e despesa continua com Pagar e Pend', async () => {
-    const { el, http } = await setup([pending, late, paid, { ...fixedIncome, dueDate: dayIso(5) }]);
+    const { el, http, fixture } = await setup([pending, late, paid, { ...fixedIncome, dueDate: dayIso(5) }]);
     const rowOf = (text: string) => Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes(text)) as HTMLElement;
     const salary = rowOf('Salário');
     expect(salary.textContent).toContain('A receber');
-    expect(Array.from(salary.querySelectorAll('button')).map((b) => b.textContent?.trim())).toContain('Antecipar recebimento');
-    expect(Array.from(salary.querySelectorAll('button')).map((b) => b.textContent?.trim())).not.toContain('Pagar');
+    expect(menuLabels(fixture, el, 'Salário')).toContain('Antecipar recebimento');
+    expect(menuLabels(fixture, el, 'Salário')).not.toContain('Pagar');
     const market = rowOf('Mercado');
     expect(market.textContent).toContain('Pend');
-    expect(Array.from(market.querySelectorAll('button')).map((b) => b.textContent?.trim())).toContain('Pagar');
+    expect(menuLabels(fixture, el, 'Mercado')).toContain('Pagar');
     http.verify();
   });
 
@@ -118,9 +152,7 @@ describe('TransactionsPage', () => {
 
   it('pagar abre o painel com a data de hoje e confirma o pagamento', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Pagar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Registrar o pagamento de');
 
     clickButton(el, 'Confirmar');
@@ -132,9 +164,7 @@ describe('TransactionsPage', () => {
 
   it('pagar com a data incompleta não envia e avisa; a data digitada vale no pagamento', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Pagar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
 
     type(el, '#paymentDate', '0511');
     fixture.detectChanges();
@@ -160,8 +190,7 @@ describe('TransactionsPage', () => {
 
   it('editar com o vencimento apagado não envia e avisa dentro do painel', async () => {
     const { http, el, fixture } = await setup();
-    (el.querySelector('button[aria-label="Editar Mercado"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Editar');
     type(el, '#editDue', '');
     clickButton(el, 'Salvar');
     fixture.detectChanges();
@@ -173,8 +202,7 @@ describe('TransactionsPage', () => {
 
   it('erro do servidor ao pagar também aparece dentro do painel aberto', async () => {
     const { http, el, fixture } = await setup();
-    (el.querySelector('button[aria-label="Pagar Mercado"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
     clickButton(el, 'Confirmar');
     http.expectOne({ method: 'POST', url: `${API}/transactions/1/pay` }).flush({ title: 'Conflito', detail: 'Lançamento já foi pago.' }, { status: 409, statusText: 'Conflict' });
     fixture.detectChanges();
@@ -211,9 +239,7 @@ describe('TransactionsPage', () => {
   it('pagar mostra uma confirmação com Desfazer, que desfaz o pagamento', async () => {
     const { http, el, fixture } = await setup();
     const notices = TestBed.inject(NoticeService);
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Pagar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
     clickButton(el, 'Confirmar');
     http.expectOne({ method: 'POST', url: `${API}/transactions/1/pay` }).flush({ ...pending, status: 'PAID' });
     listRequest(http).flush(page([]));
@@ -227,14 +253,14 @@ describe('TransactionsPage', () => {
   });
 
   it('desfazer o pagamento recarrega a lista', async () => {
-    const { http, el } = await setup();
-    clickButton(el, 'Desfazer');
+    const { http, el, fixture } = await setup();
+    chooseAction(fixture, el, 'Cinema', 'Desfazer');
     http.expectOne({ method: 'POST', url: `${API}/transactions/3/unpay` }).flush({ ...paid, status: 'PENDING' });
     listRequest(http).flush(page([]));
   });
 
   it('mudar o filtro de status volta à primeira página e consulta de novo', async () => {
-    const { http, el, fixture } = await setup();
+    const { http, fixture } = await setup();
     pickOption(fixture, 'Status', 'Pagos');
     fixture.detectChanges();
     const request = listRequest(http);
@@ -331,7 +357,7 @@ describe('TransactionsPage', () => {
   });
 
   it('o filtro de status diz A receber e Recebidas só quando o tipo é Receita', async () => {
-    const { http, el, fixture } = await setup();
+    const { http, fixture } = await setup();
     const statusLabels = () => optionLabels(fixture, 'Status');
     expect(statusLabels()).toEqual(['Todos os status', 'Pendentes', 'Pagos']);
 
@@ -356,8 +382,7 @@ describe('TransactionsPage', () => {
 
   it('excluir mostra o impacto e só então confirma a exclusão do grupo', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Excluir') as HTMLButtonElement).click();
+    chooseAction(fixture, el, 'Mercado', 'Excluir');
     http
       .expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` })
       .flush({ paidCount: 2, pendingCount: 3, paidAmount: '20.00', pendingAmount: '30.00' });
@@ -375,8 +400,7 @@ describe('TransactionsPage', () => {
 
   it('Cancelar e Escape no diálogo de exclusão não excluem nada', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Excluir') as HTMLButtonElement).click();
+    chooseAction(fixture, el, 'Mercado', 'Excluir');
     http
       .expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` })
       .flush({ paidCount: 2, pendingCount: 3, paidAmount: '20.00', pendingAmount: '30.00' });
@@ -390,8 +414,7 @@ describe('TransactionsPage', () => {
 
   it('erro ao excluir fica dentro do diálogo, que continua aberto', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Excluir') as HTMLButtonElement).click();
+    chooseAction(fixture, el, 'Mercado', 'Excluir');
     http
       .expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` })
       .flush({ paidCount: 2, pendingCount: 3, paidAmount: '20.00', pendingAmount: '30.00' });
@@ -405,56 +428,85 @@ describe('TransactionsPage', () => {
 
   const rowOf = (el: HTMLElement, text: string) =>
     Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes(text)) as HTMLElement;
-  const labels = (row: HTMLElement) => Array.from(row.querySelectorAll('button')).map((b) => b.textContent?.trim());
 
   it('receita recebida de data passada mostra Recebido e só Editar e Excluir', async () => {
-    const { el, http } = await setup([receivedIncome]);
+    const { el, http, fixture } = await setup([receivedIncome]);
     const row = rowOf(el, 'Bônus');
     expect(row.textContent).toContain('Recebido');
-    expect(labels(row)).toEqual(['Editar', 'Excluir']);
+    expect(menuLabels(fixture, el, 'Bônus')).toEqual(['Editar', 'Excluir']);
     http.verify();
   });
 
   it('receita futura pendente mostra A receber, Antecipar recebimento, Editar e Excluir, e nunca Atrasado', async () => {
-    const { el, http } = await setup([{ ...futureIncome, overdue: true }]);
+    const { el, http, fixture } = await setup([{ ...futureIncome, overdue: true }]);
     const row = rowOf(el, 'Freela');
     expect(row.textContent).toContain('A receber');
     expect(row.textContent).not.toContain('Atrasado');
     expect(row.textContent).not.toContain('Vencido');
-    expect(labels(row)).toEqual(['Antecipar recebimento', 'Editar', 'Excluir']);
+    expect(menuLabels(fixture, el, 'Freela')).toEqual(['Antecipar recebimento', 'Editar', 'Excluir']);
     http.verify();
   });
 
   it('receita antecipada (recebida com data futura) oferece Desfazer', async () => {
-    const { el, http } = await setup([anticipatedIncome]);
+    const { el, http, fixture } = await setup([anticipatedIncome]);
     const row = rowOf(el, 'Adiantamento');
     expect(row.textContent).toContain('Recebido');
-    expect(labels(row)).toEqual(['Editar', 'Desfazer', 'Excluir']);
+    expect(menuLabels(fixture, el, 'Adiantamento')).toEqual(['Editar', 'Desfazer', 'Excluir']);
     http.verify();
   });
 
   it('receita legada em cartão segue a regra de despesa: pendente tem Receber, Editar e Excluir, mesmo com data futura', async () => {
-    const { el, http } = await setup([{ ...futureIncome, accountId: 2 }]);
-    expect(labels(rowOf(el, 'Freela'))).toEqual(['Receber', 'Editar', 'Excluir']);
+    const { el, http, fixture } = await setup([{ ...futureIncome, accountId: 2 }]);
+    expect(menuLabels(fixture, el, 'Freela')).toEqual(['Receber', 'Editar', 'Excluir']);
     http.verify();
   });
 
-  it('receita legada em cartão já recebida não é editável e oferece Desfazer, como despesa', async () => {
-    const { el, http } = await setup([{ ...receivedIncome, accountId: 2 }]);
-    expect(labels(rowOf(el, 'Bônus'))).toEqual(['Desfazer', 'Excluir']);
+  it('receita legada em cartão já recebida permite editar descrição e oferece Desfazer e Excluir', async () => {
+    const { el, http, fixture } = await setup([{ ...receivedIncome, accountId: 2 }]);
+    expect(menuLabels(fixture, el, 'Bônus')).toEqual(['Editar', 'Desfazer', 'Excluir']);
     http.verify();
   });
 
-  it('despesa paga continua só com Desfazer e Excluir', async () => {
-    const { el, http } = await setup([paid]);
-    expect(labels(rowOf(el, 'Cinema'))).toEqual(['Desfazer', 'Excluir']);
-    http.verify();
+  it('despesa paga oferece Editar (somente descrição), Desfazer e Excluir', async () => {
+    const { el, http, fixture } = await setup([paid]);
+    expect(menuLabels(fixture, el, 'Cinema')).toEqual(['Editar', 'Desfazer', 'Excluir']);
+    chooseAction(fixture, el, 'Cinema', 'Editar');
+    expect(el.querySelector('#editDescription')).not.toBeNull();
+    expect(el.querySelector('gef-money-input')).toBeNull();
+    expect(el.querySelector('#editDue')).toBeNull();
+    type(el, '#editDescription', 'Cinema IMAX');
+    clickButton(el, 'Salvar');
+    const patch = http.expectOne({ method: 'PATCH', url: `${API}/transactions/3` });
+    expect(patch.request.body).toEqual({ description: 'Cinema IMAX', version: 0 });
+    patch.flush({ ...paid, description: 'Cinema IMAX' });
+    listRequest(http).flush(page([{ ...paid, description: 'Cinema IMAX' }]));
+  });
+
+  it('editar descrição em branco não envia e avisa dentro do painel', async () => {
+    const { http, el, fixture } = await setup();
+    chooseAction(fixture, el, 'Mercado', 'Editar');
+    type(el, '#editDescription', '   ');
+    clickButton(el, 'Salvar');
+    fixture.detectChanges();
+    http.expectNone({ method: 'PATCH', url: `${API}/transactions/1` });
+    expect(el.querySelector('#panel-error')?.textContent).toContain('Informe a descrição.');
+  });
+
+  it('editar lançamento fixo avisa que a descrição vale para todas as ocorrências', async () => {
+    const { http, el, fixture } = await setup([fixedIncome]);
+    chooseAction(fixture, el, 'Salário', 'Editar');
+    expect(el.querySelector('[role="dialog"]')?.textContent).toContain('todas as ocorrências');
+    type(el, '#editDescription', 'Salário Mensal');
+    clickButton(el, 'Salvar');
+    const patch = http.expectOne({ method: 'PATCH', url: `${API}/transactions/4` });
+    expect(patch.request.body).toMatchObject({ description: 'Salário Mensal', version: 0 });
+    patch.flush({ ...fixedIncome, description: 'Salário Mensal' });
+    listRequest(http).flush(page([{ ...fixedIncome, description: 'Salário Mensal' }]));
   });
 
   it('antecipar o recebimento explica o efeito e registra o pagamento da receita futura', async () => {
     const { http, el, fixture } = await setup([futureIncome]);
-    (Array.from(rowOf(el, 'Freela').querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Antecipar recebimento') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Freela', 'Antecipar recebimento');
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Antecipar o recebimento de');
 
     clickButton(el, 'Confirmar');
@@ -466,8 +518,7 @@ describe('TransactionsPage', () => {
 
   it('editar receita já recebida envia a nova data do recebimento com a versão', async () => {
     const { http, el, fixture } = await setup([receivedIncome]);
-    (Array.from(rowOf(el, 'Bônus').querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Editar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Bônus', 'Editar');
     expect(el.querySelector('label[for="editDue"]')?.textContent).toContain('Data do recebimento');
     expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Entra na conta na data informada');
 
@@ -478,14 +529,14 @@ describe('TransactionsPage', () => {
 
     clickButton(el, 'Salvar');
     const patch = http.expectOne({ method: 'PATCH', url: `${API}/transactions/6` });
-    expect(patch.request.body).toMatchObject({ dueDate: future, version: 0 });
+    expect(patch.request.body).toMatchObject({ description: 'Bônus', dueDate: future, version: 0 });
     patch.flush({ ...receivedIncome, dueDate: future, status: 'PENDING' });
     listRequest(http).flush(page([]));
   });
 
   it('excluir receita avulsa recebida avisa que o valor sai do saldo', async () => {
     const { http, el, fixture } = await setup([receivedIncome]);
-    (Array.from(rowOf(el, 'Bônus').querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Excluir') as HTMLButtonElement).click();
+    chooseAction(fixture, el, 'Bônus', 'Excluir');
     http
       .expectOne({ method: 'GET', url: `${API}/transaction-groups/105/impact` })
       .flush({ paidCount: 1, pendingCount: 0, paidAmount: '800.00', pendingAmount: '0.00' });
@@ -499,10 +550,8 @@ describe('TransactionsPage', () => {
 
   it('lançamento fixo oferece alterar o valor a partir do mês e encerrar (com confirmação)', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Salário')) as HTMLElement;
-    expect(row.textContent).toContain('Alterar valor daqui');
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Encerrar aqui') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    expect(menuLabels(fixture, el, 'Salário')).toContain('Alterar valor daqui');
+    chooseAction(fixture, el, 'Salário', 'Encerrar aqui');
     http.expectNone({ method: 'POST', url: `${API}/transaction-groups/103/end` });
     expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('Encerrar Salário em 11/2026?');
     expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('as já pagas e as anteriores permanecem');
@@ -515,9 +564,7 @@ describe('TransactionsPage', () => {
 
   it('erro do servidor ao pagar aparece como alerta', async () => {
     const { http, el, fixture } = await setup();
-    const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Mercado')) as HTMLElement;
-    (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Pagar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
     clickButton(el, 'Confirmar');
     http.expectOne({ method: 'POST', url: `${API}/transactions/1/pay` }).flush(
       { code: 'CONFLICT', detail: 'Este lançamento já está pago.' },
@@ -525,6 +572,36 @@ describe('TransactionsPage', () => {
     );
     fixture.detectChanges();
     expect(el.textContent).toContain('Este lançamento já está pago.');
+  });
+
+  describe('pesquisa por descrição', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('aplica debounce, envia q combinado com filtros, mostra estado vazio contextual e limpa a busca', async () => {
+      jest.useFakeTimers();
+      const { http, el, fixture } = await setup();
+
+      type(el, 'input[aria-label="Pesquisar por descrição"]', 'mercado');
+      fixture.detectChanges();
+      http.expectNone((r) => r.url === `${API}/transactions`);
+
+      await jest.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+      const req = listRequest(http);
+      expect(req.request.params.get('q')).toBe('mercado');
+      expect(req.request.params.get('page')).toBe('0');
+      req.flush(page([]));
+      fixture.detectChanges();
+
+      expect(el.textContent).toContain('Nenhum lançamento encontrado');
+      expect(el.textContent).toContain('Nenhum lançamento corresponde a "mercado".');
+
+      (el.querySelector('button[aria-label="Limpar busca"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const cleared = listRequest(http);
+      expect(cleared.request.params.has('q')).toBe(false);
+      cleared.flush(page([pending]));
+    });
   });
 
   it('abre já filtrada pelos parâmetros da rota (toque em um lembrete)', async () => {
@@ -562,14 +639,18 @@ describe('TransactionsPage', () => {
       expect(el.textContent).toContain('4 lançamento(s)');
     });
 
-    it('cada ação tem rótulo acessível com o nome do lançamento e área de toque confortável', async () => {
-      const { el } = await setup(undefined, compact);
+    it('cada cartão tem menu de ações com rótulo acessível e área de toque confortável', async () => {
+      const { el, fixture } = await setup(undefined, compact);
 
-      for (const label of ['Pagar Mercado', 'Editar Mercado', 'Excluir Mercado', 'Desfazer Cinema', 'Alterar valor Salário', 'Encerrar Salário']) {
-        const button = el.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      for (const name of ['Mercado', 'Cinema', 'Salário']) {
+        const button = el.querySelector(`button[aria-label="Ações para ${name}"]`) as HTMLButtonElement;
         expect(button).not.toBeNull();
         expect(button.className).toContain('gef-btn-sm');
       }
+      expect(menuLabels(fixture, el, 'Mercado')).toEqual(['Pagar', 'Editar', 'Excluir']);
+      expect(menuLabels(fixture, el, 'Cinema')).toEqual(['Editar', 'Desfazer', 'Excluir']);
+      expect(menuLabels(fixture, el, 'Salário')).toContain('Alterar valor daqui');
+      expect(menuLabels(fixture, el, 'Salário')).toContain('Encerrar aqui');
     });
 
     it('Novo lançamento e Filtros dividem a mesma linha e Filtros não ocupa a linha inteira', async () => {
@@ -601,8 +682,7 @@ describe('TransactionsPage', () => {
     it('pagar abre o painel inferior e confirma o pagamento', async () => {
       const { http, el, fixture } = await setup(undefined, compact);
 
-      (el.querySelector('button[aria-label="Pagar Mercado"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Mercado', 'Pagar');
       const dialog = el.querySelector('[role="dialog"]') as HTMLElement;
       expect(dialog.classList).toContain('gef-sheet');
       expect(dialog.textContent).toContain('Registrar o pagamento de');
@@ -617,8 +697,7 @@ describe('TransactionsPage', () => {
     it('pagar com a data apagada mostra o aviso dentro do painel inferior, junto ao campo', async () => {
       const { http, el, fixture } = await setup(undefined, compact);
 
-      (el.querySelector('button[aria-label="Pagar Mercado"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Mercado', 'Pagar');
       type(el, '#paymentDate', '');
       clickButton(el, 'Confirmar');
       fixture.detectChanges();
@@ -659,8 +738,7 @@ describe('TransactionsPage - toque duplo', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
-    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Pagar') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Mercado', 'Pagar');
     const confirm = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirmar') as HTMLButtonElement;
     confirm.click();
     confirm.click();
@@ -718,7 +796,7 @@ describe('TransactionsPage - itens pendentes de envio (app móvel)', () => {
     expect(cards[0].textContent).toContain('Pendente de envio');
     expect(cards[0].querySelectorAll('button')).toHaveLength(0);
     expect(cards[1].textContent).not.toContain('Pendente de envio');
-    expect(cards[1].querySelector('button[aria-label="Pagar Luz"]')).not.toBeNull();
+    expect(cards[1].querySelector('button[aria-label="Ações para Luz"]')).not.toBeNull();
   });
 
   it('na tabela também', async () => {
@@ -758,18 +836,17 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
 
   const listRequest = (http: HttpTestingController) => http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transactions`);
   const offlineError = { status: 0, statusText: 'Offline' };
-  const clickDelete = (el: HTMLElement, description: string) =>
-    (el.querySelector(`button[aria-label="Excluir ${description}"]`) as HTMLButtonElement).click();
+  const clickDelete = (fixture: { detectChanges(): void }, el: HTMLElement, description: string) =>
+    chooseAction(fixture, el, description, 'Excluir');
 
   it('item real com alteração pendente mostra o selo e continua com as ações (pagar, editar, excluir)', async () => {
-    const { el } = await setup({ compact: true });
+    const { el, fixture } = await setup({ compact: true });
     const cards = el.querySelectorAll('[data-testid="transaction-card"]');
 
     expect(cards[0].textContent).not.toContain('Pendente de envio');
     expect(cards[1].textContent).toContain('Pendente de envio');
-    for (const label of ['Pagar Luz', 'Editar Luz', 'Excluir Luz']) {
-      expect(cards[1].querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
-    }
+    expect(cards[1].querySelector('button[aria-label="Ações para Luz"]')).not.toBeNull();
+    expect(menuLabels(fixture, el, 'Luz')).toEqual(['Pagar', 'Editar', 'Excluir']);
   });
 
   it('na tabela também', async () => {
@@ -778,13 +855,13 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
 
     expect(rows[0].textContent).not.toContain('Pendente de envio');
     expect(rows[1].textContent).toContain('Pendente de envio');
-    expect(rows[1].querySelector('button[aria-label="Editar Luz"]')).not.toBeNull();
+    expect(rows[1].querySelector('button[aria-label="Ações para Luz"]')).not.toBeNull();
   });
 
   it('sem conexão, excluir abre a confirmação mesmo sem o impacto, avisando que será aplicado ao reconectar', async () => {
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({ code: 'OFFLINE_REQUIRES_CONNECTION' }, offlineError);
     fixture.detectChanges();
 
@@ -806,7 +883,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('com conexão (impacto consultado e exclusão aplicada na hora), o aviso diz que o lançamento foi excluído', async () => {
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({ paidCount: 0, pendingCount: 1, paidAmount: '0.00', pendingAmount: '150.00' });
     fixture.detectChanges();
     clickButton(el, 'Excluir "Mercado"');
@@ -819,7 +896,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('impacto consultado, mas a exclusão falha por rede e vai para a fila (202): o aviso diz que foi registrada, não excluída', async () => {
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({ paidCount: 0, pendingCount: 1, paidAmount: '0.00', pendingAmount: '150.00' });
     fixture.detectChanges();
     clickButton(el, 'Excluir "Mercado"');
@@ -833,7 +910,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
     jest.useFakeTimers();
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` });
     await jest.advanceTimersByTimeAsync(3_001);
     fixture.detectChanges();
@@ -847,7 +924,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('com conexão, a confirmação continua mostrando o impacto, sem o aviso de reconexão', async () => {
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({ paidCount: 2, pendingCount: 3, paidAmount: '20.00', pendingAmount: '30.00' });
     fixture.detectChanges();
 
@@ -860,7 +937,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
     jest.useFakeTimers();
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     const impact = http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` });
     await jest.advanceTimersByTimeAsync(2_999);
     fixture.detectChanges();
@@ -878,7 +955,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('erro do servidor ao consultar o impacto continua sendo mostrado como erro, sem abrir a confirmação', async () => {
     const { http, el, fixture } = await setup();
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({}, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
 
@@ -889,7 +966,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('no web (sem fila offline), falta de conexão ao consultar o impacto segue sendo um erro, sem confirmação', async () => {
     const { http, el, fixture } = await setup({ offlineWrites: false });
 
-    clickDelete(el, 'Mercado');
+    clickDelete(fixture, el, 'Mercado');
     http.expectOne({ method: 'GET', url: `${API}/transaction-groups/100/impact` }).flush({}, offlineError);
     fixture.detectChanges();
 
@@ -900,12 +977,11 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
   it('editar valor e vencimento sem conexão: o envio é aceito, a lista recarrega e o painel fecha', async () => {
     const { http, el, fixture } = await setup();
 
-    (el.querySelector('button[aria-label="Editar Luz"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Luz', 'Editar');
     fillDate(el, '#editDue', '2026-11-25');
     clickButton(el, 'Salvar');
     const patch = http.expectOne((r) => r.method === 'PATCH' && r.url === `${API}/transactions/2`);
-    expect(patch.request.body).toMatchObject({ dueDate: '2026-11-25', version: 0 });
+    expect(patch.request.body).toMatchObject({ description: 'Luz', dueDate: '2026-11-25', version: 0 });
     patch.flush({}, { status: 202, statusText: 'Accepted' });
     listRequest(http).flush(page([pending, late]));
     fixture.detectChanges();
@@ -938,8 +1014,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
     it('exige escolher a conta pagadora e envia paidFromAccountId ao pagar crediário', async () => {
       const { http, el, fixture } = await setupCrediario([credPending]);
 
-      (el.querySelector('button[aria-label="Pagar Fogão"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Fogão', 'Pagar');
       expect(el.querySelector('[data-field="paidFromAccountId"]')).not.toBeNull();
 
       clickButton(el, 'Confirmar');
@@ -967,8 +1042,7 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
       const onlyOnePayer = [ACCOUNTS[0], accountsWithStoreCredit[3]];
       const { http, el, fixture } = await setupCrediario([credPending], onlyOnePayer);
 
-      (el.querySelector('button[aria-label="Pagar Fogão"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Fogão', 'Pagar');
       clickButton(el, 'Confirmar');
 
       const post = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/transactions/50/pay`);
