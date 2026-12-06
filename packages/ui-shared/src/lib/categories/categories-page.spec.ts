@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { NoticeService } from '../api';
-import { API, CATEGORIES, clickButton, configureHttpTesting, selectTrigger, type } from '../../testing/testbed';
+import { API, CATEGORIES, actionMenuLabels, chooseAction, clickButton, configureHttpTesting, selectTrigger, type } from '../../testing/testbed';
 import { CategoriesPage } from './categories-page';
 
 describe('CategoriesPage', () => {
@@ -77,8 +77,7 @@ describe('CategoriesPage', () => {
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
 
-    (el.querySelector('button[aria-label="Editar Pets"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Pets', 'Editar');
     const checked = Array.from(el.querySelectorAll('[role="radio"]')).filter((r) => r.getAttribute('aria-checked') === 'true');
     expect(checked).toHaveLength(1);
     expect(checked[0].getAttribute('aria-label')).toBe('Cor atual (#123ABC)');
@@ -96,8 +95,7 @@ describe('CategoriesPage', () => {
     const { http, el, fixture } = await setup();
     const notices = TestBed.inject(NoticeService);
 
-    (el.querySelector('button[aria-label="Editar Alimentação"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Alimentação', 'Editar');
 
     const sheet = el.querySelector('gef-sheet [role="dialog"][aria-label="Editar categoria"]');
     expect(sheet).not.toBeNull();
@@ -139,8 +137,7 @@ describe('CategoriesPage', () => {
 
     async function open(prepared: object) {
       const ctx = await setup();
-      const row = Array.from(ctx.el.querySelectorAll('li')).find((li) => li.textContent?.includes('Alimentação')) as HTMLElement;
-      (Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Excluir') as HTMLButtonElement).click();
+      chooseAction(ctx.fixture, ctx.el, 'Alimentação', 'Excluir');
       ctx.http.expectOne({ method: 'GET', url: `${API}/categories/10/usage` }).flush(prepared);
       ctx.fixture.detectChanges();
       return ctx;
@@ -217,12 +214,13 @@ describe('CategoriesPage', () => {
     });
   });
 
-  it('as ações de cada categoria têm rótulo acessível com o nome e área de toque confortável', async () => {
-    const { el } = await setup();
-    for (const label of ['Editar Alimentação', 'Excluir Alimentação', 'Editar Salário']) {
-      const button = el.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
-      expect(button).not.toBeNull();
-      expect(button.className).toContain('gef-btn-sm');
+  it('as ações de cada categoria ficam no menu acessível com rótulo pelo nome e área de toque confortável', async () => {
+    const { el, fixture } = await setup();
+    for (const name of ['Alimentação', 'Salário']) {
+      const trigger = el.querySelector(`button[aria-label="Ações para ${name}"]`) as HTMLButtonElement;
+      expect(trigger).not.toBeNull();
+      expect(trigger.className).toContain('gef-btn-sm');
+      expect(actionMenuLabels(fixture, el, name)).toEqual(['Editar', 'Excluir']);
     }
   });
 });

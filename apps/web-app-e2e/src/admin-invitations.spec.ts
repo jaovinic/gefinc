@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
-import { API, apiLogin, promoteToRoot, register } from './support';
+import { API, apiLogin, chooseAction, promoteToRoot, register } from './support';
 
 /** Falhas de acessibilidade graves (WCAG 2 A e AA) da página aberta. */
 async function violations(page: Page) {
@@ -48,14 +48,14 @@ test.describe('painel: convidar e editar usuários', () => {
     await expect(row.getByTestId('inv-status')).toContainText('Pendente');
 
     // 4. Reenvia o convite (com confirmação)
-    await row.getByTestId('resend-btn').click();
+    await chooseAction(page, invitedEmail, 'Reenviar');
     const resendConfirm = page.getByRole('alertdialog', { name: 'Reenviar convite' });
     await expect(resendConfirm).toContainText(invitedEmail);
     await resendConfirm.getByTestId('confirm-confirm').click();
     await expect(page.getByText('Convite reenviado com sucesso.')).toBeVisible();
 
     // 5. Cancela o convite
-    await row.getByTestId('cancel-btn').click();
+    await chooseAction(page, invitedEmail, 'Cancelar');
     const confirm = page.getByRole('alertdialog', { name: 'Cancelar convite' });
     await expect(confirm).toContainText('deixa de funcionar');
     await confirm.getByTestId('confirm-confirm').click();

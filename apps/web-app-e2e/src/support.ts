@@ -189,3 +189,9 @@ export async function fillDate(field: Locator, iso: string) {
   const [year, month, day] = iso.split('-');
   await field.fill(`${day}/${month}/${year}`);
 }
+
+/** Abre o `<gef-action-menu>` de um item pelo nome acessível ("Ações para <itemLabel>") e clica na ação exata. */
+export async function chooseAction(page: Page, itemLabel: string, actionLabel: string) {
+  await page.getByRole('button', { name: `Ações para ${itemLabel}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: actionLabel, exact: true }).click();
+}

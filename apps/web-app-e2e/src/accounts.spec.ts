@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createAccount, register, uniqueEmail, chooseOption } from './support';
+import { chooseAction, chooseOption, createAccount, register, uniqueEmail } from './support';
 
 test.describe('contas e cartões', () => {
   test('cadastra conta bancária, cartão vinculado e dinheiro; edita, inativa, reativa e exclui', async ({ page }) => {
@@ -45,21 +45,21 @@ test.describe('contas e cartões', () => {
     await expect(page.getByRole('row', { name: /Carteira/ })).toContainText('Dinheiro');
 
     // edita o dia de vencimento do cartão
-    await page.getByRole('row', { name: /Nubank/ }).getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Nubank', 'Editar');
     await page.getByLabel('Dia de vencimento da fatura').fill('20');
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByRole('row', { name: /Nubank/ })).toContainText('dia 20');
 
     // inativa a carteira: some da lista até marcar "Mostrar inativas"
-    await page.getByRole('row', { name: /Carteira/ }).getByRole('button', { name: 'Inativar' }).click();
+    await chooseAction(page, 'Carteira', 'Inativar');
     await expect(page.getByRole('row', { name: /Carteira/ })).toHaveCount(0);
     await page.getByLabel('Mostrar inativas').check();
     await expect(page.getByRole('row', { name: /Carteira/ })).toContainText('Inativa');
-    await page.getByRole('row', { name: /Carteira/ }).getByRole('button', { name: 'Reativar' }).click();
+    await chooseAction(page, 'Carteira', 'Reativar');
     await expect(page.getByRole('row', { name: /Carteira/ })).toContainText('Ativa');
 
     // exclui a carteira (sem dados): a confirmação aparece e o foco inicial fica em Cancelar
-    await page.getByRole('row', { name: /Carteira/ }).getByRole('button', { name: 'Excluir' }).click();
+    await chooseAction(page, 'Carteira', 'Excluir');
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('será excluída definitivamente');
     await expect(confirm.getByRole('button', { name: 'Cancelar' })).toBeFocused();
@@ -69,7 +69,7 @@ test.describe('contas e cartões', () => {
     await expect(confirm).toHaveCount(0);
     await expect(page.getByRole('row', { name: /Carteira/ })).toHaveCount(1);
 
-    await page.getByRole('row', { name: /Carteira/ }).getByRole('button', { name: 'Excluir' }).click();
+    await chooseAction(page, 'Carteira', 'Excluir');
     await confirm.getByRole('button', { name: 'Excluir conta "Carteira"' }).click();
     await expect(page.getByRole('row', { name: /Carteira/ })).toHaveCount(0);
   });

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
-import { promoteToRoot, register } from './support';
+import { chooseAction, promoteToRoot, register } from './support';
 
 /** Falhas de acessibilidade graves (WCAG 2 A e AA) da página aberta. */
 async function violations(page: Page) {
@@ -53,7 +53,7 @@ test.describe('painel: motivos de exclusão', () => {
     await expect(customRow.getByTestId('reason-status')).toContainText('Ativo');
 
     // 6. Edita o motivo
-    await customRow.getByTestId('edit-reason-btn').click();
+    await chooseAction(page, customReasonName, 'Editar');
     await expect(page.getByTestId('reason-modal')).toBeVisible();
     await page
       .getByTestId('input-reason-message')
@@ -64,12 +64,12 @@ test.describe('painel: motivos de exclusão', () => {
     await expect(customRow.getByTestId('reason-message')).toContainText('rescisão do convênio institucional');
 
     // 7. Desativa o motivo
-    await customRow.getByTestId('deactivate-reason-btn').click();
+    await chooseAction(page, customReasonName, 'Desativar');
     await expect(page.getByText('Motivo de exclusão desativado.')).toBeVisible();
     await expect(customRow.getByTestId('reason-status')).toContainText('Inativo');
 
     // 8. Reativa o motivo
-    await customRow.getByTestId('activate-reason-btn').click();
+    await chooseAction(page, customReasonName, 'Reativar');
     await expect(page.getByText('Motivo de exclusão reativado com sucesso.')).toBeVisible();
     await expect(customRow.getByTestId('reason-status')).toContainText('Ativo');
   });

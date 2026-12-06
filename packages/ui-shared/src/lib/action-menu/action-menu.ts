@@ -37,7 +37,7 @@ const POPOVER_GAP = 6;
  */
 @Component({
   selector: 'gef-action-menu',
-  host: { class: 'inline-block' },
+  host: { class: 'inline-block shrink-0' },
   imports: [Icon, Sheet],
   template: `
     <button
@@ -235,7 +235,7 @@ export class ActionMenu {
         }
         const items = this.enabledMenuItems();
         if (items.length > 0) {
-          (focusTarget === 'last' ? items[items.length - 1] : items[0]).focus();
+          (focusTarget === 'last' ? items[items.length - 1] : items[0]).focus({ preventScroll: true });
         }
       },
       { injector: this.injector },
@@ -290,12 +290,23 @@ export class ActionMenu {
     };
     const onScrollOrResize = () => this.close(false);
     document.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
+    // Anexa scroll/resize após o próximo quadro para não fechar com o scrollIntoView do próprio clique no gatilho.
+    let scrollAttached = false;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!this.opened()) {
+        return;
+      }
+      scrollAttached = true;
+      window.addEventListener('scroll', onScrollOrResize, true);
+      window.addEventListener('resize', onScrollOrResize);
+    });
     this.cleanupListeners = () => {
+      window.cancelAnimationFrame(rafId);
       document.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
+      if (scrollAttached) {
+        window.removeEventListener('scroll', onScrollOrResize, true);
+        window.removeEventListener('resize', onScrollOrResize);
+      }
     };
   }
 

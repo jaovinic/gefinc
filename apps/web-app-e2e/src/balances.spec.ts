@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { PASSWORD, login, todayIso, uniqueEmail, chooseOption } from './support';
+import { PASSWORD, chooseAction, chooseOption, login, todayIso, uniqueEmail } from './support';
 
 const API = 'http://localhost:8080/api/v1';
 
@@ -145,7 +145,7 @@ test.describe('saldo por conta', () => {
 
     // reabrir a conta mostra o valor e o sentido corretos
     await page.goto('/accounts');
-    await page.getByRole('row', { name: /Conta devedora/ }).getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Conta devedora', 'Editar');
     await expect(page.getByLabel('Negativo (devendo)')).toBeChecked();
     await expect(page.getByLabel('Saldo inicial (opcional)')).toHaveValue('300,00');
   });

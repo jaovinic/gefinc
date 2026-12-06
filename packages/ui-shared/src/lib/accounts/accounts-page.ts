@@ -1,5 +1,7 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ERROR_CODES, type Account, type AccountUsage, type HolderType } from '@gefinc/core-models';
+import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { AccountsApi, BalancesApi, DATA_FRESHNESS, NoticeService, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { BalanceValue } from '../balances/balance-value';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -15,7 +17,7 @@ import { blockedAccountMessage } from './account-usage';
 /** Cadastro de contas bancárias, dinheiro e cartões de crédito (FR-011 a FR-013). */
 @Component({
   selector: 'gef-accounts-page',
-  imports: [AccountBadge, AccountForm, BalanceValue, ConfirmDialog, EmptyView, ErrorView, LoadingView, Sheet, TransferForm],
+  imports: [AccountBadge, AccountForm, ActionMenu, BalanceValue, ConfirmDialog, EmptyView, ErrorView, LoadingView, NgTemplateOutlet, Sheet, TransferForm],
   template: `
     <section class="space-y-4">
       <header class="space-y-3">
@@ -114,15 +116,8 @@ import { blockedAccountMessage } from './account-usage';
                   }
                 </p>
               }
-              <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
-                <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + account.name" (click)="startEdit(account)">Editar</button>
-                @if (canTransferFrom(account)) {
-                  <button type="button" class="gef-btn-sm" data-testid="account-transfer" [attr.aria-label]="'Transferir de ' + account.name" (click)="startTransfer(account)">Transferir</button>
-                }
-                <button type="button" class="gef-btn-sm" [attr.aria-label]="(account.active ? 'Inativar ' : 'Reativar ') + account.name" (click)="toggleActive(account)">
-                  {{ account.active ? 'Inativar' : 'Reativar' }}
-                </button>
-                <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + account.name" (click)="askDelete(account)">Excluir</button>
+              <div class="mt-2 flex justify-end border-t border-gefinc-border pt-2">
+                <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
               </div>
             </li>
           }
@@ -169,15 +164,8 @@ import { blockedAccountMessage } from './account-usage';
                       }
                     </div>
                   </td>
-                  <td class="px-4 py-2"><div class="flex flex-wrap justify-end gap-2">
-                    <button type="button" class="gef-btn-sm" (click)="startEdit(account)">Editar</button>
-                    @if (canTransferFrom(account)) {
-                      <button type="button" class="gef-btn-sm" data-testid="account-transfer" [attr.aria-label]="'Transferir de ' + account.name" (click)="startTransfer(account)">Transferir</button>
-                    }
-                    <button type="button" class="gef-btn-sm" (click)="toggleActive(account)">
-                      {{ account.active ? 'Inativar' : 'Reativar' }}
-                    </button>
-                    <button type="button" class="gef-btn-sm gef-btn-sm-danger" (click)="askDelete(account)">Excluir</button>
+                  <td class="px-4 py-2"><div class="flex justify-end">
+                    <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
                   </div></td>
                 </tr>
               }
@@ -185,6 +173,14 @@ import { blockedAccountMessage } from './account-usage';
           </table>
         </div>
       }
+      <ng-template #actionsTpl let-account>
+        <gef-action-menu
+          [label]="'Ações para ' + account.name"
+          [heading]="account.name"
+          [items]="menuItemsFor(account)"
+          (selected)="onMenuAction(account, $event)"
+        />
+      </ng-template>
     </section>
     <gef-sheet [heading]="editing() ? 'Editar conta' : 'Nova conta'" [open]="formOpen()" (closed)="closeForm()">
       @if (formOpen()) {
@@ -406,6 +402,37 @@ export class AccountsPage implements OnInit {
   /** A ação "Transferir" por conta só existe onde há com quem trocar saldo e a conta pode ser origem. */
   protected canTransferFrom(account: Account): boolean {
     return canTransfer(account) && this.canTransferAny();
+  }
+
+  protected menuItemsFor(account: Account): ActionMenuItem[] {
+    const items: ActionMenuItem[] = [{ id: 'edit', label: 'Editar', icon: 'edit' }];
+    if (this.canTransferFrom(account)) {
+      items.push({ id: 'transfer', label: 'Transferir', icon: 'transfer' });
+    }
+    items.push({
+      id: 'toggle',
+      label: account.active ? 'Inativar' : 'Reativar',
+      icon: account.active ? 'close' : 'undo',
+    });
+    items.push({ id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' });
+    return items;
+  }
+
+  protected onMenuAction(account: Account, actionId: string): void {
+    switch (actionId) {
+      case 'edit':
+        this.startEdit(account);
+        break;
+      case 'transfer':
+        this.startTransfer(account);
+        break;
+      case 'toggle':
+        this.toggleActive(account);
+        break;
+      case 'delete':
+        this.askDelete(account);
+        break;
+    }
   }
 
   protected startTransfer(from?: Account): void {

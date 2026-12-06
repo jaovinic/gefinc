@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import type { Transfer } from '@gefinc/core-models';
 import { currentMonth, formatBRL, isoToBR } from '@gefinc/utils';
 import { holdsBalance, transferableAccounts } from '../accounts/account-rules';
+import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { DATA_FRESHNESS, NoticeService, ReferenceData, TRANSFERS_PAGE_SIZE, TransfersApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { Icon } from '../icons/icon';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -18,7 +19,7 @@ import { transferLabel } from './transfer-label';
 /** Transferências entre contas do mês, com filtro por conta; criar, editar e excluir (estornar). */
 @Component({
   selector: 'gef-transfers-page',
-  imports: [ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, MonthPicker, NgTemplateOutlet, Select, Sheet, TransferForm],
+  imports: [ActionMenu, ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, MonthPicker, NgTemplateOutlet, Select, Sheet, TransferForm],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -69,9 +70,8 @@ import { transferLabel } from './transfer-label';
                   }
                 </div>
               </div>
-              <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
-                <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + label(transfer)" (click)="startEdit(transfer)">Editar</button>
-                <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + label(transfer)" (click)="askDelete(transfer)">Excluir</button>
+              <div class="mt-2 flex justify-end border-t border-gefinc-border pt-2">
+                <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: transfer }" />
               </div>
             </li>
           }
@@ -104,9 +104,8 @@ import { transferLabel } from './transfer-label';
                       <span class="text-gefinc-muted">Concluída</span>
                     }
                   </td>
-                  <td class="px-4 py-2"><div class="flex flex-wrap justify-end gap-2">
-                    <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + label(transfer)" (click)="startEdit(transfer)">Editar</button>
-                    <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + label(transfer)" (click)="askDelete(transfer)">Excluir</button>
+                  <td class="px-4 py-2"><div class="flex justify-end">
+                    <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: transfer }" />
                   </div></td>
                 </tr>
               }
@@ -115,6 +114,15 @@ import { transferLabel } from './transfer-label';
         </div>
         <ng-container *ngTemplateOutlet="paginationTpl" />
       }
+
+      <ng-template #actionsTpl let-transfer>
+        <gef-action-menu
+          [label]="'Ações para ' + label(transfer)"
+          [heading]="label(transfer)"
+          [items]="menuItems"
+          (selected)="onMenuAction(transfer, $event)"
+        />
+      </ng-template>
 
       <ng-template #paginationTpl>
         <nav class="flex flex-wrap items-center justify-between gap-2 text-body-base text-gefinc-muted" aria-label="Paginação">
@@ -156,6 +164,10 @@ export class TransfersPage implements OnInit {
   protected readonly viewport = inject(Viewport);
 
   protected readonly pageSize = TRANSFERS_PAGE_SIZE;
+  protected readonly menuItems: readonly ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' },
+  ];
   protected readonly month = signal(currentMonth());
   /** Filtro por conta (origem ou destino); `0`: todas. */
   protected readonly accountId = signal(0);
@@ -245,6 +257,14 @@ export class TransfersPage implements OnInit {
 
   protected label(transfer: Transfer): string {
     return transferLabel(transfer, this.accountId(), (id) => this.reference.accountName(id));
+  }
+
+  protected onMenuAction(transfer: Transfer, actionId: string): void {
+    if (actionId === 'edit') {
+      this.startEdit(transfer);
+    } else if (actionId === 'delete') {
+      this.askDelete(transfer);
+    }
   }
 
   protected br(iso: string): string {

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
-import { chooseOption, createAccount, fillDate, promoteToRoot, register, selectTrigger, todayIso, uniqueEmail } from './support';
+import { chooseAction, chooseOption, createAccount, fillDate, promoteToRoot, register, selectTrigger, todayIso, uniqueEmail } from './support';
 
 const NATIVE_CONTROLS = 'select, input[type="date"], input[type="color"], input[type="month"], input[type="time"], input[type="datetime-local"], input[type="week"]';
 
@@ -207,7 +207,7 @@ test.describe('controles próprios no web: lista, calendário e paleta', () => {
     await expect(row.locator('span.rounded-full').first()).toHaveCSS('background-color', 'rgb(168, 85, 247)');
 
     // ao editar, a cor gravada vem marcada (aqui é uma cor da paleta, então não surge "Cor atual")
-    await row.getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Pets', 'Editar');
     const edit = page.getByRole('dialog', { name: 'Editar categoria' });
     await expect(edit.getByRole('radio', { name: 'Roxo (#A855F7)' })).toBeChecked();
     await expect(edit.getByRole('radio', { name: /^Cor atual/ })).toHaveCount(0);

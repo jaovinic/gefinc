@@ -26,6 +26,27 @@ describe('PendingListPage (pendências de envio)', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
+  function openActionMenu(fixture: { detectChanges(): void }, el: HTMLElement, label: string): HTMLElement {
+    const expected = `Ações para ${label}`;
+    const trigger = Array.from(el.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+      (b) => b.getAttribute('aria-label') === expected,
+    );
+    if (!trigger) throw new Error(`Menu de ações para "${label}" não encontrado`);
+    trigger.click();
+    fixture.detectChanges();
+    return el.querySelector('[role="menu"]') as HTMLElement;
+  }
+
+  function chooseAction(fixture: { detectChanges(): void }, el: HTMLElement, label: string, action: string): void {
+    const menu = openActionMenu(fixture, el, label);
+    const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === action,
+    );
+    if (!item) throw new Error(`Ação "${action}" não encontrada para "${label}"`);
+    item.click();
+    fixture.detectChanges();
+  }
+
   beforeEach(() => {
     ops.set([pending, rejected]);
     queue.remove.mockClear();
@@ -59,8 +80,7 @@ describe('PendingListPage (pendências de envio)', () => {
   it('descartar pede confirmação e só então remove a operação', async () => {
     const { fixture, el } = render();
 
-    (el.querySelector('button[aria-label="Descartar Pagamento do lançamento 9"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Pagamento do lançamento 9', 'Descartar');
 
     expect(queue.remove).not.toHaveBeenCalled();
     const dialog = el.querySelector('[role="alertdialog"]') as HTMLElement;
@@ -76,8 +96,7 @@ describe('PendingListPage (pendências de envio)', () => {
     ops.set([created]);
     const { fixture, el } = render();
 
-    (el.querySelector('button[aria-label="Descartar Farmácia"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Farmácia', 'Descartar');
     expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('Descartar "Farmácia"? O lançamento ainda não enviado será perdido.');
     const confirm = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Descartar lançamento') as HTMLButtonElement;
     confirm.click();
@@ -89,8 +108,7 @@ describe('PendingListPage (pendências de envio)', () => {
   it('cancelar o descarte mantém a operação', () => {
     const { fixture, el } = render();
 
-    (el.querySelector('button[aria-label="Descartar Pagamento do lançamento 9"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Pagamento do lançamento 9', 'Descartar');
     (el.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
@@ -99,9 +117,9 @@ describe('PendingListPage (pendências de envio)', () => {
   });
 
   it('tentar de novo volta a operação para a fila e envia', async () => {
-    const { el } = render();
+    const { fixture, el } = render();
 
-    (el.querySelector('button[aria-label="Tentar de novo Pagamento do lançamento 9"]') as HTMLButtonElement).click();
+    chooseAction(fixture, el, 'Pagamento do lançamento 9', 'Tentar de novo');
     await Promise.resolve();
     await Promise.resolve();
 
@@ -132,22 +150,23 @@ describe('PendingListPage (pendências de envio)', () => {
 
     it('edição recusada mostra o motivo, oferece Tentar de novo e Descartar, mas não Corrigir', () => {
       ops.set([{ ...edit, state: 'REJECTED', error: 'Este registro foi alterado em outro dispositivo. Recarregue para ver a versão atual.' }]);
-      const { el } = render();
+      const { fixture, el } = render();
 
       const recused = el.querySelector('[data-testid="rejected"]') as HTMLElement;
       expect(recused.textContent).toContain('alterado em outro dispositivo');
       expect(recused.textContent).toContain('descarte e repita a ação na lista atualizada');
-      expect(el.querySelector('button[aria-label="Tentar de novo Editar lançamento 9 (valor R$ 20,00)"]')).not.toBeNull();
-      expect(el.querySelector('button[aria-label="Descartar Editar lançamento 9 (valor R$ 20,00)"]')).not.toBeNull();
-      expect(recused.textContent).not.toContain('Corrigir');
+      const menu = openActionMenu(fixture, el, 'Editar lançamento 9 (valor R$ 20,00)');
+      const labels = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim());
+      expect(labels).toEqual(['Tentar de novo', 'Descartar']);
     });
 
     it('exclusão recusada também só oferece Tentar de novo e Descartar, e descartar remove da fila', async () => {
       ops.set([{ ...del, state: 'REJECTED', error: 'O saldo da fatura ficaria negativo.' }]);
       const { fixture, el } = render();
 
-      expect(el.textContent).not.toContain('Corrigir');
-      (el.querySelector('button[aria-label="Descartar Excluir lançamento do grupo 4"]') as HTMLButtonElement).click();
+      const menu = openActionMenu(fixture, el, 'Excluir lançamento do grupo 4');
+      expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim())).toEqual(['Tentar de novo', 'Descartar']);
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((b) => b.textContent?.trim() === 'Descartar')?.click();
       fixture.detectChanges();
       expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('A operação ainda não enviada será perdida.');
       (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
@@ -158,9 +177,9 @@ describe('PendingListPage (pendências de envio)', () => {
 
     it('tentar de novo uma edição recusada volta à fila e envia', async () => {
       ops.set([{ ...edit, state: 'REJECTED', error: 'x' }]);
-      const { el } = render();
+      const { fixture, el } = render();
 
-      (el.querySelector('button[aria-label="Tentar de novo Editar lançamento 9 (valor R$ 20,00)"]') as HTMLButtonElement).click();
+      chooseAction(fixture, el, 'Editar lançamento 9 (valor R$ 20,00)', 'Tentar de novo');
       await Promise.resolve();
       await Promise.resolve();
 

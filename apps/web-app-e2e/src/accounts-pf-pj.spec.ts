@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createAccount, register, uniqueEmail } from './support';
+import { chooseAction, createAccount, register, uniqueEmail } from './support';
 
 test.describe('contas bancárias PF e PJ', () => {
   test('cadastra conta PF e PJ com ícones, filtra, altera o titular e inativa', async ({ page }) => {
@@ -8,7 +8,7 @@ test.describe('contas bancárias PF e PJ', () => {
     await createAccount(page, 'Inter empresa', 'CHECKING', undefined, { holder: 'PJ' });
 
     // ícone escolhido na conta PJ
-    await page.getByRole('row', { name: /Inter empresa/ }).getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Inter empresa', 'Editar');
     await page.getByRole('radio', { name: 'Maleta' }).click();
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByRole('row', { name: /Inter empresa/ })).toContainText('PJ');
@@ -23,7 +23,7 @@ test.describe('contas bancárias PF e PJ', () => {
     await page.getByRole('radiogroup', { name: 'Filtrar por titular' }).getByLabel('Todas').check();
 
     // altera o titular da conta PF para PJ: passa a aparecer como PJ
-    await page.getByRole('row', { name: /Itaú pessoal/ }).getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Itaú pessoal', 'Editar');
     await page.locator('gef-account-form').getByLabel('Pessoa jurídica').check();
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByRole('row', { name: /Itaú pessoal/ })).toContainText('PJ');
@@ -31,7 +31,7 @@ test.describe('contas bancárias PF e PJ', () => {
     await expect(page.getByRole('radiogroup', { name: 'Filtrar por titular' })).toHaveCount(0);
 
     // inativa
-    await page.getByRole('row', { name: /Inter empresa/ }).getByRole('button', { name: 'Inativar' }).click();
+    await chooseAction(page, 'Inter empresa', 'Inativar');
     await expect(page.getByRole('row', { name: /Inter empresa/ })).toHaveCount(0);
   });
 });

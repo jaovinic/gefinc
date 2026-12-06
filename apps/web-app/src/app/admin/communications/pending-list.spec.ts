@@ -65,6 +65,23 @@ describe('PendingList', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
+  function chooseAction(fixture: { detectChanges(): void }, el: HTMLElement, label: string, action: string): void {
+    const expected = `Ações para ${label}`;
+    const trigger = Array.from(el.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+      (b) => b.getAttribute('aria-label') === expected,
+    );
+    if (!trigger) throw new Error(`Menu de ações para "${label}" não encontrado`);
+    trigger.click();
+    fixture.detectChanges();
+    const menu = el.querySelector('[role="menu"]') as HTMLElement;
+    const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === action,
+    );
+    if (!item) throw new Error(`Ação "${action}" não encontrada para "${label}"`);
+    item.click();
+    fixture.detectChanges();
+  }
+
   it('lista as comunicações pendentes com dados formatados', async () => {
     const { el } = await setup();
 
@@ -89,9 +106,7 @@ describe('PendingList', () => {
     resendMock.mockReturnValue(of({ state: 'DELIVERED' }));
     const { fixture, el } = await setup();
 
-    const resendBtn = el.querySelector('[data-testid="resend-btn"]') as HTMLButtonElement;
-    resendBtn.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'usuario@teste.com', 'Reenviar');
 
     expect(resendMock).toHaveBeenCalledWith(10);
     expect(toastMock).toHaveBeenCalledWith('Comunicação entregue com sucesso.');
@@ -104,8 +119,7 @@ describe('PendingList', () => {
   it('"Descartar" só abre a confirmação (alertdialog) citando o destinatário; nada é descartado ainda', async () => {
     const { fixture, el } = await setup();
 
-    (el.querySelector('[data-testid="discard-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'usuario@teste.com', 'Descartar');
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -126,8 +140,7 @@ describe('PendingList', () => {
     discardMock.mockReturnValue(of(undefined));
     const { fixture, el } = await setup();
 
-    (el.querySelector('[data-testid="discard-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'usuario@teste.com', 'Descartar');
     press('confirm-confirm');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -143,8 +156,7 @@ describe('PendingList', () => {
   it('"Voltar" fecha a confirmação sem descartar e mantém a linha', async () => {
     const { fixture, el } = await setup();
 
-    (el.querySelector('[data-testid="discard-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'usuario@teste.com', 'Descartar');
     press('confirm-cancel');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -159,8 +171,7 @@ describe('PendingList', () => {
     discardMock.mockReturnValue(throwError(() => ({ status: 500, error: { code: 'INTERNAL_ERROR' } })));
     const { fixture, el } = await setup();
 
-    (el.querySelector('[data-testid="discard-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'usuario@teste.com', 'Descartar');
     press('confirm-confirm');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -176,11 +187,12 @@ describe('PendingList', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('os botões da linha são compactos de 44 px (gef-btn-sm)', async () => {
+  it('o gatilho do menu da linha é compacto de 44 px (gef-btn-sm)', async () => {
     const { el } = await setup();
 
-    expect(el.querySelector('[data-testid="resend-btn"]')?.className).toContain('gef-btn-sm');
-    expect(el.querySelector('[data-testid="discard-btn"]')?.className).toContain('gef-btn-sm');
+    const trigger = el.querySelector('gef-action-menu button[aria-label="Ações para usuario@teste.com"]') as HTMLButtonElement;
+    expect(trigger).not.toBeNull();
+    expect(trigger.className).toContain('gef-btn-sm');
   });
 
   it('exibe erro caso a consulta falhe', async () => {

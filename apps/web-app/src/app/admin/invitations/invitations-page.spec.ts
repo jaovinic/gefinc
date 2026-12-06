@@ -65,6 +65,27 @@ describe('InvitationsPage', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
+  function openActionMenu(fixture: { detectChanges(): void }, el: HTMLElement, label: string): HTMLElement {
+    const expected = `Ações para ${label}`;
+    const trigger = Array.from(el.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+      (b) => b.getAttribute('aria-label') === expected,
+    );
+    if (!trigger) throw new Error(`Menu de ações para "${label}" não encontrado`);
+    trigger.click();
+    fixture.detectChanges();
+    return el.querySelector('[role="menu"]') as HTMLElement;
+  }
+
+  function chooseAction(fixture: { detectChanges(): void }, el: HTMLElement, label: string, action: string): void {
+    const menu = openActionMenu(fixture, el, label);
+    const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === action,
+    );
+    if (!item) throw new Error(`Ação "${action}" não encontrada para "${label}"`);
+    item.click();
+    fixture.detectChanges();
+  }
+
   it('carrega a lista inicial de convites e exibe na tabela', () => {
     const { fixture, el } = setup();
 
@@ -81,13 +102,14 @@ describe('InvitationsPage', () => {
     expect(emailCell?.textContent).toContain('convidado@teste.com');
     const statusCell = rows[0].querySelector('[data-testid="inv-status"]');
     expect(statusCell?.textContent).toContain('Pendente');
-    expect(rows[0].querySelector('[data-testid="resend-btn"]')).not.toBeNull();
-    expect(rows[0].querySelector('[data-testid="cancel-btn"]')).not.toBeNull();
+    expect(rows[0].querySelector('gef-action-menu button[aria-label="Ações para convidado@teste.com"]')).not.toBeNull();
+    const menu = openActionMenu(fixture, el, 'convidado@teste.com');
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim())).toEqual(['Reenviar', 'Cancelar']);
 
     // Linha 2 (ACCEPTED - email anonimizado/nulo)
     expect(rows[1].querySelector('[data-testid="inv-email"]')?.textContent).toContain('—');
     expect(rows[1].querySelector('[data-testid="inv-status"]')?.textContent).toContain('Aceito');
-    expect(rows[1].querySelector('[data-testid="resend-btn"]')).toBeNull();
+    expect(rows[1].querySelector('gef-action-menu')).toBeNull();
   });
 
   it('filtra convites por situação ao selecionar', () => {
@@ -218,9 +240,7 @@ describe('InvitationsPage', () => {
     http.expectOne(LIST_URL).flush(mockInvitations);
     fixture.detectChanges();
 
-    const resendBtn = el.querySelector('[data-testid="resend-btn"]') as HTMLButtonElement;
-    resendBtn.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'convidado@teste.com', 'Reenviar');
 
     http.expectNone(`${LIST_URL}/1/resend`);
     const resendDialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
@@ -249,8 +269,7 @@ describe('InvitationsPage', () => {
     const ctx = setup();
     http.expectOne(LIST_URL).flush(mockInvitations);
     ctx.fixture.detectChanges();
-    (ctx.el.querySelector('[data-testid="cancel-btn"]') as HTMLButtonElement).click();
-    ctx.fixture.detectChanges();
+    chooseAction(ctx.fixture, ctx.el, 'convidado@teste.com', 'Cancelar');
     return ctx;
   }
 
@@ -314,8 +333,7 @@ describe('InvitationsPage', () => {
     http.expectOne(LIST_URL).flush([{ ...mockInvitations[0], email: null }]);
     fixture.detectChanges();
 
-    (el.querySelector('[data-testid="cancel-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'convite #1', 'Cancelar');
 
     expect(dialog()?.textContent).toContain('este convite');
   });
@@ -325,8 +343,7 @@ describe('InvitationsPage', () => {
     http.expectOne(LIST_URL).flush(mockInvitations);
     fixture.detectChanges();
 
-    (el.querySelector('[data-testid="resend-btn"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'convidado@teste.com', 'Reenviar');
     const resendDialog = el.querySelector('[data-testid="resend-dialog"]') as HTMLElement;
 
     (resendDialog.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();

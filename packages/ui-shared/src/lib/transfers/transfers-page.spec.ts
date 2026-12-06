@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Account, Transfer } from '@gefinc/core-models';
 import { currentMonth } from '@gefinc/utils';
-import { API, clickButton, configureHttpTesting, pickOption, type } from '../../testing/testbed';
+import { API, actionMenuLabels, chooseAction, clickButton, configureHttpTesting, pickOption, type } from '../../testing/testbed';
 import { NoticeService } from '../api';
 import { Viewport } from '../viewport/viewport';
 import { TransfersPage } from './transfers-page';
@@ -78,14 +78,13 @@ describe('TransfersPage', () => {
   });
 
   it('no formato compacto mostra cartões com os mesmos dados e ações', async () => {
-    const { el } = await setup([sent, scheduled], { compact: true });
+    const { el, fixture } = await setup([sent, scheduled], { compact: true });
     const cards = el.querySelectorAll('[data-testid="transfer-card"]');
     expect(cards).toHaveLength(2);
     expect(cards[0].textContent).toContain('Itaú para Carteira');
     expect(cards[0].querySelector('[data-testid="scheduled-badge"]')).toBeNull();
     expect(cards[1].querySelector('[data-testid="scheduled-badge"]')).not.toBeNull();
-    expect(cards[0].querySelector('button[aria-label="Editar Itaú para Carteira"]')).not.toBeNull();
-    expect(cards[0].querySelector('button[aria-label="Excluir Itaú para Carteira"]')).not.toBeNull();
+    expect(actionMenuLabels(fixture, el, 'Itaú para Carteira')).toEqual(['Editar', 'Excluir']);
   });
 
   it('o filtro por conta pede só as transferências da conta e rotula pela perspectiva dela', async () => {
@@ -215,8 +214,7 @@ describe('TransfersPage', () => {
     it('abre o formulário com a transferência e salva com PUT, avisando e recarregando', async () => {
       const { http, fixture, el } = await setup();
       const notices = TestBed.inject(NoticeService);
-      (el.querySelector('button[aria-label="Editar Itaú para Carteira"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Itaú para Carteira', 'Editar');
       http.expectOne({ method: 'GET', url: `${API}/balances` }).flush(balances);
       fixture.detectChanges();
 
@@ -237,8 +235,7 @@ describe('TransfersPage', () => {
   describe('excluir', () => {
     async function openDelete() {
       const ctx = await setup();
-      (ctx.el.querySelector('button[aria-label="Excluir Itaú para Carteira"]') as HTMLButtonElement).click();
-      ctx.fixture.detectChanges();
+      chooseAction(ctx.fixture, ctx.el, 'Itaú para Carteira', 'Excluir');
       return ctx;
     }
     const dialog = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;

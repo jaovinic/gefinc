@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, inject, signal, viewChild } from '@angular/core';
-import { ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, isOfflineProblem, messageFor, toProblem } from '@gefinc/ui-shared';
+import { ActionMenu, ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, isOfflineProblem, messageFor, toProblem, type ActionMenuItem } from '@gefinc/ui-shared';
 import { AdminApi, type PendingCommunication } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
 
@@ -11,7 +11,7 @@ import { formatAdminDateTime } from '../admin-format';
  */
 @Component({
   selector: 'gef-admin-pending-list',
-  imports: [ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView],
+  imports: [ActionMenu, ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4" data-testid="pending-communications-page">
@@ -76,28 +76,12 @@ import { formatAdminDateTime } from '../admin-format';
                     {{ item.retainedUntil ? formatDate(item.retainedUntil) : 'Indeterminada' }}
                   </td>
                   <td class="text-right">
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        class="gef-btn-sm gap-1.5"
-                        data-testid="resend-btn"
-                        [disabled]="actionBusyId() === item.id"
-                        (click)="resend(item)"
-                      >
-                        <gef-icon name="mail" [size]="14" />
-                        Reenviar
-                      </button>
-                      <button
-                        type="button"
-                        class="gef-btn-sm gef-btn-sm-danger gap-1.5"
-                        data-testid="discard-btn"
-                        [disabled]="actionBusyId() !== null"
-                        (click)="askDiscard(item)"
-                      >
-                        <gef-icon name="trash" [size]="14" />
-                        Descartar
-                      </button>
-                    </div>
+                    <gef-action-menu
+                      [label]="'Ações para ' + item.targetLabel"
+                      [heading]="item.targetLabel"
+                      [items]="menuItemsFor(item)"
+                      (selected)="onMenuAction(item, $event)"
+                    />
                   </td>
                 </tr>
               }
@@ -163,6 +147,21 @@ export class PendingList implements OnInit {
         this.loadError.set(messageFor(problem));
       },
     });
+  }
+
+  protected menuItemsFor(item: PendingCommunication): ActionMenuItem[] {
+    return [
+      { id: 'resend', label: 'Reenviar', icon: 'mail', disabled: this.actionBusyId() === item.id },
+      { id: 'discard', label: 'Descartar', icon: 'trash', tone: 'danger', disabled: this.actionBusyId() !== null },
+    ];
+  }
+
+  protected onMenuAction(item: PendingCommunication, actionId: string): void {
+    if (actionId === 'resend') {
+      this.resend(item);
+    } else if (actionId === 'discard') {
+      this.askDiscard(item);
+    }
   }
 
   resend(item: PendingCommunication): void {

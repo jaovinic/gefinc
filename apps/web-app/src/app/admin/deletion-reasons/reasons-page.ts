@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ErrorView, Icon, LoadingView, NoticeService, Sheet, isOfflineProblem, messageFor, toProblem } from '@gefinc/ui-shared';
+import { ActionMenu, ErrorView, Icon, LoadingView, NoticeService, Sheet, isOfflineProblem, messageFor, toProblem, type ActionMenuItem } from '@gefinc/ui-shared';
 import { AdminApi, type DeletionReason, type DeletionReasonInput } from '../admin.api';
 
 export const REASON_NAME_MAX = 60;
@@ -14,7 +14,7 @@ export const REASON_MESSAGE_MAX = 500;
  */
 @Component({
   selector: 'gef-admin-reasons-page',
-  imports: [ErrorView, Icon, LoadingView, Sheet],
+  imports: [ActionMenu, ErrorView, Icon, LoadingView, Sheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4" data-testid="reasons-page">
@@ -81,38 +81,12 @@ export const REASON_MESSAGE_MAX = 500;
                     }
                   </td>
                   <td class="text-right">
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        class="gef-btn-sm gap-1.5"
-                        data-testid="edit-reason-btn"
-                        (click)="openEditModal(reason)"
-                      >
-                        <gef-icon name="edit" [size]="14" />
-                        Editar
-                      </button>
-                      @if (reason.active) {
-                        <button
-                          type="button"
-                          class="gef-btn-sm gef-btn-sm-danger"
-                          data-testid="deactivate-reason-btn"
-                          [disabled]="actionBusyId() === reason.id"
-                          (click)="toggleActive(reason)"
-                        >
-                          Desativar
-                        </button>
-                      } @else {
-                        <button
-                          type="button"
-                          class="gef-btn-sm gef-btn-sm-primary"
-                          data-testid="activate-reason-btn"
-                          [disabled]="actionBusyId() === reason.id"
-                          (click)="toggleActive(reason)"
-                        >
-                          Reativar
-                        </button>
-                      }
-                    </div>
+                    <gef-action-menu
+                      [label]="'Ações para ' + reason.name"
+                      [heading]="reason.name"
+                      [items]="menuItemsFor(reason)"
+                      (selected)="onMenuAction(reason, $event)"
+                    />
                   </td>
                 </tr>
               }
@@ -344,6 +318,24 @@ export class ReasonsPage implements OnInit {
         }
       },
     });
+  }
+
+  protected menuItemsFor(reason: DeletionReason): ActionMenuItem[] {
+    const busy = this.actionBusyId() === reason.id;
+    return [
+      { id: 'edit', label: 'Editar', icon: 'edit' },
+      reason.active
+        ? { id: 'toggle', label: 'Desativar', icon: 'close', tone: 'danger', disabled: busy }
+        : { id: 'toggle', label: 'Reativar', icon: 'check', tone: 'primary', disabled: busy },
+    ];
+  }
+
+  protected onMenuAction(reason: DeletionReason, actionId: string): void {
+    if (actionId === 'edit') {
+      this.openEditModal(reason);
+    } else if (actionId === 'toggle') {
+      this.toggleActive(reason);
+    }
   }
 
   toggleActive(reason: DeletionReason): void {

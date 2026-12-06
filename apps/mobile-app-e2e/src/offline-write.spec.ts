@@ -289,11 +289,12 @@ test.describe('envio confiável', () => {
     const rejected = page.getByTestId('rejected');
     await expect(rejected).toContainText('Editar lançamento');
     await expect(rejected).toContainText('alterado em outro dispositivo');
-    await expect(rejected.getByRole('button', { name: /^Corrigir/ })).toHaveCount(0);
     // o valor do outro aparelho segue valendo
     expect((await find(request, user, 'Luz'))[0].amount).toBe('95.00');
 
-    await rejected.getByRole('button', { name: /^Descartar/ }).click();
+    await rejected.getByRole('button', { name: /^Ações para/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'Corrigir' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Descartar', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Descartar lançamento' }).click();
     await expect(page.getByText('Nenhuma pendência')).toBeVisible();
     expect((await find(request, user, 'Luz'))[0].amount).toBe('95.00');

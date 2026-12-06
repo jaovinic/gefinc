@@ -118,3 +118,47 @@ export function clickButton(root: HTMLElement, label: string) {
   }
   (button as HTMLButtonElement).click();
 }
+
+/** Abre o `<gef-action-menu>` de um item pelo nome (aria-label "Ações para <itemLabel>") e retorna o `[role="menu"]`. */
+export function openActionMenu(fixture: { detectChanges(): void }, root: HTMLElement, itemLabel: string): HTMLElement {
+  const expected = `Ações para ${itemLabel}`;
+  const trigger = Array.from(root.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+    (b) => b.getAttribute('aria-label') === expected,
+  );
+  if (!trigger) {
+    throw new Error(`Botão de ações para "${itemLabel}" não encontrado`);
+  }
+  trigger.click();
+  fixture.detectChanges();
+  const menu = root.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) {
+    throw new Error(`Menu de ações para "${itemLabel}" não abriu`);
+  }
+  return menu;
+}
+
+/** Abre o `<gef-action-menu>` de um item e clica na ação pelo rótulo exato. */
+export function chooseAction(fixture: { detectChanges(): void }, root: HTMLElement, itemLabel: string, actionLabel: string): void {
+  const menu = openActionMenu(fixture, root, itemLabel);
+  const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+    (b) => b.textContent?.trim() === actionLabel,
+  );
+  if (!item) {
+    throw new Error(`Ação "${actionLabel}" não encontrada no menu de "${itemLabel}"`);
+  }
+  item.click();
+  fixture.detectChanges();
+}
+
+/** Retorna os rótulos das ações disponíveis no `<gef-action-menu>` de um item (abre, lê e fecha). */
+export function actionMenuLabels(fixture: { detectChanges(): void }, root: HTMLElement, itemLabel: string): string[] {
+  const menu = openActionMenu(fixture, root, itemLabel);
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).map((b) => b.textContent?.trim() ?? '');
+  const expected = `Ações para ${itemLabel}`;
+  const trigger = Array.from(root.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+    (b) => b.getAttribute('aria-label') === expected,
+  );
+  trigger?.click();
+  fixture.detectChanges();
+  return items;
+}

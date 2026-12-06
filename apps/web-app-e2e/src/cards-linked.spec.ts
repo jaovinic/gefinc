@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createAccount, register, todayIso, uniqueEmail, chooseOption, fillDate } from './support';
+import { chooseAction, chooseOption, createAccount, fillDate, register, todayIso, uniqueEmail } from './support';
 
 test.describe('cartões vinculados a uma conta bancária', () => {
   test('lança no cartão e vê ícone, nome, conta e selo; troca o vínculo sem mudar valores; avisa ao inativar a conta', async ({ page }) => {
@@ -34,7 +34,7 @@ test.describe('cartões vinculados a uma conta bancária', () => {
 
     // troca o vínculo para a conta PJ: valor do lançamento não muda e o selo passa a PJ
     await page.goto('/accounts');
-    await page.getByRole('row', { name: /Nubank Roxinho/ }).getByRole('button', { name: 'Editar' }).click();
+    await chooseAction(page, 'Nubank Roxinho', 'Editar');
     await page.getByLabel('Conta bancária').click();
     await page.locator('[role="option"]').filter({ hasText: 'Inter empresa' }).click();
     await page.getByRole('button', { name: 'Salvar' }).click();
@@ -45,7 +45,7 @@ test.describe('cartões vinculados a uma conta bancária', () => {
     // inativar a conta com cartão vinculado avisa quais cartões
     await page.goto('/accounts');
     const bankRow = page.getByRole('row').filter({ has: page.locator('[data-name]', { hasText: /^Inter empresa$/ }) });
-    await bankRow.getByRole('button', { name: 'Inativar' }).click();
+    await chooseAction(page, 'Inter empresa', 'Inativar');
     await expect(page.getByRole('dialog')).toContainText('Nubank Roxinho');
     await page.getByRole('button', { name: 'Voltar' }).click();
     await expect(bankRow).toContainText('Ativa');

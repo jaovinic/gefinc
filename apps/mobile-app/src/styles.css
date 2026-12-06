@@ -150,7 +150,7 @@
     @apply p-4;
     padding-bottom: calc(env(safe-area-inset-bottom) + var(--gef-tabbar-h, 5rem) + 1.5rem);
   }
-  .gef-menu-item {
+  .gef-more-item {
     @apply flex min-h-14 items-center rounded-lg border border-gefinc-border px-4 text-body-base font-semibold text-gefinc-text transition-colors active:bg-gefinc-bg;
     background-color: var(--glass-bg);
   }

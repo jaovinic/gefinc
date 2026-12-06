@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CATEGORY_TYPES, ERROR_CODES, type Category, type CategoryType, type CategoryUsage } from '@gefinc/core-models';
+import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { CategoriesApi, DATA_FRESHNESS, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { ConfirmDialog } from '../layout/confirm-dialog';
 import { ColorSwatch } from '../color-swatch/color-swatch';
@@ -13,7 +14,7 @@ const TYPE_LABELS: Record<CategoryType, string> = { EXPENSE: 'Despesas', INCOME:
 /** Categorias de receita e de despesa; só se exclui categoria sem lançamentos (com confirmação), sem mover lançamentos. */
 @Component({
   selector: 'gef-categories-page',
-  imports: [ReactiveFormsModule, ColorSwatch, ConfirmDialog, EmptyView, ErrorView, LoadingView, Select, Sheet],
+  imports: [ReactiveFormsModule, ActionMenu, ColorSwatch, ConfirmDialog, EmptyView, ErrorView, LoadingView, Select, Sheet],
   template: `
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
@@ -41,15 +42,17 @@ const TYPE_LABELS: Record<CategoryType, string> = { EXPENSE: 'Despesas', INCOME:
             <h2 class="mb-2 text-title-md font-semibold">{{ labels[type] }}</h2>
             <ul class="divide-y divide-gefinc-border rounded-xl border border-gefinc-border">
               @for (category of byType(type); track category.id) {
-                <li class="flex items-center justify-between px-4 py-3">
-                  <span class="flex items-center gap-3">
-                    <span class="h-4 w-4 rounded-full" [style.background]="category.colorHex" aria-hidden="true"></span>
-                    {{ category.name }}
+                <li class="flex items-center justify-between gap-3 px-4 py-3">
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span class="h-4 w-4 shrink-0 rounded-full" [style.background]="category.colorHex" aria-hidden="true"></span>
+                    <span class="truncate">{{ category.name }}</span>
                   </span>
-                  <span class="flex gap-2">
-                    <button type="button" class="gef-btn-sm" [attr.aria-label]="'Editar ' + category.name" (click)="startEdit(category)">Editar</button>
-                    <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Excluir ' + category.name" (click)="askDelete(category)">Excluir</button>
-                  </span>
+                  <gef-action-menu
+                    [label]="'Ações para ' + category.name"
+                    [heading]="category.name"
+                    [items]="menuItems"
+                    (selected)="onMenuAction(category, $event)"
+                  />
                 </li>
               }
             </ul>
@@ -112,6 +115,10 @@ export class CategoriesPage implements OnInit {
 
   protected readonly types = CATEGORY_TYPES;
   protected readonly labels = TYPE_LABELS;
+  protected readonly menuItems: readonly ActionMenuItem[] = [
+    { id: 'edit', label: 'Editar', icon: 'edit' },
+    { id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' },
+  ];
   protected readonly typeOptions: SelectOption[] = CATEGORY_TYPES.map((value) => ({ value, label: TYPE_LABELS[value] }));
   protected readonly categories = signal<Category[]>([]);
   protected readonly loading = signal(true);
@@ -175,6 +182,14 @@ export class CategoriesPage implements OnInit {
 
   protected byType(type: CategoryType): Category[] {
     return this.categories().filter((c) => c.type === type);
+  }
+
+  protected onMenuAction(category: Category, actionId: string): void {
+    if (actionId === 'edit') {
+      this.startEdit(category);
+    } else if (actionId === 'delete') {
+      this.askDelete(category);
+    }
   }
 
   protected startCreate(): void {

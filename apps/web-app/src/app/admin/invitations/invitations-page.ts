@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, Select, Sheet, isOfflineProblem, messageFor, toProblem, type SelectOption } from '@gefinc/ui-shared';
+import { ActionMenu, ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NoticeService, Select, Sheet, isOfflineProblem, messageFor, toProblem, type ActionMenuItem, type SelectOption } from '@gefinc/ui-shared';
 import { AdminApi, type AdminInvitationView, type InvitationStatus } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
 
@@ -14,7 +14,7 @@ const STATUS_OPTIONS: SelectOption[] = [
 
 @Component({
   selector: 'gef-invitations-page',
-  imports: [ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, Select, Sheet],
+  imports: [ActionMenu, ConfirmDialog, EmptyView, ErrorView, FormsModule, Icon, LoadingView, Select, Sheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-4" aria-labelledby="invitations-heading">
@@ -88,27 +88,13 @@ const STATUS_OPTIONS: SelectOption[] = [
                   </td>
                   <td class="text-right">
                     @if (inv.status === 'PENDING') {
-                      <div class="inline-flex flex-wrap items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          class="gef-btn-sm gap-1.5"
-                          data-testid="resend-btn"
-                          [disabled]="resendBusy() || cancelBusy()"
-                          (click)="askResend(inv)"
-                        >
-                          <gef-icon name="mail" [size]="14" />
-                          Reenviar
-                        </button>
-                        <button
-                          type="button"
-                          class="gef-btn-sm gef-btn-sm-danger"
-                          data-testid="cancel-btn"
-                          [disabled]="resendBusy() || cancelBusy()"
-                          (click)="askCancel(inv)"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
+                      <gef-action-menu
+                        [label]="'Ações para ' + (inv.email || 'convite #' + inv.id)"
+                        [heading]="inv.email || 'Convite #' + inv.id"
+                        [items]="menuItems"
+                        [disabled]="resendBusy() || cancelBusy()"
+                        (selected)="onMenuAction(inv, $event)"
+                      />
                     } @else {
                       <span class="text-caption text-gefinc-muted">—</span>
                     }
@@ -220,6 +206,10 @@ export class InvitationsPage implements OnInit {
   private readonly notices = inject(NoticeService);
 
   protected readonly statusOptions = STATUS_OPTIONS;
+  protected readonly menuItems: readonly ActionMenuItem[] = [
+    { id: 'resend', label: 'Reenviar', icon: 'mail' },
+    { id: 'cancel', label: 'Cancelar', icon: 'close', tone: 'danger' },
+  ];
   protected readonly selectedStatus = signal<InvitationStatus | ''>('');
 
   protected readonly invitations = signal<AdminInvitationView[]>([]);
@@ -333,6 +323,14 @@ export class InvitationsPage implements OnInit {
         this.modalError.set(prob.fieldErrors['email'] ?? messageFor(prob));
       },
     });
+  }
+
+  protected onMenuAction(inv: AdminInvitationView, actionId: string): void {
+    if (actionId === 'resend') {
+      this.askResend(inv);
+    } else if (actionId === 'cancel') {
+      this.askCancel(inv);
+    }
   }
 
   askResend(inv: AdminInvitationView): void {

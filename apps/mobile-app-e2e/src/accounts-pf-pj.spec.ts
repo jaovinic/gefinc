@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, newUser, openTab, signIn } from './support';
+import { apiGet, chooseAction, newUser, openTab, signIn } from './support';
 
 test.describe('contas bancárias PF e PJ no celular', () => {
   test('cadastra conta PF e PJ com ícone, filtra por titular e altera o titular', async ({ page, request }) => {
@@ -27,7 +27,7 @@ test.describe('contas bancárias PF e PJ no celular', () => {
     await expect(page.getByTestId('account-card')).toHaveCount(2);
 
     // altera o titular de PF para PJ
-    await page.getByRole('button', { name: 'Editar Itaú pessoal' }).click();
+    await chooseAction(page, 'Itaú pessoal', 'Editar');
     await page.locator('gef-account-form').getByLabel('Pessoa jurídica').check();
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByTestId('account-card').filter({ hasText: 'Itaú pessoal' }).locator('[data-holder]')).toHaveText('PJ');

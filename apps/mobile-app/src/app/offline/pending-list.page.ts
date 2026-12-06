@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import type { TransactionGroupInput } from '@gefinc/core-models';
-import { ConfirmDialog, EmptyView, GroupForm, Sheet } from '@gefinc/ui-shared';
+import { ActionMenu, ConfirmDialog, EmptyView, GroupForm, Sheet, type ActionMenuItem } from '@gefinc/ui-shared';
 import { PendingOp, PendingQueue } from './pending-queue';
 import { SyncEngine } from './sync-engine';
 
@@ -14,7 +14,7 @@ const IDEMPOTENCY_WARNING_MS = 6 * 86_400_000;
  */
 @Component({
   selector: 'gef-pending-list-page',
-  imports: [ConfirmDialog, EmptyView, GroupForm, Sheet],
+  imports: [ActionMenu, ConfirmDialog, EmptyView, GroupForm, Sheet],
   template: `
     <section class="space-y-4">
       <h1 class="text-title-lg font-bold">Pendências de envio</h1>
@@ -48,12 +48,13 @@ const IDEMPOTENCY_WARNING_MS = 6 * 86_400_000;
                 @if (isChange(op)) {
                   <p class="text-caption text-gefinc-muted">Para refazer, descarte e repita a ação na lista atualizada.</p>
                 }
-                <div class="mt-2 flex flex-wrap justify-end gap-2 border-t border-gefinc-border pt-2">
-                  <button type="button" class="gef-btn-sm" [attr.aria-label]="'Tentar de novo ' + op.label" (click)="retry(op)">Tentar de novo</button>
-                  @if (op.kind === 'CREATE_GROUP') {
-                    <button type="button" class="gef-btn-sm" [attr.aria-label]="'Corrigir ' + op.label" (click)="correcting.set(op)">Corrigir</button>
-                  }
-                  <button type="button" class="gef-btn-sm gef-btn-sm-danger" [attr.aria-label]="'Descartar ' + op.label" (click)="discarding.set(op)">Descartar</button>
+                <div class="mt-2 flex justify-end border-t border-gefinc-border pt-2">
+                  <gef-action-menu
+                    [label]="'Ações para ' + op.label"
+                    [heading]="op.label"
+                    [items]="menuItemsFor(op)"
+                    (selected)="onMenuAction(op, $event)"
+                  />
                 </div>
               </li>
             }
@@ -106,6 +107,29 @@ export class PendingListPage {
 
   protected bodyOf(op: PendingOp): TransactionGroupInput {
     return op.body as TransactionGroupInput;
+  }
+
+  protected menuItemsFor(op: PendingOp): ActionMenuItem[] {
+    const items: ActionMenuItem[] = [{ id: 'retry', label: 'Tentar de novo', icon: 'undo', tone: 'primary' }];
+    if (op.kind === 'CREATE_GROUP') {
+      items.push({ id: 'correct', label: 'Corrigir', icon: 'edit' });
+    }
+    items.push({ id: 'discard', label: 'Descartar', icon: 'trash', tone: 'danger' });
+    return items;
+  }
+
+  protected onMenuAction(op: PendingOp, actionId: string): void {
+    switch (actionId) {
+      case 'retry':
+        void this.retry(op);
+        break;
+      case 'correct':
+        this.correcting.set(op);
+        break;
+      case 'discard':
+        this.discarding.set(op);
+        break;
+    }
   }
 
   protected async retry(op: PendingOp): Promise<void> {

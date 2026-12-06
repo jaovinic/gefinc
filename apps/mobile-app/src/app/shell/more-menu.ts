@@ -16,14 +16,14 @@ import { LogoutAction } from '../core/logout';
   template: `
     <nav class="space-y-3" aria-label="Mais opções">
       @for (item of items; track item.key) {
-        <a class="gef-menu-item gap-3" [routerLink]="item.app" (click)="navigated.emit()">
+        <a class="gef-more-item gap-3" [routerLink]="item.app" (click)="navigated.emit()">
           <span class="gef-account-tile text-gefinc-primary"><gef-icon [name]="item.icon" [size]="18" /></span>
           <span class="flex-1">{{ item.label }}</span>
           <gef-icon name="chevron-right" class="text-gefinc-muted" [size]="18" />
         </a>
       }
       @if (isWeb) {
-        <a class="gef-menu-item gap-3" [href]="desktopUrl" data-testid="desktop-version-link">
+        <a class="gef-more-item gap-3" [href]="desktopUrl" data-testid="desktop-version-link">
           <span class="gef-account-tile text-gefinc-primary"><gef-icon name="monitor" [size]="18" /></span>
           <span class="flex-1">Versão Desktop</span>
           <gef-icon name="chevron-right" class="text-gefinc-muted" [size]="18" />

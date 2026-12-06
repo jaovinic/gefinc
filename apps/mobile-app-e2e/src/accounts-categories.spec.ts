@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, apiPost, categoryId, newUser, openFromMore, openTab, signIn, chooseOption } from './support';
+import { apiGet, apiPost, categoryId, chooseAction, chooseOption, newUser, openFromMore, openTab, signIn } from './support';
 
 test.describe('contas, cartões e categorias no celular', () => {
   test('cria conta e cartão (dias inválidos recusados sem perder o digitado), edita e inativa', async ({ page, request }) => {
@@ -35,7 +35,7 @@ test.describe('contas, cartões e categorias no celular', () => {
     await expect(nubank).toContainText('vence dia 17');
 
     // edição de cartão avisa o efeito sobre as ocorrências fixas
-    await page.getByRole('button', { name: 'Editar Nubank' }).click();
+    await chooseAction(page, 'Nubank', 'Editar');
     await expect(page.getByTestId('card-days-notice')).toContainText('lançamentos fixos pendentes');
     await page.getByLabel('Nome').fill('Nubank Roxinho');
     await page.getByRole('button', { name: 'Salvar' }).click();
@@ -44,7 +44,7 @@ test.describe('contas, cartões e categorias no celular', () => {
     // inativar tira da lista; "Mostrar inativas" traz de volta
     // (o Itaú tem o cartão vinculado: o app avisa antes de inativar)
     const itau = page.getByTestId('account-card').filter({ has: page.locator('[data-name]', { hasText: /^Itaú$/ }) });
-    await page.getByRole('button', { name: 'Inativar Itaú' }).click();
+    await chooseAction(page, 'Itaú', 'Inativar');
     await expect(page.getByRole('dialog')).toContainText('Nubank Roxinho');
     await page.getByRole('button', { name: 'Inativar mesmo assim' }).click();
     await expect(itau).toHaveCount(0);
@@ -72,7 +72,7 @@ test.describe('contas, cartões e categorias no celular', () => {
     await signIn(page, user.email);
 
     await openTab(page, 'Contas');
-    await page.getByRole('button', { name: 'Excluir Carteira' }).click();
+    await chooseAction(page, 'Carteira', 'Excluir');
 
     const blocked = page.getByRole('alertdialog');
     await expect(blocked).toContainText('não pode ser excluída');
@@ -80,7 +80,7 @@ test.describe('contas, cartões e categorias no celular', () => {
     await expect(blocked.getByRole('button', { name: 'Excluir conta "Carteira"' })).toHaveCount(0);
     await blocked.getByRole('button', { name: 'Inativar conta' }).click();
     await expect(blocked).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Excluir Carteira' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Ações para Carteira' })).toHaveCount(0);
   });
 
   test('cria, renomeia e exclui categoria com confirmação; categoria em uso é bloqueada', async ({ page, request }) => {
@@ -106,18 +106,18 @@ test.describe('contas, cartões e categorias no celular', () => {
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByText('Pets', { exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Editar Pets' }).click();
+    await chooseAction(page, 'Pets', 'Editar');
     await page.getByLabel('Nome').fill('Pets e bichos');
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByText('Pets e bichos')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Excluir Pets e bichos' }).click();
+    await chooseAction(page, 'Pets e bichos', 'Excluir');
     await expect(page.getByRole('alertdialog')).toContainText('será excluída definitivamente');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Excluir categoria "Pets e bichos"' }).click();
     await expect(page.getByText('Pets e bichos')).toHaveCount(0);
 
     // categoria em uso: bloqueada, sem opção de mover os lançamentos
-    await page.getByRole('button', { name: 'Excluir Alimentação' }).click();
+    await chooseAction(page, 'Alimentação', 'Excluir');
     const blocked = page.getByRole('alertdialog');
     await expect(blocked).toContainText('está em uso em 1 lançamento');
     await expect(blocked.getByRole('button', { name: 'Excluir categoria "Alimentação"' })).toHaveCount(0);

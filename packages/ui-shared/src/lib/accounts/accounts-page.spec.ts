@@ -4,7 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL, CLIENT_KIND, MemoryTokenStore, NoticeService, TokenStore, authInterceptor } from '../api';
 import { Viewport } from '../viewport/viewport';
-import { pickOption, selectTrigger } from '../../testing/testbed';
+import { actionMenuLabels, chooseAction, pickOption, selectTrigger } from '../../testing/testbed';
 import { AccountsPage } from './accounts-page';
 
 const API = '/api/v1';
@@ -130,7 +130,7 @@ describe('AccountsPage', () => {
     expectList(false).flush([carteira]);
     fixture.detectChanges();
 
-    click(el, 'Inativar');
+    chooseAction(fixture, el, 'Carteira', 'Inativar');
     http.expectOne({ method: 'PUT', url: `${API}/accounts/2` }).flush({ ...carteira, active: false, version: 4 });
     expectList(false).flush([]);
     const [toast] = notices.toasts();
@@ -148,7 +148,7 @@ describe('AccountsPage', () => {
     expectList(false).flush([carteira]);
     fixture.detectChanges();
 
-    click(el, 'Inativar');
+    chooseAction(fixture, el, 'Carteira', 'Inativar');
     const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
     expect(put.request.body).toMatchObject({ active: false, version: 3, name: 'Carteira', type: 'CASH', icon: 'cash' });
     put.flush({ ...carteira, active: false, version: 4 });
@@ -159,7 +159,7 @@ describe('AccountsPage', () => {
     const { http, el, fixture, expectList } = setup();
     expectList(false).flush([{ ...carteira, colorHex: '#16A34A' }]);
     fixture.detectChanges();
-    click(el, 'Inativar');
+    chooseAction(fixture, el, 'Carteira', 'Inativar');
     const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
     expect(put.request.body).toMatchObject({ active: false, version: 3, colorHex: '#16A34A' });
     put.flush({ ...carteira, colorHex: '#16A34A', active: false, version: 4 });
@@ -170,7 +170,7 @@ describe('AccountsPage', () => {
     const { http, el, fixture, expectList } = setup();
     expectList(false).flush([carteira]);
     fixture.detectChanges();
-    click(el, 'Inativar');
+    chooseAction(fixture, el, 'Carteira', 'Inativar');
     const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
     expect(put.request.body).not.toHaveProperty('colorHex');
     put.flush({ ...carteira, active: false, version: 4 });
@@ -187,7 +187,7 @@ describe('AccountsPage', () => {
       const ctx = setup();
       ctx.expectList(false).flush([nubank]);
       ctx.fixture.detectChanges();
-      click(ctx.el, 'Excluir');
+      chooseAction(ctx.fixture, ctx.el, 'Nubank', 'Excluir');
       ctx.http.expectOne({ method: 'GET', url: `${API}/accounts/1/usage` }).flush(prepared);
       ctx.fixture.detectChanges();
       return ctx;
@@ -253,7 +253,7 @@ describe('AccountsPage', () => {
       const ctx = setup();
       ctx.expectList(false).flush([{ ...nubank, active: false }]);
       ctx.fixture.detectChanges();
-      click(ctx.el, 'Excluir');
+      chooseAction(ctx.fixture, ctx.el, 'Nubank', 'Excluir');
       ctx.http.expectOne({ method: 'GET', url: `${API}/accounts/1/usage` }).flush(used);
       ctx.fixture.detectChanges();
       expect(ctx.el.querySelector('[data-testid="confirm-blocked"]')).not.toBeNull();
@@ -313,7 +313,7 @@ describe('AccountsPage', () => {
       const { http, el, fixture, expectList } = setup();
       expectList(false).flush([nubank]);
       fixture.detectChanges();
-      click(el, 'Excluir');
+      chooseAction(fixture, el, 'Nubank', 'Excluir');
       http.expectOne({ method: 'GET', url: `${API}/accounts/1/usage` }).flush({}, { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
       expect(dialog(el)).toBeNull();
@@ -358,8 +358,7 @@ describe('AccountsPage', () => {
     const { el, fixture, expectList } = setup();
     expectList(false).flush([carteira]);
     fixture.detectChanges();
-    click(el, 'Editar');
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Carteira', 'Editar');
     expect(el.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Editar conta');
   });
 
@@ -417,9 +416,7 @@ describe('AccountsPage', () => {
     expectList(false).flush([itau, nubank]);
     fixture.detectChanges();
 
-    (Array.from(el.querySelectorAll('tbody tr')).find((r) => r.textContent?.includes('Itaú pessoal'))
-      ?.querySelectorAll('button')[1] as HTMLButtonElement | undefined)?.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Itaú pessoal', 'Inativar');
     http.expectNone({ method: 'PUT', url: `${API}/accounts/7` });
     expect(document.body.textContent).toContain('Nubank');
     expect(document.body.textContent).toContain('cartão vinculado');
@@ -459,9 +456,8 @@ describe('AccountsPage', () => {
       expect(cards[0].querySelector('svg')).not.toBeNull();
       expect(cards[0].textContent).toContain('vence dia 17');
       expect(cards[1].textContent).toContain('Dinheiro');
-      for (const label of ['Editar Nubank', 'Inativar Nubank', 'Excluir Nubank', 'Editar Carteira']) {
-        expect(el.querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
-      }
+      expect(actionMenuLabels(fixture, el, 'Nubank')).toEqual(['Editar', 'Inativar', 'Excluir']);
+      expect(actionMenuLabels(fixture, el, 'Carteira')).toEqual(['Editar', 'Inativar', 'Excluir']);
     });
 
     it('as ações do cartão funcionam como na tabela (inativar envia a versão)', async () => {
@@ -469,7 +465,7 @@ describe('AccountsPage', () => {
       expectList(false).flush([carteira]);
       fixture.detectChanges();
 
-      (el.querySelector('button[aria-label="Inativar Carteira"]') as HTMLButtonElement).click();
+      chooseAction(fixture, el, 'Carteira', 'Inativar');
       const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
       expect(put.request.body).toMatchObject({ active: false, version: 3 });
       put.flush({ ...carteira, active: false, version: 4 });
@@ -514,8 +510,7 @@ describe('AccountsPage', () => {
     expectList(false).flush([nubank]);
     fixture.detectChanges();
 
-    click(el, 'Editar');
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Nubank', 'Editar');
 
     expect(el.querySelector('[data-testid="card-days-notice"]')?.textContent).toContain('lançamentos fixos pendentes');
     expect(el.querySelector('[data-testid="card-days-notice"]')?.textContent).toContain('vencimento futuro');
@@ -612,7 +607,7 @@ describe('AccountsPage', () => {
       fixture.detectChanges();
 
       expect(balanceCells(el).map((c) => c.textContent)).toEqual([expect.stringContaining('R$ 1.500,00'), expect.stringContaining('R$ 300,00')]);
-      expect(Array.from(el.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Reativar')).toBe(true);
+      expect(actionMenuLabels(fixture, el, 'Carteira')).toContain('Reativar');
     });
 
     it('conta inativa sem saldo na resposta mostra R$ 0,00', () => {
@@ -703,9 +698,7 @@ describe('AccountsPage', () => {
       expectBalances().flush(withBalances);
       fixture.detectChanges();
 
-      const row = (name: string) => Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes(name)) as HTMLElement;
-      (row('Carteira').querySelector('[data-testid="account-transfer"]') as HTMLButtonElement).click();
-      fixture.detectChanges();
+      chooseAction(fixture, el, 'Carteira', 'Transferir');
       http.expectOne({ method: 'GET', url: `${API}/balances` }).flush(balancesFor);
       fixture.detectChanges();
 
@@ -717,12 +710,10 @@ describe('AccountsPage', () => {
       expectList(false).flush([itau, carteira, nubank, { ...inter, active: false }]);
       fixture.detectChanges();
 
-      const rows = Array.from(el.querySelectorAll('tbody tr'));
-      const has = (name: string) => rows.find((tr) => tr.textContent?.includes(name))?.querySelector('[data-testid="account-transfer"]') != null;
-      expect(has('Itaú pessoal')).toBe(true);
-      expect(has('Carteira')).toBe(true);
-      expect(has('Nubank')).toBe(false);
-      expect(has('Inter empresa')).toBe(false);
+      expect(actionMenuLabels(fixture, el, 'Itaú pessoal')).toContain('Transferir');
+      expect(actionMenuLabels(fixture, el, 'Carteira')).toContain('Transferir');
+      expect(actionMenuLabels(fixture, el, 'Nubank')).not.toContain('Transferir');
+      expect(actionMenuLabels(fixture, el, 'Inter empresa')).not.toContain('Transferir');
     });
 
     it('no celular a ação também aparece nos cartões das contas elegíveis', () => {
@@ -730,9 +721,9 @@ describe('AccountsPage', () => {
       expectList(false).flush([itau, carteira, nubank]);
       fixture.detectChanges();
 
-      const cards = Array.from(el.querySelectorAll('[data-testid="account-card"]'));
-      expect(cards.map((c) => c.querySelector('[data-testid="account-transfer"]') != null)).toEqual([true, true, false]);
-      expect(cards[0].querySelector('[data-testid="account-transfer"]')?.getAttribute('aria-label')).toBe('Transferir de Itaú pessoal');
+      expect(actionMenuLabels(fixture, el, 'Itaú pessoal')).toContain('Transferir');
+      expect(actionMenuLabels(fixture, el, 'Carteira')).toContain('Transferir');
+      expect(actionMenuLabels(fixture, el, 'Nubank')).not.toContain('Transferir');
     });
 
     it('crediário exibe rótulo Crediário, não mostra saldo nem ação Transferir', () => {
@@ -745,7 +736,7 @@ describe('AccountsPage', () => {
       const row = Array.from(el.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('Casas Bahia')) as HTMLElement;
       expect(row.textContent).toContain('Crediário');
       expect(row.querySelector('[data-testid="account-balance"]')?.textContent?.trim()).toBe('—');
-      expect(row.querySelector('[data-testid="account-transfer"]')).toBeNull();
+      expect(actionMenuLabels(fixture, el, 'Casas Bahia')).not.toContain('Transferir');
     });
   });
 
@@ -789,7 +780,7 @@ describe('AccountsPage', () => {
       expectList(false).flush([{ ...carteira, includeInBalance: false }]);
       fixture.detectChanges();
 
-      click(el, 'Inativar');
+      chooseAction(fixture, el, 'Carteira', 'Inativar');
       const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
       expect(put.request.body).not.toHaveProperty('includeInBalance');
       expect(put.request.body).toMatchObject({ active: false, version: 3 });

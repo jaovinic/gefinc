@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { apiGet, apiPost, categoryId, newUser, openMore, openTab, signIn, todayIso, chooseAccount, chooseOption, fillDate } from './support';
+import { apiGet, apiPost, categoryId, chooseAccount, chooseAction, chooseOption, fillDate, newUser, openMore, openTab, signIn, todayIso } from './support';
 
 const card = (page: Page, description: string) => page.getByTestId('transaction-card').filter({ hasText: description });
 const banner = (page: Page) => page.getByTestId('offline-banner');
@@ -194,7 +194,7 @@ test.describe('uso sem internet', () => {
     await expect(rejected).toContainText('Farmácia');
     await expect(rejected).toContainText(/inativ/i);
 
-    await page.getByRole('button', { name: 'Descartar Farmácia' }).click();
+    await chooseAction(page, 'Farmácia', 'Descartar');
     await expect(page.getByRole('alertdialog')).toContainText('O lançamento ainda não enviado será perdido');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Descartar lançamento' }).click();
     await expect(page.getByText('Nenhuma pendência')).toBeVisible();

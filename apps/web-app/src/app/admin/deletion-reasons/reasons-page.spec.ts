@@ -81,6 +81,27 @@ describe('ReasonsPage', () => {
     fixture.detectChanges();
   }
 
+  function openActionMenu(fixture: { detectChanges(): void }, el: HTMLElement, label: string): HTMLElement {
+    const expected = `Ações para ${label}`;
+    const trigger = Array.from(el.querySelectorAll<HTMLButtonElement>('gef-action-menu button[aria-label]')).find(
+      (b) => b.getAttribute('aria-label') === expected,
+    );
+    if (!trigger) throw new Error(`Menu de ações para "${label}" não encontrado`);
+    trigger.click();
+    fixture.detectChanges();
+    return el.querySelector('[role="menu"]') as HTMLElement;
+  }
+
+  function chooseAction(fixture: { detectChanges(): void }, el: HTMLElement, label: string, action: string): void {
+    const menu = openActionMenu(fixture, el, label);
+    const item = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === action,
+    );
+    if (!item) throw new Error(`Ação "${action}" não encontrada para "${label}"`);
+    item.click();
+    fixture.detectChanges();
+  }
+
   it('lista motivos de exclusão identificando os iniciais e seus status', async () => {
     const { el } = await setup();
 
@@ -94,12 +115,13 @@ describe('ReasonsPage', () => {
   });
 
   it('não possui botão de exclusão física na tabela de motivos', async () => {
-    const { el } = await setup();
+    const { fixture, el } = await setup();
 
-    const deleteButtons = Array.from(el.querySelectorAll('button')).filter(
-      (b) => b.textContent?.toLowerCase().includes('excluir') || b.getAttribute('data-testid')?.includes('delete'),
-    );
-    expect(deleteButtons).toHaveLength(0);
+    for (const reason of mockReasons) {
+      const menu = openActionMenu(fixture, el, reason.name);
+      const labels = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((b) => b.textContent?.trim().toLowerCase() ?? '');
+      expect(labels.some((l) => l.includes('excluir'))).toBe(false);
+    }
   });
 
   it('cria novo motivo com sucesso através do modal', async () => {
@@ -150,8 +172,7 @@ describe('ReasonsPage', () => {
 
     (el.querySelector('[data-testid="modal-cancel-btn"]') as HTMLButtonElement).click();
     fixture.detectChanges();
-    (el.querySelectorAll('[data-testid="edit-reason-btn"]')[0] as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Solicitação do titular (LGPD)', 'Editar');
     expect(el.querySelector('.gef-sheet')?.getAttribute('aria-label')).toBe('Editar motivo de exclusão');
   });
 
@@ -177,9 +198,7 @@ describe('ReasonsPage', () => {
     );
     const { fixture, el } = await setup();
 
-    const editBtns = el.querySelectorAll('[data-testid="edit-reason-btn"]');
-    (editBtns[0] as HTMLButtonElement).click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Solicitação do titular (LGPD)', 'Editar');
 
     const nameInput = el.querySelector('[data-testid="input-reason-name"]') as HTMLInputElement;
     expect(nameInput.value).toBe('Solicitação do titular (LGPD)');
@@ -202,9 +221,7 @@ describe('ReasonsPage', () => {
     deactivateMock.mockReturnValue(of(undefined));
     const { fixture, el } = await setup();
 
-    const deactBtn = el.querySelector('[data-testid="deactivate-reason-btn"]') as HTMLButtonElement;
-    deactBtn.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Solicitação do titular (LGPD)', 'Desativar');
 
     expect(deactivateMock).toHaveBeenCalledWith(1);
     expect(toastMock).toHaveBeenCalledWith('Motivo de exclusão desativado.');
@@ -214,9 +231,7 @@ describe('ReasonsPage', () => {
     activateMock.mockReturnValue(of(undefined));
     const { fixture, el } = await setup();
 
-    const actBtn = el.querySelector('[data-testid="activate-reason-btn"]') as HTMLButtonElement;
-    actBtn.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Motivo customizado inativo', 'Reativar');
 
     expect(activateMock).toHaveBeenCalledWith(5);
     expect(toastMock).toHaveBeenCalledWith('Motivo de exclusão reativado com sucesso.');
@@ -234,9 +249,7 @@ describe('ReasonsPage', () => {
     );
     const { fixture, el } = await setup();
 
-    const deactBtn = el.querySelector('[data-testid="deactivate-reason-btn"]') as HTMLButtonElement;
-    deactBtn.click();
-    fixture.detectChanges();
+    chooseAction(fixture, el, 'Solicitação do titular (LGPD)', 'Desativar');
 
     expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('Ao menos um motivo'));
   });
