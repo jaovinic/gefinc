@@ -1,13 +1,14 @@
 import { inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
 import { InvitationAccept, authGuard } from '@gefinc/ui-shared';
-import { ForgotPasswordPage, LoginPage, RegisterPage } from './auth/auth-pages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './auth/auth-pages';
 import { HomePage } from './home/home.page';
 import { MobileShell } from './shell/mobile-shell';
 
 /**
  * Rotas públicas (login, cadastro, recuperação de senha), o novo lançamento em tela cheia e a área
- * autenticada dentro da casca com barra de abas. O link de redefinição de senha abre no web.
+ * autenticada dentro da casca com barra de abas. O link de redefinição de senha aponta para o web, mas
+ * a regra de redirect do Cloudflare leva o celular para cá: `reset-password` precisa existir fora do guard.
  */
 export const appRoutes: Route[] = [
   { path: 'login', component: LoginPage },
@@ -15,6 +16,7 @@ export const appRoutes: Route[] = [
   { path: 'invitations/:token', component: InvitationAccept },
   { path: 'convite/:token', redirectTo: 'invitations/:token' },
   { path: 'forgot-password', component: ForgotPasswordPage },
+  { path: 'reset-password', component: ResetPasswordPage },
   { path: 'privacidade', loadComponent: () => import('./auth/privacy.page').then((m) => m.PrivacyPage) },
   { path: 'novo', loadComponent: () => import('./new-entry/new-entry.page').then((m) => m.NewEntryPage), canActivate: [authGuard] },
   // Endereços antigos (atalhos e lembretes já gravados) levam ao novo lançamento na natureza certa.

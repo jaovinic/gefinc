@@ -1,5 +1,5 @@
-import { Component } from '@angular/core';
-import { ForgotPassword, Login, Register } from '@gefinc/ui-shared';
+import { Component, input } from '@angular/core';
+import { ForgotPassword, Login, Register, ResetPassword } from '@gefinc/ui-shared';
 
 /** Páginas que apenas envolvem as telas de acesso compartilhadas com o web em uma tela rolável. */
 @Component({
@@ -22,3 +22,13 @@ export class RegisterPage {}
   template: '<div class="gef-screen"><gef-forgot-password /></div>',
 })
 export class ForgotPasswordPage {}
+
+/** Destino do link do e-mail de recuperação: o `?token=` chega à tela compartilhada pela ligação de parâmetros da rota. */
+@Component({
+  selector: 'gef-reset-password-page',
+  imports: [ResetPassword],
+  template: '<div class="gef-screen"><gef-reset-password [token]="token()" /></div>',
+})
+export class ResetPasswordPage {
+  readonly token = input<string>();
+}
