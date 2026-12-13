@@ -5,6 +5,8 @@ import type { InvitationPreview } from '@gefinc/core-models';
 import { AuthApi, SessionService, messageFor, passwordPolicyValidator, toProblem } from '../../api';
 import { switchMap } from 'rxjs';
 import { AuthCard } from '../auth-card';
+import { PasswordField } from '../../password-field/password-field';
+import { PasswordLength, PasswordMatch } from '../../password-field/password-hints';
 
 function samePassword(group: AbstractControl): ValidationErrors | null {
   return group.get('password')?.value === group.get('confirm')?.value ? null : { mismatch: true };
@@ -12,7 +14,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'gef-invitation-accept',
-  imports: [ReactiveFormsModule, RouterLink, AuthCard],
+  imports: [ReactiveFormsModule, RouterLink, AuthCard, PasswordField, PasswordLength, PasswordMatch],
   template: `
     <gef-auth-card heading="Aceitar convite">
       @if (loading()) {
@@ -48,8 +50,10 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
             </div>
             <div>
               <label class="gef-label" for="password">Senha</label>
-              <input id="password" class="gef-input" type="password" autocomplete="new-password" formControlName="password" />
-              <p class="mt-1 text-caption text-gefinc-muted">Mínimo de 10 caracteres.</p>
+              <gef-password-field>
+                <input id="password" class="gef-input" type="password" autocomplete="new-password" formControlName="password" />
+              </gef-password-field>
+              <gef-password-length [value]="form.controls.password.value" />
               @if (form.controls.password.touched && form.controls.password.errors?.['passwordPolicy']; as reason) {
                 <p class="gef-field-error" data-testid="password-error">{{ reason }}</p>
               }
@@ -59,7 +63,10 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
             </div>
             <div>
               <label class="gef-label" for="confirm">Confirme a senha</label>
-              <input id="confirm" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+              <gef-password-field>
+                <input id="confirm" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+              </gef-password-field>
+              <gef-password-match [value]="form.controls.password.value" [confirm]="form.controls.confirm.value" />
               @if (form.controls.confirm.touched && form.errors?.['mismatch']) {
                 <p class="gef-field-error" data-testid="confirm-error">As senhas não conferem.</p>
               }

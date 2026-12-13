@@ -480,11 +480,11 @@ table td {
     @apply left-5 bg-gefinc-primary;
   }
   .gef-label {
-    @apply mb-1 block text-caption font-medium text-gefinc-muted;
+    @apply mb-1 block text-body-base font-medium text-gefinc-muted;
   }
   /* 16 px no celular: abaixo disso o iOS dá zoom ao focar o campo e a tela "pula". */
   .gef-input {
-    @apply min-h-11 w-full rounded-lg border border-gefinc-border px-3 py-2 text-base text-gefinc-text outline-none placeholder:text-gefinc-muted focus:border-gefinc-focus md:text-body-base;
+    @apply min-h-11 w-full rounded-lg border border-gefinc-field-border px-3 py-2 text-base text-gefinc-text outline-none placeholder:text-gefinc-muted focus:border-gefinc-focus md:text-body-base;
     background-color: var(--glass-bg);
   }
   .gef-input[aria-invalid='true'] {
@@ -492,7 +492,7 @@ table td {
   }
   /* Invólucro do campo de valor (R$ + número): o contorno neutro aparece quando o campo interno tem foco. */
   .gef-money-field {
-    @apply flex min-h-11 items-stretch rounded-lg border border-gefinc-border px-3;
+    @apply flex min-h-11 items-stretch rounded-lg border border-gefinc-field-border px-3;
     background-color: var(--glass-bg);
   }
   .gef-money-field:focus-within {
@@ -512,6 +512,32 @@ table td {
   .gef-segment[data-tone='danger']:has(input:checked) {
     @apply border-gefinc-danger bg-gefinc-danger/10 text-gefinc-danger;
   }
+  /* Campo de senha com o botão de ver/ocultar (gef-password-field): o texto não passa por baixo do botão. */
+  .gef-password-field {
+    @apply relative block;
+  }
+  .gef-password-field > .gef-input {
+    @apply pr-12;
+  }
+  .gef-password-toggle {
+    @apply absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-lg text-gefinc-muted transition-colors hover:text-gefinc-text active:text-gefinc-text;
+  }
+  /* O Edge tem o próprio botão de revelar: sem isto apareceriam dois. */
+  .gef-password-field > input::-ms-reveal {
+    display: none;
+  }
+  /* Destaques de marca: o saldo geral e o cartão das telas públicas, com o gradiente Aurora bem discreto. */
+  .gef-kpi-hero {
+    background-image: linear-gradient(135deg, var(--aurora-a), var(--aurora-b) 55%, transparent);
+  }
+  .gef-auth-panel {
+    @apply relative overflow-hidden;
+  }
+  .gef-auth-panel::before {
+    content: '';
+    @apply absolute inset-x-0 top-0 h-1;
+    background: var(--gradient-aurora);
+  }
   .gef-input:disabled {
     @apply cursor-not-allowed opacity-60;
   }
@@ -526,6 +552,10 @@ table td {
   .gef-btn-secondary {
     @apply min-h-11 rounded-lg border border-gefinc-border px-4 py-2.5 text-body-base font-semibold text-gefinc-text transition-[transform,background-color] hover:border-gefinc-primary active:scale-[0.98] active:bg-gefinc-bg disabled:opacity-50 disabled:active:scale-100;
     background-color: var(--glass-bg);
+  }
+  /* Ação de um estado vazio: é o próximo passo da tela, então leva a tinta da marca em vez do botão neutro. */
+  .gef-empty-actions .gef-btn-secondary {
+    @apply border-gefinc-primary/50 bg-gefinc-primary/10 text-gefinc-primary hover:border-gefinc-primary;
   }
   /* Botão só com ícone (fechar, mês anterior/próximo): alvo de toque de 44 px. */
   .gef-icon-btn {

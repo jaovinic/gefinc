@@ -7,6 +7,8 @@ import { GlassToggle } from '../../theme/glass-toggle';
 import { ThemeToggle } from '../../theme/theme-toggle';
 import { Avatar } from '../avatar/avatar';
 import { DeleteAccount } from '../delete-account/delete-account';
+import { PasswordField } from '../../password-field/password-field';
+import { PasswordLength, PasswordMatch } from '../../password-field/password-hints';
 
 function samePassword(group: AbstractControl): ValidationErrors | null {
   return group.get('newPassword')?.value === group.get('confirm')?.value ? null : { mismatch: true };
@@ -18,7 +20,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
  */
 @Component({
   selector: 'gef-profile-page',
-  imports: [Avatar, DeleteAccount, GlassToggle, Icon, ReactiveFormsModule, RouterLink, ThemeToggle],
+  imports: [Avatar, DeleteAccount, GlassToggle, Icon, ReactiveFormsModule, RouterLink, ThemeToggle, PasswordField, PasswordLength, PasswordMatch],
   template: `
     <section class="mx-auto max-w-2xl space-y-6">
       <h1 class="text-title-lg font-bold">Minha conta</h1>
@@ -86,7 +88,9 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
           }
           <div>
             <label class="gef-label" for="current-password">Senha atual</label>
-            <input id="current-password" class="gef-input" type="password" autocomplete="current-password" formControlName="currentPassword" />
+            <gef-password-field>
+              <input id="current-password" class="gef-input" type="password" autocomplete="current-password" formControlName="currentPassword" />
+            </gef-password-field>
             @if (passwordForm.controls.currentPassword.touched && passwordForm.controls.currentPassword.invalid) {
               <p class="gef-field-error">Informe a senha atual.</p>
             }
@@ -96,8 +100,10 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
           </div>
           <div>
             <label class="gef-label" for="new-password">Nova senha</label>
-            <input id="new-password" class="gef-input" type="password" autocomplete="new-password" formControlName="newPassword" />
-            <p class="mt-1 text-caption text-gefinc-muted">Mínimo de 10 caracteres.</p>
+            <gef-password-field>
+              <input id="new-password" class="gef-input" type="password" autocomplete="new-password" formControlName="newPassword" />
+            </gef-password-field>
+            <gef-password-length [value]="passwordForm.controls.newPassword.value" />
             @if (passwordForm.controls.newPassword.touched && passwordForm.controls.newPassword.errors?.['passwordPolicy']; as reason) {
               <p class="gef-field-error">{{ reason }}</p>
             }
@@ -107,7 +113,10 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
           </div>
           <div>
             <label class="gef-label" for="confirm-password">Confirme a nova senha</label>
-            <input id="confirm-password" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+            <gef-password-field>
+              <input id="confirm-password" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+            </gef-password-field>
+            <gef-password-match [value]="passwordForm.controls.newPassword.value" [confirm]="passwordForm.controls.confirm.value" />
             @if (passwordForm.controls.confirm.touched && passwordForm.errors?.['mismatch']) {
               <p class="gef-field-error">As senhas não conferem.</p>
             }

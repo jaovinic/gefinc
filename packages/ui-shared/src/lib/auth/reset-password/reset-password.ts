@@ -3,6 +3,8 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Va
 import { RouterLink } from '@angular/router';
 import { AuthApi, messageFor, passwordPolicyValidator, toProblem } from '../../api';
 import { AuthCard } from '../auth-card';
+import { PasswordField } from '../../password-field/password-field';
+import { PasswordLength, PasswordMatch } from '../../password-field/password-hints';
 
 function samePassword(group: AbstractControl): ValidationErrors | null {
   return group.get('password')?.value === group.get('confirm')?.value ? null : { mismatch: true };
@@ -10,7 +12,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'gef-reset-password',
-  imports: [ReactiveFormsModule, RouterLink, AuthCard],
+  imports: [ReactiveFormsModule, RouterLink, AuthCard, PasswordField, PasswordLength, PasswordMatch],
   template: `
     <gef-auth-card heading="Criar nova senha">
       @if (done()) {
@@ -29,15 +31,20 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
         <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-3 sm:space-y-4" novalidate>
           <div>
             <label class="gef-label" for="password">Nova senha</label>
-            <input id="password" class="gef-input" type="password" autocomplete="new-password" formControlName="password" />
-            <p class="mt-1 text-caption text-gefinc-muted">Mínimo de 10 caracteres.</p>
+            <gef-password-field>
+              <input id="password" class="gef-input" type="password" autocomplete="new-password" formControlName="password" />
+            </gef-password-field>
+            <gef-password-length [value]="form.controls.password.value" />
             @if (form.controls.password.touched && form.controls.password.errors?.['passwordPolicy']; as reason) {
               <p class="gef-field-error">{{ reason }}</p>
             }
           </div>
           <div>
             <label class="gef-label" for="confirm">Confirme a nova senha</label>
-            <input id="confirm" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+            <gef-password-field>
+              <input id="confirm" class="gef-input" type="password" autocomplete="new-password" formControlName="confirm" />
+            </gef-password-field>
+            <gef-password-match [value]="form.controls.password.value" [confirm]="form.controls.confirm.value" />
             @if (form.controls.confirm.touched && form.errors?.['mismatch']) {
               <p class="gef-field-error">As senhas não conferem.</p>
             }

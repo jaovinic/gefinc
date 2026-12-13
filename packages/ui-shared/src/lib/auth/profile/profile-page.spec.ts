@@ -85,7 +85,7 @@ describe('ProfilePage (Minha conta)', () => {
     fixture.detectChanges();
 
     expect(el.textContent).toContain('As senhas não conferem.');
-    expect(el.querySelector('#new-password')?.parentElement?.querySelector('.gef-field-error')).not.toBeNull();
+    expect(el.querySelector('#new-password')?.closest('div')?.querySelector('.gef-field-error')).not.toBeNull();
   });
 
   it('troca a senha, adota a sessão nova e limpa o formulário', async () => {

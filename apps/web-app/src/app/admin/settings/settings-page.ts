@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ConfirmDialog, ErrorView, Icon, LoadingView, NoticeService, isOfflineProblem, messageFor, toProblem } from '@gefinc/ui-shared';
+import { ConfirmDialog, ErrorView, Icon, LoadingView, NoticeService, isOfflineProblem, messageFor, toProblem, PasswordField } from '@gefinc/ui-shared';
 import { AdminApi, type EditableParameter, type ReadOnlyParameter } from '../admin.api';
 import { formatAdminDateTime } from '../admin-format';
 
 @Component({
   selector: 'gef-settings-page',
-  imports: [ConfirmDialog, ErrorView, FormsModule, Icon, LoadingView],
+  imports: [ConfirmDialog, ErrorView, FormsModule, Icon, LoadingView, PasswordField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="space-y-6" aria-labelledby="settings-heading">
@@ -202,15 +202,17 @@ import { formatAdminDateTime } from '../admin-format';
 
         <div>
           <label class="gef-label" for="admin-password-input">Sua senha de administrador</label>
-          <input
-            id="admin-password-input"
-            class="gef-input"
-            type="password"
-            data-testid="admin-password-input"
-            autocomplete="current-password"
-            [ngModel]="adminPassword()"
-            (ngModelChange)="adminPassword.set($event)"
-          />
+          <gef-password-field>
+            <input
+              id="admin-password-input"
+              class="gef-input"
+              type="password"
+              data-testid="admin-password-input"
+              autocomplete="current-password"
+              [ngModel]="adminPassword()"
+              (ngModelChange)="adminPassword.set($event)"
+            />
+          </gef-password-field>
         </div>
       </div>
     </gef-confirm-dialog>

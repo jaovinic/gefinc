@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, input, output, signal } from '@angular/core';
-import { ConfirmDialog } from '@gefinc/ui-shared';
+import { ConfirmDialog, PasswordField } from '@gefinc/ui-shared';
 
 /** Limite do motivo informado pelo administrador (igual ao do contrato e da auditoria). */
 export const REASON_MAX_LENGTH = 500;
@@ -21,7 +21,7 @@ let nextId = 0;
  */
 @Component({
   selector: 'gef-action-dialog',
-  imports: [ConfirmDialog],
+  imports: [ConfirmDialog, PasswordField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <gef-confirm-dialog
@@ -62,17 +62,19 @@ let nextId = 0;
       @if (requirePassword()) {
         <div class="mt-3">
           <label class="gef-label" [attr.for]="passwordId">Sua senha, para confirmar</label>
-          <input
-            class="gef-input"
-            type="password"
-            autocomplete="current-password"
-            data-testid="action-password"
-            [id]="passwordId"
-            [attr.aria-invalid]="passwordInvalid() ? 'true' : null"
-            [attr.aria-describedby]="passwordInvalid() ? passwordErrorId : null"
-            [value]="password()"
-            (input)="onPassword($event)"
-          />
+          <gef-password-field>
+            <input
+              class="gef-input"
+              type="password"
+              autocomplete="current-password"
+              data-testid="action-password"
+              [id]="passwordId"
+              [attr.aria-invalid]="passwordInvalid() ? 'true' : null"
+              [attr.aria-describedby]="passwordInvalid() ? passwordErrorId : null"
+              [value]="password()"
+              (input)="onPassword($event)"
+            />
+          </gef-password-field>
           @if (passwordInvalid()) {
             <p class="gef-field-error" [id]="passwordErrorId" data-testid="password-error">Informe sua senha.</p>
           }

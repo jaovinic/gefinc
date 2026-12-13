@@ -13,7 +13,7 @@ import { ThemeToggle } from '../theme/theme-toggle';
   template: `
     <div class="relative flex min-h-screen items-center justify-center p-4" [class]="clearToggle() ? clearClasses : ''">
       <gef-theme-toggle class="absolute right-4 top-[calc(env(safe-area-inset-top)+0.5rem)] z-10" variant="icon" />
-      <section class="gef-glass-strong w-full max-w-md rounded-2xl p-4 sm:p-8">
+      <section class="gef-glass-strong gef-auth-panel w-full max-w-md rounded-2xl p-4 sm:p-8">
         <ng-content select="[cardTop]" />
         <gef-logo class="mb-3 sm:mb-5" variant="full" [size]="40" />
         <h1 class="mb-4 text-title-lg font-bold text-gefinc-text sm:mb-6">{{ heading() }}</h1>
