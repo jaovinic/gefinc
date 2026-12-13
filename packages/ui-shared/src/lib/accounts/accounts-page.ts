@@ -12,12 +12,13 @@ import { Viewport } from '../viewport/viewport';
 import { AccountBadge } from './account-badge';
 import { ACCOUNT_TYPE_LABELS, AccountForm, HOLDER_LABELS } from './account-form';
 import { canTransfer, holdsBalance, transferableAccounts } from './account-rules';
+import { Icon } from '../icons/icon';
 import { blockedAccountMessage } from './account-usage';
 
 /** Cadastro de contas bancárias, dinheiro e cartões de crédito (FR-011 a FR-013). */
 @Component({
   selector: 'gef-accounts-page',
-  imports: [AccountBadge, AccountForm, ActionMenu, BalanceValue, ConfirmDialog, EmptyView, ErrorView, LoadingView, NgTemplateOutlet, Sheet, TransferForm],
+  imports: [AccountBadge, AccountForm, ActionMenu, BalanceValue, ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NgTemplateOutlet, Sheet, TransferForm],
   template: `
     <section class="space-y-4">
       <header class="space-y-3">
@@ -26,40 +27,23 @@ import { blockedAccountMessage } from './account-usage';
           <div class="flex flex-wrap items-stretch justify-end gap-2 sm:items-center sm:justify-end" data-testid="accounts-header-actions">
             <button
               type="button"
-              class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center text-center sm:flex-none sm:basis-auto"
+              class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center gap-2 text-center sm:flex-none sm:basis-auto"
               data-testid="transfer-button"
               [disabled]="!canTransferAny()"
               [attr.aria-describedby]="canTransferAny() ? null : 'transfer-hint'"
               (click)="startTransfer()"
-            >Transferir</button>
+            ><gef-icon name="transfer" [size]="18" />Transferir</button>
             <button
               type="button"
-              class="gef-btn-secondary inline-flex flex-1 basis-[8.5rem] items-center justify-center text-center sm:flex-none sm:basis-auto"
+              class="gef-btn-primary inline-flex w-auto flex-1 basis-[8.5rem] items-center justify-center gap-2 text-center sm:flex-none sm:basis-auto"
               (click)="startCreate()"
-            >Nova conta</button>
+            ><gef-icon name="plus" [size]="18" />Nova conta</button>
           </div>
         </div>
         @if (!loading() && !loadError() && !canTransferAny()) {
           <p id="transfer-hint" class="text-caption text-gefinc-muted" data-testid="transfer-hint">Para transferir, cadastre pelo menos duas contas bancárias ou de dinheiro ativas.</p>
         }
       </header>
-
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <label class="gef-switch-row self-start sm:self-auto">
-          <input type="checkbox" class="gef-switch" [checked]="showInactive()" (change)="toggleInactive($event)" />
-          <span>Mostrar inativas</span>
-        </label>
-        @if (showHolderFilter()) {
-          <div class="flex gap-2" role="radiogroup" aria-label="Filtrar por titular" data-field="holderFilter">
-            @for (option of holderFilters; track option.value) {
-              <label class="gef-segment px-2 text-center text-caption leading-tight sm:text-body-base">
-                <input type="radio" name="holderFilter" [checked]="holderFilter() === option.value" (change)="holderFilter.set(option.value)" />
-                <span>{{ option.label }}</span>
-              </label>
-            }
-          </div>
-        }
-      </div>
 
       @if (message(); as text) {
         <p class="gef-alert-error" role="alert">{{ text }}</p>
@@ -70,6 +54,24 @@ import { blockedAccountMessage } from './account-usage';
           <button type="button" class="gef-btn-secondary" (click)="loadBalances()">Tentar novamente</button>
         </div>
       }
+
+      <div [class]="viewport.compact() ? 'space-y-4' : 'overflow-hidden rounded-xl border border-gefinc-border'" data-testid="accounts-list">
+      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between" [class]="viewport.compact() ? '' : 'border-b border-gefinc-border px-4 py-3'">
+        @if (showHolderFilter()) {
+          <div class="flex gap-1 rounded-xl border border-gefinc-border p-1 sm:ml-auto" role="radiogroup" aria-label="Filtrar por titular" data-field="holderFilter">
+            @for (option of holderFilters; track option.value) {
+              <label class="gef-segment border-transparent px-1.5 text-center has-[:checked]:border-gefinc-primary sm:px-3 text-caption leading-tight sm:min-h-[2.125rem] sm:whitespace-nowrap sm:py-1 sm:text-body-base">
+                <input type="radio" name="holderFilter" [checked]="holderFilter() === option.value" (change)="holderFilter.set(option.value)" />
+                <span>{{ option.label }}</span>
+              </label>
+            }
+          </div>
+        }
+        <label class="gef-switch-row self-start sm:order-first sm:self-auto">
+          <input type="checkbox" class="gef-switch" [checked]="showInactive()" (change)="toggleInactive($event)" />
+          <span>Mostrar inativas</span>
+        </label>
+      </div>
 
       @if (loading()) {
         <gef-loading variant="list" message="Carregando contas…" />
@@ -92,56 +94,58 @@ import { blockedAccountMessage } from './account-usage';
                   <gef-account-badge [account]="account" [showBank]="true" />
                   <p class="mt-1 text-caption text-gefinc-muted">
                     {{ labels[account.type] }}
-                    @if (account.closingDay) {
-                      · Fecha dia {{ account.closingDay }} · vence dia {{ account.dueDay }}
-                    }
                   </p>
                 </div>
                 <div class="flex flex-col items-end gap-1">
                   <span [class]="account.active ? 'text-gefinc-primary' : 'text-gefinc-muted'">
                     {{ account.active ? 'Ativa' : 'Inativa' }}
                   </span>
-                  @if (excludedFromBalance(account)) {
-                    <span class="gef-badge border-gefinc-border text-gefinc-muted" data-testid="excluded-from-balance">Fora do Saldo Geral</span>
-                  }
                 </div>
               </div>
-              @if (hasBalance(account)) {
-                <p class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2" data-testid="account-balance">
-                  <span class="text-caption text-gefinc-muted">Saldo atual</span>
-                  @if (balanceOf(account); as value) {
-                    <gef-balance-value [value]="value" />
-                  } @else {
-                    <span class="text-gefinc-muted" data-testid="balance-pending">{{ balancesLoading() ? 'Carregando…' : '—' }}</span>
-                  }
-                </p>
-              }
-              <div class="mt-2 flex justify-end border-t border-gefinc-border pt-2">
-                <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
+              <div class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2">
+                @if (hasBalance(account)) {
+                  <p class="min-w-0" data-testid="account-balance">
+                    <span class="block text-caption text-gefinc-muted">Saldo atual</span>
+                    @if (balanceOf(account); as value) {
+                      <gef-balance-value [value]="value" />
+                    } @else {
+                      <span class="text-gefinc-muted" data-testid="balance-pending">{{ balancesLoading() ? 'Carregando…' : '—' }}</span>
+                    }
+                    @if (excludedFromBalance(account)) {
+                      <ng-container *ngTemplateOutlet="excludedTpl" />
+                    }
+                  </p>
+                }
+                @if (account.closingDay) {
+                  <p class="min-w-0 text-caption text-gefinc-muted">Fecha dia {{ account.closingDay }} · vence dia {{ account.dueDay }}</p>
+                }
+                <div class="ml-auto shrink-0">
+                  <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
+                </div>
               </div>
             </li>
           }
         </ul>
       } @else {
-        <div class="overflow-x-auto rounded-xl border border-gefinc-border">
+        <div class="overflow-x-auto">
           <table class="w-full text-left text-body-base">
             <thead class="bg-gefinc-surface text-caption uppercase text-gefinc-muted">
               <tr>
-                <th class="px-4 py-3">Nome</th>
-                <th class="px-4 py-3">Tipo</th>
-                <th class="px-4 py-3 text-right">Saldo atual</th>
-                <th class="px-4 py-3">Fechamento</th>
-                <th class="px-4 py-3">Vencimento</th>
-                <th class="px-4 py-3">Situação</th>
-                <th class="px-4 py-3 text-right">Ações</th>
+                <th class="px-3 py-3">Nome</th>
+                <th class="px-3 py-3">Tipo</th>
+                <th class="px-3 py-3 text-right">Saldo atual</th>
+                <th class="px-3 py-3">Fechamento</th>
+                <th class="px-3 py-3">Vencimento</th>
+                <th class="px-3 py-3">Situação</th>
+                <th class="px-3 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
               @for (account of visible(); track account.id) {
                 <tr class="border-t border-gefinc-border">
-                  <td class="max-w-72 px-4 py-3"><gef-account-badge [account]="account" [showBank]="true" /></td>
-                  <td class="px-4 py-3">{{ labels[account.type] }}</td>
-                  <td class="px-4 py-3 text-right" data-testid="account-balance">
+                  <td class="max-w-72 px-3 py-3"><gef-account-badge [account]="account" [showBank]="true" /></td>
+                  <td class="whitespace-nowrap px-3 py-3">{{ labels[account.type] }}</td>
+                  <td class="px-3 py-3 text-right" data-testid="account-balance">
                     @if (!hasBalance(account)) {
                       <span class="text-gefinc-muted">—</span>
                     } @else if (balanceOf(account); as value) {
@@ -149,22 +153,14 @@ import { blockedAccountMessage } from './account-usage';
                     } @else {
                       <span class="text-gefinc-muted" data-testid="balance-pending">{{ balancesLoading() ? 'Carregando…' : '—' }}</span>
                     }
+                    @if (excludedFromBalance(account)) {
+                      <ng-container *ngTemplateOutlet="excludedTpl" />
+                    }
                   </td>
-                  <td class="px-4 py-3">{{ account.closingDay ? 'dia ' + account.closingDay : '—' }}</td>
-                  <td class="px-4 py-3">{{ account.dueDay ? 'dia ' + account.dueDay : '—' }}</td>
-                  <td class="px-4 py-3">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      @if (account.active) {
-                        <span class="text-gefinc-primary">Ativa</span>
-                      } @else {
-                        <span class="text-gefinc-muted">Inativa</span>
-                      }
-                      @if (excludedFromBalance(account)) {
-                        <span class="gef-badge border-gefinc-border text-gefinc-muted" data-testid="excluded-from-balance">Fora do Saldo Geral</span>
-                      }
-                    </div>
-                  </td>
-                  <td class="px-4 py-2"><div class="flex justify-end">
+                  <td class="px-3 py-3">{{ account.closingDay ? 'dia ' + account.closingDay : '—' }}</td>
+                  <td class="px-3 py-3">{{ account.dueDay ? 'dia ' + account.dueDay : '—' }}</td>
+                  <td class="px-3 py-3" [class]="account.active ? 'text-gefinc-primary' : 'text-gefinc-muted'">{{ account.active ? 'Ativa' : 'Inativa' }}</td>
+                  <td class="px-3 py-2"><div class="flex justify-end">
                     <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
                   </div></td>
                 </tr>
@@ -173,6 +169,12 @@ import { blockedAccountMessage } from './account-usage';
           </table>
         </div>
       }
+      </div>
+      <ng-template #excludedTpl>
+        <span class="mt-0.5 flex items-center gap-1 whitespace-nowrap text-caption text-gefinc-muted" [class.justify-end]="!viewport.compact()" data-testid="excluded-from-balance">
+          <gef-icon name="eye-off" [size]="14" />Fora do Saldo Geral
+        </span>
+      </ng-template>
       <ng-template #actionsTpl let-account>
         <gef-action-menu
           [label]="'Ações para ' + account.name"

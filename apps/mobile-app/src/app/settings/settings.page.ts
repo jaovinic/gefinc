@@ -20,16 +20,16 @@ import { ReminderKindKey, RemindersService } from '../reminders/reminders.servic
         <p class="text-body-base text-gefinc-muted">
           Peça a digital ou o rosto para abrir o aplicativo e proteger seus dados financeiros se outra pessoa usar o aparelho.
         </p>
-        <label class="flex min-h-11 items-center justify-between gap-3">
-          <span>Bloquear o app com biometria</span>
+        <label class="gef-switch-row">
           <input
             type="checkbox"
             role="switch"
-            class="h-6 w-6"
+            class="gef-switch"
             aria-label="Bloquear o app com biometria"
             [checked]="prefs.lock().enabled"
             (change)="toggleLock($event)"
           />
+          <span>Bloquear o app com biometria</span>
         </label>
         <gef-select label="Bloquear depois de" [options]="timeoutOptions" [ngModel]="timeout()" (ngModelChange)="changeTimeout($event)" />
         @if (feedback(); as text) {
@@ -43,16 +43,16 @@ import { ReminderKindKey, RemindersService } from '../reminders/reminders.servic
           Avisos no aparelho antes das contas vencerem. O texto mostra só quantidade e tipo, sem valores nem nomes.
         </p>
         @for (kind of kinds; track kind.key) {
-          <label class="flex min-h-11 items-center justify-between gap-3">
-            <span>{{ kind.label }}</span>
+          <label class="gef-switch-row">
             <input
               type="checkbox"
               role="switch"
-              class="h-6 w-6"
+              class="gef-switch"
               [attr.aria-label]="kind.label"
               [checked]="prefs.reminders()[kind.key]"
               (change)="toggleReminder($event, kind.key)"
             />
+            <span>{{ kind.label }}</span>
           </label>
         }
         <gef-select label="Horário dos lembretes" [options]="hours" [ngModel]="prefs.reminders().hour" (ngModelChange)="changeHour($event)" />

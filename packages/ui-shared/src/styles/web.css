@@ -47,11 +47,13 @@
   .gef-sidenav[data-collapsed='true'] {
     @apply w-[4.5rem];
   }
+  /* Cabeçalho do menu e barra do topo têm a mesma altura (4,5rem): as duas linhas de baixo formam uma só. */
   .gef-sidenav-head {
-    @apply flex shrink-0 items-center justify-between gap-2 border-b border-gefinc-border p-4;
+    @apply flex h-18 shrink-0 items-center justify-between gap-2 border-b border-gefinc-border px-4;
   }
   .gef-sidenav[data-collapsed='true'] .gef-sidenav-head {
-    @apply flex-col gap-3 px-2;
+    /* Recolhido, logo e botão se empilham e passam dessa altura: sem linha, para não desencontrar da barra. */
+    @apply h-auto flex-col gap-3 border-b-0 px-2 pb-2 pt-3.5;
   }
   .gef-sidenav-toggle {
     @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gefinc-border text-gefinc-muted hover:border-gefinc-primary hover:text-gefinc-text;
@@ -100,7 +102,8 @@
   }
   /* Barra do topo: fixa ao rolar; em tela larga leva só o atalho Minha conta, à direita. */
   .gef-topbar {
-    @apply sticky top-0 z-30 flex items-center gap-3 border-b border-gefinc-border px-4 py-3 lg:px-6;
+    @apply sticky top-0 z-30 flex items-center gap-3 border-b border-gefinc-border px-4 lg:px-6;
+    @apply h-18;
     border-color: var(--glass-border);
   }
 }

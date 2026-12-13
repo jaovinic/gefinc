@@ -336,10 +336,6 @@ export const IMPACT_WAIT_MS = 3_000;
                     <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
                     {{ reference.category(tx.categoryId)?.name }}
                   </p>
-                  <gef-account-badge class="mt-2" [account]="accountOf(tx)" [showHolder]="false" />
-                  @if (tx.status === 'PAID' && tx.paidFromAccountId) {
-                    <p class="mt-1 text-caption text-gefinc-muted" data-testid="paid-from">Pago via {{ reference.accountName(tx.paidFromAccountId) }}</p>
-                  }
                 </div>
                 <div class="shrink-0 text-right">
                   <p class="financial-value flex items-center justify-end gap-1 font-bold" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
@@ -348,16 +344,24 @@ export const IMPACT_WAIT_MS = 3_000;
                   <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-bold uppercase" [class]="badge(tx).css"><gef-icon [name]="badge(tx).icon" [size]="12" />{{ badge(tx).label }}</span>
                 </div>
               </div>
-              @if (isLocal(tx)) {
-                <p class="mt-2 border-t border-gefinc-border pt-2 text-caption text-gefinc-warning">Pendente de envio</p>
-              } @else {
-                <div class="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-gefinc-border pt-2">
-                  @if (hasPendingChange(tx)) {
-                    <span class="mr-auto"><ng-container *ngTemplateOutlet="pendingChangeTpl" /></span>
+              <div class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2">
+                <div class="min-w-0 flex-1">
+                  <gef-account-badge [account]="accountOf(tx)" [showHolder]="false" />
+                  @if (tx.status === 'PAID' && tx.paidFromAccountId) {
+                    <p class="mt-1 text-caption text-gefinc-muted" data-testid="paid-from">Pago via {{ reference.accountName(tx.paidFromAccountId) }}</p>
                   }
-                  <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: tx }" />
+                  @if (isLocal(tx)) {
+                    <p class="mt-1 text-caption text-gefinc-warning">Pendente de envio</p>
+                  } @else if (hasPendingChange(tx)) {
+                    <span class="mt-1 block"><ng-container *ngTemplateOutlet="pendingChangeTpl" /></span>
+                  }
                 </div>
-              }
+                @if (!isLocal(tx)) {
+                  <div class="shrink-0">
+                    <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: tx }" />
+                  </div>
+                }
+              </div>
             </li>
           }
         </ul>
@@ -367,41 +371,40 @@ export const IMPACT_WAIT_MS = 3_000;
           <table class="w-full text-left text-body-base">
             <thead class="bg-gefinc-surface text-caption uppercase text-gefinc-muted">
               <tr>
-                <th class="px-4 py-3">Vencimento</th>
-                <th class="px-4 py-3">Descrição</th>
-                <th class="px-4 py-3">Categoria</th>
-                <th class="px-4 py-3">Conta</th>
-                <th class="px-4 py-3">Parcela</th>
-                <th class="px-4 py-3 text-right">Valor</th>
-                <th class="px-4 py-3">Status</th>
-                <th class="px-4 py-3 text-right">Ações</th>
+                <th class="px-3 py-3">Vencimento</th>
+                <th class="px-3 py-3">Descrição e categoria</th>
+                <th class="px-3 py-3">Conta</th>
+                <th class="px-3 py-3">Parcela</th>
+                <th class="px-3 py-3 text-right">Valor</th>
+                <th class="px-3 py-3">Status</th>
+                <th class="px-3 py-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody>
               @for (tx of items(); track tx.id) {
                 <tr class="border-t border-gefinc-border">
-                  <td class="px-4 py-3">{{ br(tx.dueDate) }}</td>
-                  <td class="px-4 py-3 font-medium">{{ tx.description }}</td>
-                  <td class="px-4 py-3">
-                    <span class="flex items-center gap-2">
-                      <span class="h-3 w-3 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
+                  <td class="px-3 py-3">{{ br(tx.dueDate) }}</td>
+                  <td class="min-w-48 px-3 py-3">
+                    <p class="font-medium">{{ tx.description }}</p>
+                    <p class="mt-0.5 flex items-center gap-2 text-caption text-gefinc-muted">
+                      <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
                       {{ reference.category(tx.categoryId)?.name }}
-                    </span>
+                    </p>
                   </td>
-                  <td class="max-w-56 px-4 py-3">
+                  <td class="max-w-56 px-3 py-3">
                     <gef-account-badge [account]="accountOf(tx)" [showHolder]="false" />
                     @if (tx.status === 'PAID' && tx.paidFromAccountId) {
                       <p class="mt-0.5 text-caption text-gefinc-muted" data-testid="paid-from">Pago via {{ reference.accountName(tx.paidFromAccountId) }}</p>
                     }
                   </td>
-                  <td class="px-4 py-3 text-gefinc-muted">{{ installmentLabel(tx) }}</td>
-                  <td class="financial-value whitespace-nowrap px-4 py-3 text-right" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
+                  <td class="px-3 py-3 text-gefinc-muted">{{ installmentLabel(tx) }}</td>
+                  <td class="financial-value whitespace-nowrap px-3 py-3 text-right" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
                     <span class="inline-flex items-center justify-end gap-1"><gef-icon [name]="isIncome(tx) ? 'arrow-up' : 'arrow-down'" [size]="14" />{{ signed(tx) }}</span>
                   </td>
-                  <td class="px-4 py-3">
-                    <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-bold uppercase" [class]="badge(tx).css"><gef-icon [name]="badge(tx).icon" [size]="12" />{{ badge(tx).label }}</span>
+                  <td class="px-3 py-3">
+                    <span class="inline-flex whitespace-nowrap items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-bold uppercase" [class]="badge(tx).css"><gef-icon [name]="badge(tx).icon" [size]="12" />{{ badge(tx).label }}</span>
                   </td>
-                  <td class="px-4 py-2"><div class="flex flex-wrap justify-end gap-2">
+                  <td class="px-3 py-2"><div class="flex flex-wrap justify-end gap-2">
                     @if (isLocal(tx)) {
                       <span class="text-caption text-gefinc-warning">Pendente de envio</span>
                     } @else {

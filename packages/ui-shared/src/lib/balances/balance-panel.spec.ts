@@ -120,7 +120,7 @@ describe('BalancePanel', () => {
     const list = el.querySelector('ul[aria-label="Saldo por conta"]') as HTMLElement;
     expect(list.className).toContain('divide-y');
     expect(list.className).toContain('sm:grid-cols-2');
-    expect(list.className).toContain('xl:grid-cols-3');
+    expect(list.className).toContain('2xl:grid-cols-3');
   });
 
   it('não tem o atalho "Gerenciar contas"', () => {
