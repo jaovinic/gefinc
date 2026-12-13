@@ -170,8 +170,7 @@ public class CashflowService {
       BigDecimal expense =
           expectedSums.getOrDefault(month.atDay(1) + "|" + CategoryType.EXPENSE, BigDecimal.ZERO);
       BigDecimal opening = running;
-      BigDecimal projectedEnd =
-          opening.add(pendingNetByMonth.getOrDefault(month, BigDecimal.ZERO));
+      BigDecimal projectedEnd = opening.add(pendingNetByMonth.getOrDefault(month, BigDecimal.ZERO));
       running = projectedEnd;
       result.add(
           new Month(
