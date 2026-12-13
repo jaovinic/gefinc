@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, chooseAction, newUser, openTab, signIn } from './support';
+import { apiGet, chooseAction, newUser, signIn, openFromMore } from './support';
 
 test.describe('contas bancárias PF e PJ no celular', () => {
   test('cadastra conta PF e PJ com ícone, filtra por titular e altera o titular', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
 
     for (const [name, holder, icon] of [['Itaú pessoal', 'Pessoa física', 'Casa'], ['Inter empresa', 'Pessoa jurídica', 'Maleta']]) {
       await page.getByRole('button', { name: 'Nova conta' }).first().click();

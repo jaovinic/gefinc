@@ -47,6 +47,7 @@ export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   ticket: [p('M2 9a3 3 0 0 1 0 6v3a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3a3 3 0 0 1 0-6V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2zM13 5v2M13 11v2M13 17v2')],
   logout: [p('M9 4H5v16h4M16 8l4 4-4 4M20 12H9')],
   menu: [p('M4 6h16M4 12h16M4 18h16')],
+  settings: [p('M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4')],
   close: [p('M6 6l12 12M18 6 6 18')],
   'chevron-left': [p('m15 6-6 6 6 6')],
   'chevron-right': [p('m9 6 6 6-6 6')],

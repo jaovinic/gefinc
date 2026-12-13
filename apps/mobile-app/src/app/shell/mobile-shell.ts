@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AccountChip, Icon, Logo, Sheet } from '@gefinc/ui-shared';
@@ -7,7 +7,6 @@ import { filter, map } from 'rxjs';
 import { LogoutAction } from '../core/logout';
 import { OfflineBanner } from '../offline/offline-banner';
 import { MaintenanceBanner } from './maintenance-banner';
-import { MoreMenu } from './more-menu';
 
 interface Tab {
   path: string;
@@ -24,29 +23,27 @@ const TABS: Tab[] = [
   { path: '/', label: 'Painel', exact: true, icon: 'dashboard' },
   { path: '/lancamentos', label: 'Lançamentos', exact: false, icon: 'list' },
   { path: '/faturas', label: 'Faturas', exact: false, icon: 'invoice' },
-  { path: '/contas', label: 'Contas', exact: false, icon: 'accounts' },
 ];
+
+/** O item Mais ocupa a posição seguinte às abas. */
+const MORE_INDEX = TABS.length;
+/** A tela Mais e as alcançadas por ela: nelas o indicador fica sobre o item. Minha conta tem o atalho no cabeçalho. */
+const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/categorias', '/configuracoes'];
 
 /**
  * Casca da área autenticada do app: cabeçalho com a marca e o atalho Minha conta (respeitando a barra
- * de status), conteúdo rolável e a ilha de navegação flutuante (respeitando a barra de gestos). O atalho
- * abre o menu Mais (fluxo de caixa, categorias, minha conta, aparência e sair). As telas entram como
+ * de status), conteúdo rolável e a ilha de navegação flutuante (respeitando a barra de gestos). O último
+ * item da ilha leva à tela Mais (contas, demais áreas, minha conta, configurações e sair). As telas entram como
  * rotas filhas; o lançamento rápido fica fora da casca, em tela cheia.
  */
 @Component({
   selector: 'gef-mobile-shell',
-  imports: [AccountChip, Icon, Logo, MaintenanceBanner, MoreMenu, OfflineBanner, RouterOutlet, RouterLink, RouterLinkActive, Sheet],
+  imports: [AccountChip, Icon, Logo, MaintenanceBanner, OfflineBanner, RouterOutlet, RouterLink, RouterLinkActive, Sheet],
   template: `
     <div class="gef-shell">
       <header class="gef-app-header">
         <gef-logo class="shrink-0" variant="full" [size]="28" />
-        <gef-account-chip
-          class="-my-2 ml-auto min-w-0"
-          mode="action"
-          [expanded]="moreOpen()"
-          [active]="onAccountPage()"
-          (activated)="moreOpen.set(true)"
-        />
+        <gef-account-chip class="-my-2 ml-auto min-w-0" link="/minha-conta" />
       </header>
       <gef-offline-banner />
       <gef-maintenance-banner />
@@ -73,11 +70,17 @@ const TABS: Tab[] = [
             <span class="gef-tab-label">{{ tab.label }}</span>
           </a>
         }
+        <a
+          class="gef-tab"
+          routerLink="/mais"
+          [class.gef-tab-active]="onMorePage()"
+          [attr.aria-current]="moreCurrent()"
+        >
+          <gef-icon name="menu" [size]="24" />
+          <span class="gef-tab-label">Mais</span>
+        </a>
       </nav>
     </div>
-    <gef-sheet heading="Mais" [open]="moreOpen()" (closed)="moreOpen.set(false)">
-      <gef-more-menu (navigated)="moreOpen.set(false)" />
-    </gef-sheet>
     <gef-sheet heading="Operações não enviadas" [open]="logout.confirming()" (closed)="logout.cancel()">
       <p class="mb-4 text-body-base">
         Você tem {{ logout.pending() }} {{ logout.pending() === 1 ? 'operação' : 'operações' }} que ainda não {{ logout.pending() === 1 ? 'foi enviada' : 'foram enviadas' }}.
@@ -95,14 +98,6 @@ export class MobileShell {
   protected readonly logout = inject(LogoutAction);
   private readonly router = inject(Router);
 
-  /** Menu Mais aberto (pelo atalho Minha conta do cabeçalho). */
-  protected readonly moreOpen = signal(false);
-
-  /** Aba ativa (`-1` em rotas fora das abas, como Categorias): posição do indicador de vidro da ilha. */
-  protected readonly activeIndex = signal(-1);
-  private readonly lastIndex = signal(0);
-  /** Fora das abas o indicador fica onde estava (some por opacidade), em vez de voltar à primeira. */
-  protected readonly shownIndex = computed(() => (this.activeIndex() >= 0 ? this.activeIndex() : this.lastIndex()));
   /** Liga a transição só depois da primeira posição, para o indicador não deslizar desde a primeira aba na partida. */
   protected readonly ready = signal(false);
   /** Ajuste de fonte muito grande: o WebView impõe um piso ao tamanho da letra e o rótulo não cabe na aba. */
@@ -115,8 +110,19 @@ export class MobileShell {
     ),
     { initialValue: this.router.url },
   );
-  /** A rota atual é Minha conta: o atalho fica destacado mesmo com o menu fechado. */
-  protected readonly onAccountPage = () => this.url().split(/[?#]/)[0] === '/minha-conta';
+  private readonly path = computed(() => this.url().split(/[?#]/)[0]);
+  protected readonly onMorePage = computed(() => MORE_PATHS.includes(this.path()));
+  /** `page` na própria tela Mais; nas telas alcançadas por ela o item fica só marcado como atual. */
+  protected readonly moreCurrent = computed(() => (this.path() === '/mais' ? 'page' : this.onMorePage() ? 'true' : null));
+  /** Aba cujo link casa com a rota (`-1` quando nenhuma casa). */
+  private readonly linkIndex = signal(-1);
+  /** Item ativo da ilha (`-1` em rotas fora dela, como Minha conta): posição do indicador de vidro. */
+  protected readonly activeIndex = computed(() => (this.linkIndex() >= 0 ? this.linkIndex() : this.onMorePage() ? MORE_INDEX : -1));
+  /** Fora da ilha o indicador fica onde estava (some por opacidade), em vez de voltar à primeira aba. */
+  protected readonly shownIndex = linkedSignal<number, number>({
+    source: this.activeIndex,
+    computation: (index, previous) => (index >= 0 ? index : (previous?.value ?? 0)),
+  });
 
   /**
    * Escala de texto do sistema (ajuste de fonte do Android): o WebView a aplica ao `font-size` da raiz, então
@@ -134,25 +140,28 @@ export class MobileShell {
   /** `isActiveChange` de cada aba: reaproveita o casamento de rotas do `routerLinkActive` (exato no Painel). */
   protected onActive(index: number, active: boolean): void {
     if (active) {
-      this.activeIndex.set(index);
-      this.lastIndex.set(index);
-      if (!this.ready()) {
-        const arm = () => this.ready.set(true);
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(arm);
-        } else {
-          setTimeout(arm, 0);
-        }
-      }
-    } else if (this.activeIndex() === index) {
-      this.activeIndex.set(-1);
+      this.linkIndex.set(index);
+    } else if (this.linkIndex() === index) {
+      this.linkIndex.set(-1);
+    }
+  }
+
+  private armTransition(): void {
+    const arm = () => this.ready.set(true);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(arm);
+    } else {
+      setTimeout(arm, 0);
     }
   }
 
   constructor() {
     this.publishTextScale();
-    // Qualquer navegação (inclusive voltar do sistema) fecha o menu.
-    const subscription = this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => this.moreOpen.set(false));
-    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
+    const armOnce = effect(() => {
+      if (this.activeIndex() >= 0) {
+        untracked(() => this.armTransition());
+        armOnce.destroy();
+      }
+    });
   }
 }

@@ -71,11 +71,16 @@ test.describe('leitura sem conexão (fase A)', () => {
     await installNativeDoubles(page, { network: { connected: false } });
     await signIn(page, user.email);
 
-    for (const tab of ['Lançamentos', 'Faturas', 'Contas']) {
-      await openTab(page, tab);
+    const assertOffline = async () => {
       await expect(offlineView(page).first()).toBeVisible();
       await expect(page.locator('main')).not.toContainText(/Nenhum lançamento|Nenhuma conta|Nenhum cartão|Fatura sem lançamentos/);
+    };
+    for (const tab of ['Lançamentos', 'Faturas']) {
+      await openTab(page, tab);
+      await assertOffline();
     }
+    await openFromMore(page, 'Contas e cartões');
+    await assertOffline();
     await openFromMore(page, 'Fluxo de caixa');
     await expect(offlineView(page)).toBeVisible();
   });
@@ -115,9 +120,10 @@ test.describe('leitura sem conexão (fase A)', () => {
     // usuário as visita com rede para o código existir; o que se verifica é a cópia do SEGUNDO usuário, que só passou pelo login.
     const first = await seed(request, false, 'Aluguel');
     await signIn(page, first.email);
-    for (const tab of ['Lançamentos', 'Faturas', 'Contas']) {
+    for (const tab of ['Lançamentos', 'Faturas']) {
       await openTab(page, tab);
     }
+    await openFromMore(page, 'Contas e cartões');
     await openFromMore(page, 'Fluxo de caixa');
     await openTab(page, 'Painel');
     await (await openMore(page)).getByRole('button', { name: 'Sair' }).click();
@@ -141,7 +147,7 @@ test.describe('leitura sem conexão (fase A)', () => {
     await expect(card(page, 'Aluguel')).toHaveCount(0);
     await openTab(page, 'Faturas');
     await expect(page.locator('p:text-is("Total da fatura") + p')).toHaveText('R$ 60,00');
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
     await expect(page.getByTestId('account-card')).toHaveCount(2);
     await expect(page.getByTestId('account-card').first()).toContainText('Itaú');
     await openFromMore(page, 'Fluxo de caixa');

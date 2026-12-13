@@ -80,8 +80,11 @@ test.describe('controles próprios: nada de lista, calendário ou seletor de cor
     await check('/contas > Nova conta');
     await page.keyboard.press('Escape');
     await page.goto('/minha-conta');
-    await expect(page.getByLabel('Bloquear depois de')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Minha conta', exact: true })).toBeVisible();
     await check('/minha-conta');
+    await page.goto('/configuracoes');
+    await expect(page.getByLabel('Horário dos lembretes')).toBeVisible();
+    await check('/configuracoes');
 
     expect(found).toEqual([]);
   });

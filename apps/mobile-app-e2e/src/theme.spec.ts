@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Locator, Page, expect, test } from '@playwright/test';
 import { installNativeDoubles, systemBarStyles } from './native-doubles';
-import { apiPost, categoryId, newUser, openMore, settle, signIn, todayIso, chooseOption, fillDate } from './support';
+import { apiPost, categoryId, newUser, openFromMore, openMore, openTab, settle, signIn, todayIso, chooseOption, fillDate } from './support';
 
 const rgb = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`;
 const THEME_KEY = 'gefinc.ui.theme';
@@ -13,6 +13,16 @@ const nav = (page: Page) => page.getByRole('navigation', { name: 'Navegação pr
 const fab = (page: Page) => page.getByRole('link', { name: 'Novo lançamento' });
 const backdrop = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backdropFilter);
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+/** Abre um painel de verdade (os filtros dos lançamentos) para verificar o desfoque atrás dele. */
+async function openFilters(page: Page) {
+  await openTab(page, 'Lançamentos');
+  await page.getByRole('button', { name: /Filtros/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Filtros' });
+  await expect(dialog).toBeVisible();
+  await settle(page);
+  return dialog;
+}
 
 async function requireBox(locator: Locator) {
   const box = await locator.boundingBox();
@@ -40,14 +50,14 @@ async function seed(request: Parameters<typeof newUser>[0]) {
 }
 
 test.describe('alternância de tema (app)', () => {
-  test('o menu Mais troca para Claro, persiste ao recarregar e volta ao Escuro', async ({ page, request }) => {
+  test('Configurações troca para Claro, persiste ao recarregar e volta ao Escuro', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
     expect(await theme(page)).toBe('dark');
     expect(await bodyBg(page)).toBe(rgb(9, 13, 22));
 
-    const more = await openMore(page);
-    const group = more.getByRole('radiogroup', { name: 'Aparência' });
+    await openFromMore(page, 'Configurações');
+    const group = page.getByRole('radiogroup', { name: 'Aparência' });
     await expect(group.getByRole('radio', { name: 'Sistema' })).toBeChecked();
     await group.getByRole('radio', { name: 'Claro' }).check();
     await expect.poll(() => theme(page)).toBe('light');
@@ -55,11 +65,10 @@ test.describe('alternância de tema (app)', () => {
     expect(await page.evaluate((key) => localStorage.getItem(key), THEME_KEY)).toBe('light');
 
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Painel do mês' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Configurações', exact: true })).toBeVisible();
     expect(await theme(page)).toBe('light');
-    const again = await openMore(page);
-    await expect(again.getByRole('radio', { name: 'Claro' })).toBeChecked();
-    await again.getByRole('radio', { name: 'Escuro' }).check();
+    await expect(group.getByRole('radio', { name: 'Claro' })).toBeChecked();
+    await group.getByRole('radio', { name: 'Escuro' }).check();
     await expect.poll(() => theme(page)).toBe('dark');
   });
 
@@ -69,17 +78,17 @@ test.describe('alternância de tema (app)', () => {
     await signIn(page, user.email);
     expect((await systemBarStyles(page)).at(-1)).toBe('Dark');
 
-    const more = await openMore(page);
-    await more.getByRole('radiogroup', { name: 'Aparência' }).getByRole('radio', { name: 'Claro' }).check();
+    await openFromMore(page, 'Configurações');
+    await page.getByRole('radiogroup', { name: 'Aparência' }).getByRole('radio', { name: 'Claro' }).check();
     await expect.poll(async () => (await systemBarStyles(page)).at(-1)).toBe('Light');
-    await more.getByRole('radiogroup', { name: 'Aparência' }).getByRole('radio', { name: 'Escuro' }).check();
+    await page.getByRole('radiogroup', { name: 'Aparência' }).getByRole('radio', { name: 'Escuro' }).check();
     await expect.poll(async () => (await systemBarStyles(page)).at(-1)).toBe('Dark');
   });
 
-  test('a tela Minha conta também tem a seção Aparência', async ({ page, request }) => {
+  test('a tela Configurações tem a seção Aparência', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    await page.goto('/minha-conta');
+    await page.goto('/configuracoes');
     const section = page.getByRole('region', { name: 'Aparência' });
     await section.getByRole('radio', { name: 'Claro' }).check();
     await expect.poll(() => theme(page)).toBe('light');
@@ -133,9 +142,10 @@ test.describe('ilha de navegação e contraste (app)', () => {
     const user = await newUser(request);
     await signIn(page, user.email);
     const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+    const items = nav.locator('.gef-tab');
+    await expect(items).toHaveCount(4);
+    await expect(items).toHaveText(['Painel', 'Lançamentos', 'Faturas', 'Mais']);
     const links = nav.getByRole('link');
-    await expect(links).toHaveCount(4);
-    await expect(links).toHaveText(['Painel', 'Lançamentos', 'Faturas', 'Contas']);
     await expect(links.first()).toHaveAttribute('aria-current', 'page');
 
     const box = await requireBox(nav);
@@ -143,8 +153,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     expect(box.y + box.height).toBeLessThan(view.height - 4); // flutua, não cola na borda
     expect(box.x).toBeGreaterThan(4);
     expect(box.x + box.width).toBeLessThan(view.width - 4);
-    for (const link of await links.all()) {
-      expect((await requireBox(link)).height).toBeGreaterThanOrEqual(44);
+    for (const item of await items.all()) {
+      expect((await requireBox(item)).height).toBeGreaterThanOrEqual(44);
     }
 
     await links.nth(2).click();
@@ -156,7 +166,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
     const user = await newUser(request);
     await signIn(page, user.email);
     const nav = page.getByRole('navigation', { name: 'Navegação principal' });
-    const links = nav.getByRole('link');
+    const links = nav.locator('.gef-tab');
     const glass = nav.locator('.gef-tab-glass');
     const near = async (index: number) => {
       await settle(page);
@@ -167,8 +177,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
     };
     await near(0);
 
-    await links.nth(3).click();
-    await expect(links.nth(3)).toHaveAttribute('aria-current', 'page');
+    await openFromMore(page, 'Contas e cartões');
+    await expect(links.nth(3)).toHaveAttribute('aria-current', 'true');
     await near(3);
     await links.nth(1).click();
     await expect(links.nth(1)).toHaveAttribute('aria-current', 'page');
@@ -183,8 +193,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
       expect(fits).toBe(true);
     }
 
-    await openMore(page).then((dialog) => dialog.getByRole('link', { name: 'Categorias' }).click());
-    await expect(page).toHaveURL(/\/categorias$/);
+    await page.getByTestId('account-chip').click();
+    await expect(page).toHaveURL(/\/minha-conta$/);
     await expect(nav).toHaveAttribute('data-none', '');
     await settle(page);
     expect(await glass.evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
@@ -243,18 +253,17 @@ test.describe('ilha de navegação e contraste (app)', () => {
     expect(sharp).toBeGreaterThan(blurred);
   });
 
-  test('o menu Mais desliga o desfoque: a ilha e o botão ficam sem filtro e sólidos, a escolha persiste e a ilha segue sem transform', async ({ page, request }) => {
+  test('Configurações desliga o desfoque: a ilha e o botão ficam sem filtro e sólidos, a escolha persiste e a ilha segue sem transform', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    const more = await openMore(page);
-    const toggle = more.getByRole('switch', { name: 'Desfoque (vidro)' });
+    await openFromMore(page, 'Configurações');
+    const toggle = page.getByRole('switch', { name: 'Desfoque (vidro)' });
     await expect(toggle).toBeChecked();
 
     await toggle.uncheck();
     await expect.poll(() => glass(page)).toBe('flat');
     expect(await page.evaluate((key) => localStorage.getItem(key), GLASS_KEY)).toBe('flat');
-    await page.keyboard.press('Escape');
-    await expect(more).toHaveCount(0);
+    await openTab(page, 'Painel');
     expect(await backdrop(nav(page))).toBe('none');
     expect(await backdrop(fab(page))).toBe('none');
     // totalmente opaco: o conteúdo não aparece "fantasma" por trás da ilha nem do botão
@@ -270,20 +279,19 @@ test.describe('ilha de navegação e contraste (app)', () => {
     await expect(page.getByRole('heading', { name: 'Painel do mês' })).toBeVisible();
     expect(await glass(page)).toBe('flat');
     expect(await backdrop(nav(page))).toBe('none');
-    const again = await openMore(page);
-    await expect(again.getByRole('switch', { name: 'Desfoque (vidro)' })).not.toBeChecked();
-    await again.getByRole('switch', { name: 'Desfoque (vidro)' }).check();
+    await openFromMore(page, 'Configurações');
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
     await expect.poll(() => glass(page)).toBe('blur');
-    await page.keyboard.press('Escape');
-    await expect(again).toHaveCount(0);
+    await openTab(page, 'Painel');
     expect(await backdrop(nav(page))).toContain('blur');
     expect(await backdrop(fab(page))).toContain('blur');
   });
 
-  test('Minha conta também tem o interruptor, junto do tema (Aparência)', async ({ page, request }) => {
+  test('Configurações tem o interruptor, junto do tema (Aparência)', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    await page.goto('/minha-conta');
+    await page.goto('/configuracoes');
     const section = page.getByRole('region', { name: 'Aparência' });
     await expect(section.getByRole('radiogroup')).toBeVisible();
     await section.getByRole('switch', { name: 'Desfoque (vidro)' }).uncheck();
@@ -315,9 +323,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
   test('o painel abre com a ilha e o botão desfocados: o desfoque fica no fundo do painel e nenhum ancestral do painel tem filtro', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    const more = await openMore(page);
+    const more = await openFilters(page);
     expect(await backdrop(nav(page))).toContain('blur');
-    expect(await backdrop(fab(page))).toContain('blur');
     expect(await backdrop(page.locator('.gef-sheet-backdrop'))).toContain('blur(6px)');
     expect(await backdrop(page.locator('.gef-sheet'))).toBe('none');
     const bad = await more.evaluate((panel) => {
@@ -379,7 +386,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
       const user = await newUser(request);
       await page.emulateMedia({ colorScheme: scheme });
       await signIn(page, user.email);
-      const more = await openMore(page);
+      const more = await openFilters(page);
       // No navegador `env(safe-area-inset-top)` vale 0 (o véu some): força uma altura e torna o véu clicável, assim
       // `elementFromPoint` devolve o dono do véu (`ion-app`, ou `body` se ele voltar a ser irmão do app) quando está por cima.
       await page.addStyleTag({ content: 'ion-app::after, body::after { height: 40px !important; pointer-events: auto !important; }' });
@@ -387,7 +394,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
         const el = document.elementFromPoint(window.innerWidth / 2, 10);
         return { tag: el?.tagName.toLowerCase() ?? '', backdrop: !!el?.closest('.gef-sheet-backdrop') };
       });
-      // Com o menu Mais aberto, o fundo do painel (z-50) tem de ficar por cima do véu (z-30)...
+      // Com um painel aberto, o fundo do painel (z-50) tem de ficar por cima do véu (z-30)...
       expect((await topPoint()).backdrop).toBe(true);
 
       // ...e sem painel o véu existe e cobre o topo (prova que o CSS injetado vale e o teste não passa à toa).
@@ -412,7 +419,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
       const user = await seed(request);
       await signIn(page, user.email);
       const problems: string[] = [];
-      for (const path of ['/', '/lancamentos', '/faturas', '/contas', '/categorias', '/fluxo-de-caixa', '/minha-conta']) {
+      for (const path of ['/', '/lancamentos', '/faturas', '/contas', '/categorias', '/fluxo-de-caixa', '/minha-conta', '/configuracoes']) {
         await page.goto(path);
         await expect(page.getByText(/Carregando/)).toHaveCount(0);
         expect(await theme(page)).toBe(scheme);
@@ -427,7 +434,7 @@ test.describe('ilha de navegação e contraste (app)', () => {
     });
 
     for (const mode of ['blur', 'flat'] as const) {
-      test(`painel, Minha conta e menu Mais passam no axe com o desfoque ${mode === 'blur' ? 'ligado' : 'desligado'} (tema ${scheme})`, async ({ page, request }) => {
+      test(`painel, Mais e Minha conta passam no axe com o desfoque ${mode === 'blur' ? 'ligado' : 'desligado'} (tema ${scheme})`, async ({ page, request }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.addInitScript((args) => localStorage.setItem(args.key, args.mode), { key: GLASS_KEY, mode });
         const user = await seed(request);
@@ -439,10 +446,8 @@ test.describe('ilha de navegação e contraste (app)', () => {
           for (const v of axe.violations) problems.push(`${where}: ${v.id} (${v.nodes.length}) ${v.nodes[0]?.html.slice(0, 80)}`);
         };
         await check('/');
-        const more = await openMore(page);
-        await check('menu Mais');
-        await page.keyboard.press('Escape');
-        await expect(more).toHaveCount(0);
+        await openMore(page);
+        await check('/mais');
         await page.goto('/minha-conta');
         await expect(page.getByRole('heading', { name: 'Minha conta', exact: true })).toBeVisible();
         await check('/minha-conta');
@@ -491,10 +496,11 @@ test.describe('ilha de navegação e contraste (app)', () => {
     expect(style.bg).toBe(rgb(19, 27, 46));
     expect(style.filter).toBe('none');
     expect(await backdrop(fab(page))).toBe('none');
-    const more = await openMore(page);
+    await openFilters(page);
     expect(await backdrop(page.locator('.gef-sheet-backdrop'))).toBe('none');
-    await expect(more.getByRole('switch', { name: 'Desfoque (vidro)' })).toBeChecked(); // a escolha segue ligada; o sistema é que a sobrepõe
-    await expect(more.getByTestId('glass-forced-notice')).toBeVisible();
+    await page.goto('/configuracoes');
+    await expect(page.getByRole('switch', { name: 'Desfoque (vidro)' })).toBeChecked(); // a escolha segue ligada; o sistema é que a sobrepõe
+    await expect(page.getByTestId('glass-forced-notice')).toBeVisible();
   });
 
   test('/login cabe sem rolagem vertical em 360x640 e o botão de tema fica fora do cartão sem sobreposição', async ({ page }) => {

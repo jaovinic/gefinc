@@ -21,7 +21,7 @@ test.describe('identidade visual Aurora FinTech (app)', () => {
     const user = await newUser(request);
     await signIn(page, user.email);
     await expect(page.locator('header gef-logo svg[aria-label="GEFINC"]')).toBeVisible();
-    const tabs = page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link');
+    const tabs = page.getByRole('navigation', { name: 'Navegação principal' }).locator('.gef-tab');
     await expect(tabs).toHaveCount(4);
     for (const tab of await tabs.all()) {
       await expect(tab.locator('gef-icon svg')).toBeVisible();

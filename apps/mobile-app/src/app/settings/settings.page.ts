@@ -1,41 +1,55 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Icon, ProfilePage, Select, type SelectOption } from '@gefinc/ui-shared';
-import { LogoutAction } from '../core/logout';
+import { Capacitor } from '@capacitor/core';
+import { GlassToggle, Icon, Select, ThemeToggle, type SelectOption } from '@gefinc/ui-shared';
 import { AppLockService } from '../lock/app-lock.service';
 import { DevicePreferences } from '../lock/device-preferences';
+import { nativeDoubles } from '../native/native-ports';
 import { ReminderKindKey, RemindersService } from '../reminders/reminders.service';
 
 /**
- * Minha conta: perfil e senha (compartilhados com o web), bloqueio por biometria, lembretes de vencimento,
- * sair e excluir a conta.
+ * Configurações do app: aparência (tema e desfoque), bloqueio por biometria (só no Android e no iOS) e
+ * lembretes de vencimento. O que é da conta fica em Minha conta.
  */
 @Component({
   selector: 'gef-settings-page',
-  imports: [FormsModule, Icon, ProfilePage, Select],
+  imports: [FormsModule, GlassToggle, Icon, Select, ThemeToggle],
   template: `
-    <gef-profile-page>
-      <section class="space-y-3 gef-card p-4" aria-labelledby="lock-title">
-        <h2 id="lock-title" class="flex items-center gap-2 text-title-md font-bold"><gef-icon name="shield" [size]="18" />Bloqueio por biometria</h2>
-        <p class="text-body-base text-gefinc-muted">
-          Peça a digital ou o rosto para abrir o aplicativo e proteger seus dados financeiros se outra pessoa usar o aparelho.
-        </p>
-        <label class="gef-switch-row">
-          <input
-            type="checkbox"
-            role="switch"
-            class="gef-switch"
-            aria-label="Bloquear o app com biometria"
-            [checked]="prefs.lock().enabled"
-            (change)="toggleLock($event)"
-          />
-          <span>Bloquear o app com biometria</span>
-        </label>
-        <gef-select label="Bloquear depois de" [options]="timeoutOptions" [ngModel]="timeout()" (ngModelChange)="changeTimeout($event)" />
-        @if (feedback(); as text) {
-          <p data-testid="lock-feedback" class="gef-alert-warning" role="status">{{ text }}</p>
-        }
+    <section class="mx-auto max-w-2xl space-y-6">
+      <h1 class="text-title-lg font-bold">Configurações</h1>
+
+      <section class="space-y-3 gef-card p-4" aria-labelledby="appearance-title">
+        <h2 id="appearance-title" class="text-title-md font-bold">Aparência</h2>
+        <p class="text-body-base text-gefinc-muted">Escolha o tema claro, o escuro ou siga o do seu aparelho.</p>
+        <gef-theme-toggle />
+        <div class="border-t border-gefinc-border pt-3">
+          <gef-glass-toggle />
+        </div>
       </section>
+
+      @if (showLock) {
+        <section class="space-y-3 gef-card p-4" aria-labelledby="lock-title">
+          <h2 id="lock-title" class="flex items-center gap-2 text-title-md font-bold"><gef-icon name="shield" [size]="18" />Bloqueio por biometria</h2>
+          <p class="text-body-base text-gefinc-muted">
+            Peça a digital ou o rosto para abrir o aplicativo e proteger seus dados financeiros se outra pessoa usar o aparelho.
+          </p>
+          <label class="gef-switch-row">
+            <input
+              type="checkbox"
+              role="switch"
+              class="gef-switch"
+              aria-label="Bloquear o app com biometria"
+              [checked]="prefs.lock().enabled"
+              (change)="toggleLock($event)"
+            />
+            <span>Bloquear o app com biometria</span>
+          </label>
+          <gef-select label="Bloquear depois de" [options]="timeoutOptions" [ngModel]="timeout()" (ngModelChange)="changeTimeout($event)" />
+          @if (feedback(); as text) {
+            <p data-testid="lock-feedback" class="gef-alert-warning" role="status">{{ text }}</p>
+          }
+        </section>
+      }
 
       <section class="space-y-3 gef-card p-4" aria-labelledby="reminders-title">
         <h2 id="reminders-title" class="text-title-md font-bold">Lembretes de vencimento</h2>
@@ -60,15 +74,12 @@ import { ReminderKindKey, RemindersService } from '../reminders/reminders.servic
           <p data-testid="reminders-feedback" class="gef-alert-warning" role="status">{{ text }}</p>
         }
       </section>
-
-      <button type="button" class="gef-btn-secondary flex w-full items-center justify-center gap-2" (click)="logout.run()">
-        <gef-icon name="logout" [size]="18" />Sair
-      </button>
-    </gef-profile-page>
+    </section>
   `,
 })
 export class SettingsPage {
-  protected readonly logout = inject(LogoutAction);
+  /** O navegador (web no celular) não tem o bloqueio; os dublês de teste (só em desenvolvimento) simulam o aparelho. */
+  protected readonly showLock = Capacitor.isNativePlatform() || !!nativeDoubles()?.biometric;
   protected readonly prefs = inject(DevicePreferences);
   private readonly lock = inject(AppLockService);
   private readonly reminders = inject(RemindersService);
