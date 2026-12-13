@@ -4093,7 +4093,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Saldo residual por mês = receitas previstas − despesas previstas (FR-029) */
+        /** Saldo residual e saldo projetado acumulado por mês (FR-029) */
         get: {
             parameters: {
                 query: {
@@ -4115,6 +4115,46 @@ export interface paths {
                         "application/json": components["schemas"]["CashflowMonth"][];
                     };
                 };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cashflow/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Projeção diária do saldo acumulado no mês selecionado */
+        get: {
+            parameters: {
+                query: {
+                    month: components["schemas"]["Month"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Curva diária de saldo projetado no mês */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CashflowDaily"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
             };
         };
         put?: never;
@@ -5112,6 +5152,31 @@ export interface components {
             expectedExpense: components["schemas"]["Money"];
             /** @description expectedIncome − expectedExpense (pode ser negativo) */
             residual: components["schemas"]["Money"];
+            /** @description Saldo projetado no início do mês (no mês corrente, parte do saldo real atual das contas incluídas) */
+            openingBalance: components["schemas"]["Money"];
+            /** @description Saldo projetado acumulado ao final do mês (sem dupla contagem de itens já liquidados) */
+            projectedEndBalance: components["schemas"]["Money"];
+        };
+        CashflowDay: {
+            /** Format: date */
+            date: string;
+            income: components["schemas"]["Money"];
+            expense: components["schemas"]["Money"];
+            /** @description Saldo projetado acumulado ao final do dia (pode ser negativo) */
+            projectedBalance: components["schemas"]["Money"];
+        };
+        CashflowDaily: {
+            month: components["schemas"]["Month"];
+            /** @description Saldo projetado no início do período exibido */
+            openingBalance: components["schemas"]["Money"];
+            /** @description Menor saldo projetado no mês */
+            lowestBalance: components["schemas"]["Money"];
+            /**
+             * Format: date
+             * @description Data do menor saldo projetado no mês
+             */
+            lowestBalanceDate: string;
+            days: components["schemas"]["CashflowDay"][];
         };
     };
     responses: {

@@ -4,7 +4,20 @@ jest.mock('chart.js', () => {
     destroy = jest.fn();
     update = jest.fn();
   }
-  return { Chart, DoughnutController: {}, ArcElement: {}, BarController: {}, BarElement: {}, CategoryScale: {}, LinearScale: {}, Tooltip: {} };
+  return {
+    Chart,
+    DoughnutController: {},
+    ArcElement: {},
+    BarController: {},
+    BarElement: {},
+    LineController: {},
+    LineElement: {},
+    PointElement: {},
+    Filler: {},
+    CategoryScale: {},
+    LinearScale: {},
+    Tooltip: {},
+  };
 });
 
 import { HttpTestingController } from '@angular/common/http/testing';

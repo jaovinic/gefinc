@@ -21,4 +21,9 @@ public class CashflowController {
       @RequestParam YearMonth from, @RequestParam(defaultValue = "12") int months) {
     return service.cashflow(CurrentUser.id(), from, months);
   }
+
+  @GetMapping("/cashflow/daily")
+  public CashflowService.Daily daily(@RequestParam YearMonth month) {
+    return service.dailyCashflow(CurrentUser.id(), month);
+  }
 }

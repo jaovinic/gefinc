@@ -52,6 +52,8 @@ export type Dashboard = Schemas['Dashboard'];
 export type AccountBalance = Schemas['AccountBalance'];
 export type Balances = Schemas['Balances'];
 export type CashflowMonth = Schemas['CashflowMonth'];
+export type CashflowDay = Schemas['CashflowDay'];
+export type CashflowDaily = Schemas['CashflowDaily'];
 export type DueSummary = Schemas['DueSummary'];
 
 // Painel administrativo (feature 005)

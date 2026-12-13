@@ -11,17 +11,19 @@ import { join, relative, sep } from 'node:path';
 const PACKAGE_ROOT = join(__dirname, '..');
 const SRC_ROOT = __dirname;
 const DONUT = join('lib', 'charts', 'category-donut.ts');
+const CASHFLOW_CHART = join('lib', 'charts', 'cashflow-chart.ts');
+const CHART_MODULES = [DONUT, CASHFLOW_CHART];
 
 const MESSAGE = 'efeito colateral em ui-shared: liste o arquivo em sideEffects do package.json ou remova';
 const CHART_MESSAGE =
-  'chart.js só pode ser importado em lib/charts/category-donut.ts, junto do Chart.register: revise o registro (sideEffects: false) antes de importá-lo em outro arquivo';
+  'chart.js só pode ser importado nos módulos de gráfico registrados (category-donut.ts, cashflow-chart.ts), junto do Chart.register: revise o registro (sideEffects: false) antes de importá-lo em outro arquivo';
 
 /** Efeitos colaterais no nível do módulo: instruções sem indentação ou imports sem binding. */
-const SIDE_EFFECTS: { name: string; pattern: RegExp; allowedIn?: string }[] = [
+const SIDE_EFFECTS: { name: string; pattern: RegExp; allowedIn?: string[] }[] = [
   { name: "import '...' sem binding", pattern: /^import\s+['"]/ },
   { name: 'registerLocaleData(', pattern: /^registerLocaleData\(/ },
   { name: 'customElements.define(', pattern: /^customElements\.define\(/ },
-  { name: '.register( no nível do módulo', pattern: /^[\w$.]+\.register\(/, allowedIn: DONUT },
+  { name: '.register( no nível do módulo', pattern: /^[\w$.]+\.register\(/, allowedIn: CHART_MODULES },
   { name: '@angular/localize/init', pattern: /@angular\/localize\/init/ },
 ];
 
@@ -43,7 +45,7 @@ function sideEffectsIn(text: string, file: string): string[] {
   const hits: string[] = [];
   text.split('\n').forEach((line, index) => {
     for (const { name, pattern, allowedIn } of SIDE_EFFECTS) {
-      if (pattern.test(line) && !(allowedIn && file.endsWith(allowedIn))) {
+      if (pattern.test(line) && !(allowedIn && allowedIn.some((a) => file.endsWith(a)))) {
         hits.push(`${file}:${index + 1} (${name})`);
       }
     }
@@ -69,14 +71,18 @@ describe('sideEffects: false do ui-shared', () => {
     expect(files.map(rel)).toContain('lib/charts/category-donut.ts');
   });
 
-  it('Chart.register fica em category-donut.ts, no mesmo módulo do componente', () => {
-    const donut = readFileSync(join(SRC_ROOT, DONUT), 'utf8');
-    expect(donut).toContain('Chart.register(');
-    expect(donut).toContain('export class');
+  it('Chart.register fica nos módulos de gráfico, no mesmo módulo do componente', () => {
+    for (const mod of CHART_MODULES) {
+      const content = readFileSync(join(SRC_ROOT, mod), 'utf8');
+      expect(content).toContain('Chart.register(');
+      expect(content).toContain('export class');
+    }
   });
 
-  it('chart.js só é importado em category-donut.ts', () => {
-    const offenders = files.filter((file) => !file.endsWith(DONUT) && importsChartJs(readFileSync(file, 'utf8'))).map(rel);
+  it('chart.js só é importado nos módulos de gráfico registrados', () => {
+    const offenders = files
+      .filter((file) => !CHART_MODULES.some((mod) => file.endsWith(mod)) && importsChartJs(readFileSync(file, 'utf8')))
+      .map(rel);
     expect({ message: CHART_MESSAGE, offenders }).toEqual({ message: CHART_MESSAGE, offenders: [] });
   });
 

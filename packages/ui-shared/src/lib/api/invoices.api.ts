@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { CashflowMonth, Invoice, InvoiceProjection, Money, Month } from '@gefinc/core-models';
+import type { CashflowDaily, CashflowMonth, Invoice, InvoiceProjection, Money, Month } from '@gefinc/core-models';
 import { Observable } from 'rxjs';
 import { API_BASE_URL } from './api.tokens';
 
@@ -43,5 +43,10 @@ export class InvoicesApi {
   cashflow(from: Month, months = 12): Observable<CashflowMonth[]> {
     const params = new HttpParams().set('from', from).set('months', months);
     return this.http.get<CashflowMonth[]>(`${this.base}/cashflow`, { params });
+  }
+
+  cashflowDaily(month: Month): Observable<CashflowDaily> {
+    const params = new HttpParams().set('month', month);
+    return this.http.get<CashflowDaily>(`${this.base}/cashflow/daily`, { params });
   }
 }
