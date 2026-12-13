@@ -3289,6 +3289,8 @@ export interface paths {
                     kind?: components["schemas"]["CategoryType"];
                     recurrenceType?: components["schemas"]["RecurrenceType"];
                     status?: components["schemas"]["TransactionStatus"];
+                    /** @description Filtra lançamentos pelo titular efetivo da conta (`PF` ou `PJ`); cartões herdam o titular da conta bancária vinculada */
+                    holderType?: components["schemas"]["HolderType"];
                     /** @description Busca literal na descrição do lançamento, sem diferenciar maiúsculas e minúsculas (até 120 caracteres). Combinável com os demais filtros. */
                     q?: string;
                     page?: number;
@@ -4009,6 +4011,8 @@ export interface paths {
             parameters: {
                 query: {
                     month: components["schemas"]["Month"];
+                    /** @description Filtra o painel pelo titular efetivo das contas (`PF` ou `PJ`) e inclui resumo de transferências inter-titular */
+                    holderType?: components["schemas"]["HolderType"];
                 };
                 header?: never;
                 path?: never;
@@ -4059,7 +4063,10 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Filtra contas e total pelo titular (`PF` ou `PJ`) */
+                    holderType?: components["schemas"]["HolderType"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -4099,6 +4106,8 @@ export interface paths {
                 query: {
                     from: components["schemas"]["Month"];
                     months?: number;
+                    /** @description Filtra o fluxo de caixa pelo titular efetivo das contas (`PF` ou `PJ`) */
+                    holderType?: components["schemas"]["HolderType"];
                 };
                 header?: never;
                 path?: never;
@@ -4137,6 +4146,8 @@ export interface paths {
             parameters: {
                 query: {
                     month: components["schemas"]["Month"];
+                    /** @description Filtra a curva diária pelo titular efetivo das contas (`PF` ou `PJ`) */
+                    holderType?: components["schemas"]["HolderType"];
                 };
                 header?: never;
                 path?: never;
@@ -5119,6 +5130,16 @@ export interface components {
                 colorHex: string;
                 amount: components["schemas"]["Money"];
             }[];
+            /** @description Resumo das transferências entre contas PF e PJ no mês (presente apenas quando `holderType` é informado) */
+            interHolderTransfers?: components["schemas"]["InterHolderTransfers"];
+        };
+        InterHolderTransfers: {
+            /** @description Total transferido no mês de contas do outro titular para o titular filtrado (ex. pró-labore recebido na PF ou aporte na PJ) */
+            inflow: components["schemas"]["Money"];
+            /** @description Total transferido no mês de contas do titular filtrado para o outro titular (ex. retirada da PJ para PF) */
+            outflow: components["schemas"]["Money"];
+            /** @description inflow − outflow (pode ser negativo) */
+            net: components["schemas"]["Money"];
         };
         AccountBalance: {
             /** Format: int64 */

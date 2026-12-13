@@ -1,8 +1,10 @@
 package com.jvtech.gefinc.dashboard;
 
 import com.jvtech.gefinc.account.Account;
+import com.jvtech.gefinc.account.AccountHolderResolver;
 import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.account.AccountType;
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -70,6 +72,14 @@ public class DashboardService {
     }
   }
 
+  public record InterHolderTransfers(BigDecimal inflow, BigDecimal outflow, BigDecimal net) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "InterHolderTransfers[REDACTED]";
+    }
+  }
+
   public record Dashboard(
       YearMonth month,
       BigDecimal totalMonth,
@@ -81,7 +91,8 @@ public class DashboardService {
       List<CategoryAmount> byCategory,
       List<CardAmount> byCard,
       List<StoreCreditAmount> byStoreCredit,
-      List<CategoryAmount> byIncomeCategory) {
+      List<CategoryAmount> byIncomeCategory,
+      InterHolderTransfers interHolderTransfers) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -118,6 +129,11 @@ public class DashboardService {
 
   @Transactional
   public Dashboard dashboard(long userId, YearMonth month) {
+    return dashboard(userId, month, null);
+  }
+
+  @Transactional
+  public Dashboard dashboard(long userId, YearMonth month, HolderType holderType) {
     incomeSettlement.settleDue(userId);
     LocalDate first = month.atDay(1);
     LocalDate today = LocalDate.now(clock);
@@ -144,6 +160,9 @@ public class DashboardService {
       BigDecimal sum = (BigDecimal) row[4];
       boolean settledByInvoice = (Boolean) row[5];
       Account account = accountsById.get(accountId);
+      if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
+        continue;
+      }
 
       totalMonth = totalMonth.add(sum);
       byCategory.merge(categoryId, sum, BigDecimal::add);
@@ -180,7 +199,11 @@ public class DashboardService {
       }
     }
     List<Long> allCardIds =
-        accountsById.values().stream().filter(Account::isCreditCard).map(Account::getId).toList();
+        accountsById.values().stream()
+            .filter(Account::isCreditCard)
+            .filter(a -> AccountHolderResolver.matches(a, holderType, accountsById))
+            .map(Account::getId)
+            .toList();
     if (!allCardIds.isEmpty()) {
       for (Object[] row : payments.sumsByMonth(userId, allCardIds, first, first)) {
         totalPaid = totalPaid.add((BigDecimal) row[2]);
@@ -192,11 +215,19 @@ public class DashboardService {
     BigDecimal totalReceived = BigDecimal.ZERO;
     Map<Long, BigDecimal> byIncomeCategory = new HashMap<>();
     for (Object[] row : incomeRows(userId, first, today)) {
-      BigDecimal sum = (BigDecimal) row[1];
-      byIncomeCategory.put((Long) row[0], sum);
+      Account account = accountsById.get((Long) row[0]);
+      if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
+        continue;
+      }
+      long categoryId = (Long) row[1];
+      BigDecimal sum = (BigDecimal) row[2];
+      byIncomeCategory.merge(categoryId, sum, BigDecimal::add);
       totalIncome = totalIncome.add(sum);
-      totalReceived = totalReceived.add((BigDecimal) row[2]);
+      totalReceived = totalReceived.add((BigDecimal) row[3]);
     }
+
+    InterHolderTransfers interHolder =
+        holderType == null ? null : interHolderTransfers(userId, month, holderType, accountsById);
 
     List<CategoryAmount> categoryList = categoryAmounts(byCategory, categoriesById);
     List<CardAmount> cardList =
@@ -230,7 +261,40 @@ public class DashboardService {
         categoryList,
         cardList,
         storeCreditList,
-        categoryAmounts(byIncomeCategory, categoriesById));
+        categoryAmounts(byIncomeCategory, categoriesById),
+        interHolder);
+  }
+
+  /** Resumo de transferências entre contas PF e PJ no mês para o titular selecionado. */
+  private InterHolderTransfers interHolderTransfers(
+      long userId, YearMonth month, HolderType holderType, Map<Long, Account> accountsById) {
+    List<Object[]> rows =
+        em.createQuery(
+                "select t.fromAccountId, t.toAccountId, t.amount from AccountTransfer t"
+                    + " where t.userId = :userId and t.transferDate between :from and :to",
+                Object[].class)
+            .setParameter("userId", userId)
+            .setParameter("from", month.atDay(1))
+            .setParameter("to", month.atEndOfMonth())
+            .getResultList();
+    BigDecimal inflow = BigDecimal.ZERO;
+    BigDecimal outflow = BigDecimal.ZERO;
+    for (Object[] r : rows) {
+      HolderType fromHolder =
+          AccountHolderResolver.resolve(accountsById.get((Long) r[0]), accountsById);
+      HolderType toHolder =
+          AccountHolderResolver.resolve(accountsById.get((Long) r[1]), accountsById);
+      if (fromHolder == null || toHolder == null || fromHolder == toHolder) {
+        continue;
+      }
+      BigDecimal amount = (BigDecimal) r[2];
+      if (toHolder == holderType) {
+        inflow = inflow.add(amount);
+      } else if (fromHolder == holderType) {
+        outflow = outflow.add(amount);
+      }
+    }
+    return new InterHolderTransfers(scale(inflow), scale(outflow), scale(inflow.subtract(outflow)));
   }
 
   /** Valores por categoria, do maior para o menor (empate pelo nome). */
@@ -270,12 +334,12 @@ public class DashboardService {
   }
 
   /**
-   * Receitas do mês em contas que não são cartão, por categoria: linhas {@code [categoria, total,
-   * recebidoAteHoje]}. Receita legada em cartão é ignorada.
+   * Receitas do mês em contas que não são cartão, por conta e categoria: linhas {@code [conta,
+   * categoria, total, recebidoAteHoje]}. Receita legada em cartão é ignorada.
    */
   private List<Object[]> incomeRows(long userId, LocalDate month, LocalDate today) {
     return em.createQuery(
-            "select t.categoryId, sum(t.amount),"
+            "select t.accountId, t.categoryId, sum(t.amount),"
                 + " coalesce(sum(case when t.status = :paid and t.paymentDate <= :today"
                 + " then t.amount else 0 end), 0)"
                 + " from Transaction t, Category c, Account a"
@@ -283,7 +347,7 @@ public class DashboardService {
                 + " and a.id = t.accountId and a.userId = t.userId"
                 + " and a.type in (:balanceTypes)"
                 + " and c.type = :income and t.userId = :userId and t.referenceMonth = :month"
-                + " group by t.categoryId",
+                + " group by t.accountId, t.categoryId",
             Object[].class)
         .setParameter("paid", TransactionStatus.PAID)
         .setParameter("today", today)

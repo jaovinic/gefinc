@@ -1563,6 +1563,10 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/TransactionStatus' }
+        - name: holderType
+          in: query
+          description: Filtra lançamentos pelo titular efetivo da conta (`PF` ou `PJ`); cartões herdam o titular da conta bancária vinculada
+          schema: { $ref: '#/components/schemas/HolderType' }
         - name: q
           in: query
           description: >-
@@ -1920,6 +1924,10 @@ paths:
           in: query
           required: true
           schema: { $ref: '#/components/schemas/Month' }
+        - name: holderType
+          in: query
+          description: Filtra o painel pelo titular efetivo das contas (`PF` ou `PJ`) e inclui resumo de transferências inter-titular
+          schema: { $ref: '#/components/schemas/HolderType' }
       responses:
         '200':
           description: Painel do mês
@@ -1944,6 +1952,11 @@ paths:
         Geral não entra no total, mesmo com saldo.
         Saídas de cartão sem conta vinculada não debitam nenhuma conta e somam em `unlinkedCardPayments`.
         Itens de cartão quitados por pagamento de fatura não são contados de novo.
+      parameters:
+        - name: holderType
+          in: query
+          description: Filtra contas e total pelo titular (`PF` ou `PJ`)
+          schema: { $ref: '#/components/schemas/HolderType' }
       responses:
         '200':
           description: Saldos
@@ -1964,6 +1977,10 @@ paths:
         - name: months
           in: query
           schema: { type: integer, minimum: 1, maximum: 24, default: 12 }
+        - name: holderType
+          in: query
+          description: Filtra o fluxo de caixa pelo titular efetivo das contas (`PF` ou `PJ`)
+          schema: { $ref: '#/components/schemas/HolderType' }
       responses:
         '200':
           description: Fluxo de caixa mensal
@@ -1982,6 +1999,10 @@ paths:
           in: query
           required: true
           schema: { $ref: '#/components/schemas/Month' }
+        - name: holderType
+          in: query
+          description: Filtra a curva diária pelo titular efetivo das contas (`PF` ou `PJ`)
+          schema: { $ref: '#/components/schemas/HolderType' }
       responses:
         '200':
           description: Curva diária de saldo projetado no mês
@@ -3200,6 +3221,26 @@ components:
               name: { type: string }
               colorHex: { type: string }
               amount: { $ref: '#/components/schemas/Money' }
+        interHolderTransfers:
+          allOf:
+            - $ref: '#/components/schemas/InterHolderTransfers'
+          description: Resumo das transferências entre contas PF e PJ no mês (presente apenas quando `holderType` é informado)
+    InterHolderTransfers:
+      type: object
+      required: [inflow, outflow, net]
+      properties:
+        inflow:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Total transferido no mês de contas do outro titular para o titular filtrado (ex. pró-labore recebido na PF ou aporte na PJ)
+        outflow:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Total transferido no mês de contas do titular filtrado para o outro titular (ex. retirada da PJ para PF)
+        net:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: inflow − outflow (pode ser negativo)
     AccountBalance:
       type: object
       required: [accountId, name, type, active, includeInBalance, balance, openingBalance]

@@ -1,5 +1,7 @@
 package com.jvtech.gefinc.transaction;
 
+import com.jvtech.gefinc.account.AccountType;
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -22,6 +24,7 @@ class TransactionSearch {
       CategoryType kind,
       RecurrenceType recurrenceType,
       TransactionStatus status,
+      HolderType holderType,
       LocalDate dateFrom,
       LocalDate dateTo,
       String q) {}
@@ -63,6 +66,16 @@ class TransactionSearch {
     if (filter.status() != null) {
       where.append(" and t.status = :status");
       params.add(new Object[] {"status", filter.status()});
+    }
+    if (filter.holderType() != null) {
+      where.append(
+          " and t.accountId in (select a.id from Account a where a.userId = :userId"
+              + " and (a.holderType = :holderType"
+              + " or (a.type = :creditCard and a.bankAccountId in"
+              + " (select b.id from Account b where b.userId = :userId"
+              + " and b.holderType = :holderType))))");
+      params.add(new Object[] {"holderType", filter.holderType()});
+      params.add(new Object[] {"creditCard", AccountType.CREDIT_CARD});
     }
 
     if (filter.dateFrom() != null) {

@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import type { CashflowDaily, CashflowMonth, Invoice, InvoiceProjection, Money, Month } from '@gefinc/core-models';
+import type { CashflowDaily, CashflowMonth, HolderType, Invoice, InvoiceProjection, Money, Month } from '@gefinc/core-models';
 import { Observable } from 'rxjs';
 import { API_BASE_URL } from './api.tokens';
 
@@ -40,13 +40,19 @@ export class InvoicesApi {
     return this.http.get<InvoiceProjection>(`${this.base}/invoices/projection`, { params });
   }
 
-  cashflow(from: Month, months = 12): Observable<CashflowMonth[]> {
-    const params = new HttpParams().set('from', from).set('months', months);
+  cashflow(from: Month, months = 12, holderType?: HolderType | null): Observable<CashflowMonth[]> {
+    let params = new HttpParams().set('from', from).set('months', months);
+    if (holderType) {
+      params = params.set('holderType', holderType);
+    }
     return this.http.get<CashflowMonth[]>(`${this.base}/cashflow`, { params });
   }
 
-  cashflowDaily(month: Month): Observable<CashflowDaily> {
-    const params = new HttpParams().set('month', month);
+  cashflowDaily(month: Month, holderType?: HolderType | null): Observable<CashflowDaily> {
+    let params = new HttpParams().set('month', month);
+    if (holderType) {
+      params = params.set('holderType', holderType);
+    }
     return this.http.get<CashflowDaily>(`${this.base}/cashflow/daily`, { params });
   }
 }

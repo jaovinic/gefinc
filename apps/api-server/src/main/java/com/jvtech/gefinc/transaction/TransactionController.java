@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.transaction;
 
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.security.CurrentUser;
 import com.jvtech.gefinc.transaction.TransactionDtos.Patch;
@@ -36,6 +37,7 @@ public class TransactionController {
       @RequestParam(required = false) CategoryType kind,
       @RequestParam(required = false) RecurrenceType recurrenceType,
       @RequestParam(required = false) TransactionStatus status,
+      @RequestParam(required = false) HolderType holderType,
       @RequestParam(required = false) LocalDate dateFrom,
       @RequestParam(required = false) LocalDate dateTo,
       @RequestParam(required = false) String q,
@@ -43,7 +45,16 @@ public class TransactionController {
       @RequestParam(defaultValue = "50") int size) {
     var filter =
         new TransactionSearch.Filter(
-            month, accountId, categoryId, kind, recurrenceType, status, dateFrom, dateTo, q);
+            month,
+            accountId,
+            categoryId,
+            kind,
+            recurrenceType,
+            status,
+            holderType,
+            dateFrom,
+            dateTo,
+            q);
     return service.list(CurrentUser.id(), filter, page, size);
   }
 

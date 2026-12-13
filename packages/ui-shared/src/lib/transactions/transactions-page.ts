@@ -9,8 +9,9 @@ import type {
   Transaction,
   TransactionStatus,
 } from '@gefinc/core-models';
-import { DATA_FRESHNESS, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { DATA_FRESHNESS, HolderViewService, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
+import { HolderSwitch } from '../holder-switch/holder-switch';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
 import { transferableAccounts } from '../accounts/account-rules';
@@ -52,12 +53,13 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
+  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 class="text-title-lg font-bold">Lançamentos</h1>
         <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-end">
+          <gef-holder-switch />
           @if (!periodActive()) {
             <gef-month-picker [(value)]="month" />
           }
@@ -547,6 +549,7 @@ export class TransactionsPage implements OnInit {
   protected editDueDate = '';
   protected readonly editAmount = signal<string | null>(null);
 
+  private readonly holderView = inject(HolderViewService);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSub: Subscription | null = null;
   private loadSeq = 0;
@@ -570,6 +573,7 @@ export class TransactionsPage implements OnInit {
       this.dateFrom();
       this.dateTo();
       this.searchQuery();
+      this.holderView.effective();
       untracked(() => {
         this.page.set(0);
         this.load();
@@ -643,6 +647,7 @@ export class TransactionsPage implements OnInit {
         status: this.status() || undefined,
         accountId: this.accountId() || undefined,
         categoryId: this.categoryId() || undefined,
+        holderType: this.holderView.effective() ?? undefined,
         q: this.searchQuery() || undefined,
         page: this.page(),
         size: PAGE_SIZE,

@@ -1,8 +1,10 @@
 package com.jvtech.gefinc.dashboard;
 
 import com.jvtech.gefinc.account.Account;
+import com.jvtech.gefinc.account.AccountHolderResolver;
 import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.account.AccountType;
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
@@ -86,7 +88,11 @@ public class CashflowService {
     }
   }
 
-  private record AccountScope(Set<Long> includedBalanceIds, Set<Long> includedCardIds) {}
+  private record AccountScope(
+      HolderType holderFilter,
+      Set<Long> allowedAccountIds,
+      Set<Long> includedBalanceIds,
+      Set<Long> includedCardIds) {}
 
   @PersistenceContext private EntityManager em;
 
@@ -102,17 +108,22 @@ public class CashflowService {
 
   @Transactional
   public List<Month> cashflow(long userId, YearMonth from, int months) {
+    return cashflow(userId, from, months, null);
+  }
+
+  @Transactional
+  public List<Month> cashflow(long userId, YearMonth from, int months, HolderType holderType) {
     if (months < 1 || months > MAX_MONTHS) {
       throw new ApiException(
           ErrorCode.BAD_REQUEST, "A quantidade de meses deve estar entre 1 e " + MAX_MONTHS + ".");
     }
     LocalDate today = LocalDate.now(clock);
     YearMonth currentMonth = YearMonth.from(today);
-    BigDecimal currentBalance = balanceService.balances(userId).total();
-    AccountScope scope = accountScope(userId);
+    BigDecimal currentBalance = balanceService.balances(userId, holderType).total();
+    AccountScope scope = accountScope(userId, holderType);
 
     YearMonth lastMonth = from.plusMonths(months - 1L);
-    Map<String, BigDecimal> expectedSums = expectedByMonth(userId, from, lastMonth);
+    Map<String, BigDecimal> expectedSums = expectedByMonth(userId, from, lastMonth, scope);
 
     YearMonth accumStart = from.isBefore(currentMonth) ? from : currentMonth;
     Map<YearMonth, BigDecimal> pendingNetByMonth =
@@ -124,10 +135,15 @@ public class CashflowService {
 
   @Transactional
   public Daily dailyCashflow(long userId, YearMonth month) {
+    return dailyCashflow(userId, month, null);
+  }
+
+  @Transactional
+  public Daily dailyCashflow(long userId, YearMonth month, HolderType holderType) {
     LocalDate today = LocalDate.now(clock);
     YearMonth currentMonth = YearMonth.from(today);
-    BigDecimal currentBalance = balanceService.balances(userId).total();
-    AccountScope scope = accountScope(userId);
+    BigDecimal currentBalance = balanceService.balances(userId, holderType).total();
+    AccountScope scope = accountScope(userId, holderType);
 
     BigDecimal openingBalance = currentBalance;
     if (month.isAfter(currentMonth)) {
@@ -212,13 +228,21 @@ public class CashflowService {
         days);
   }
 
-  private AccountScope accountScope(long userId) {
+  private AccountScope accountScope(long userId, HolderType holderType) {
     List<Account> all = accounts.findAllOfUser(userId);
+    Map<Long, Account> byId = new HashMap<>();
+    all.forEach(a -> byId.put(a.getId(), a));
+
+    Set<Long> allowed = new HashSet<>();
     Set<Long> includedBalance = new HashSet<>();
     Set<Long> excludedBalance = new HashSet<>();
     for (Account a : all) {
+      boolean matchesHolder = AccountHolderResolver.matches(a, holderType, byId);
+      if (matchesHolder) {
+        allowed.add(a.getId());
+      }
       if (a.holdsBalance()) {
-        if (a.isActive() && a.isIncludeInBalance()) {
+        if (matchesHolder && a.isActive() && a.isIncludeInBalance()) {
           includedBalance.add(a.getId());
         } else {
           excludedBalance.add(a.getId());
@@ -227,26 +251,34 @@ public class CashflowService {
     }
     Set<Long> includedCards = new HashSet<>();
     for (Account a : all) {
-      if (a.isCreditCard()) {
+      if (a.isCreditCard() && AccountHolderResolver.matches(a, holderType, byId)) {
         Long bankId = a.getBankAccountId();
         if (bankId == null || !excludedBalance.contains(bankId)) {
           includedCards.add(a.getId());
         }
       }
     }
-    return new AccountScope(includedBalance, includedCards);
+    return new AccountScope(holderType, allowed, includedBalance, includedCards);
   }
 
-  private Map<String, BigDecimal> expectedByMonth(long userId, YearMonth from, YearMonth to) {
+  private Map<String, BigDecimal> expectedByMonth(
+      long userId, YearMonth from, YearMonth to, AccountScope scope) {
+    if (scope.holderFilter() != null && scope.allowedAccountIds().isEmpty()) {
+      return Map.of();
+    }
     List<?> rows =
         em.createQuery(
                 "select t.referenceMonth, c.type, sum(t.amount) from Transaction t, Category c"
                     + " where c.id = t.categoryId and c.userId = t.userId and t.userId = :userId"
-                    + " and t.referenceMonth between :from and :to group by t.referenceMonth,"
-                    + " c.type")
+                    + " and t.referenceMonth between :from and :to"
+                    + (scope.holderFilter() != null ? " and t.accountId in :accounts" : "")
+                    + " group by t.referenceMonth, c.type")
             .setParameter("userId", userId)
             .setParameter("from", from.atDay(1))
             .setParameter("to", to.atDay(1))
+            .setParameter(
+                scope.holderFilter() != null ? "accounts" : "userId",
+                scope.holderFilter() != null ? scope.allowedAccountIds() : userId)
             .getResultList();
     Map<String, BigDecimal> sums = new HashMap<>();
     for (Object row : rows) {
@@ -508,7 +540,8 @@ public class CashflowService {
   private static boolean affectsBalance(
       long accountId, AccountType accountType, CategoryType kind, AccountScope scope) {
     if (accountType == AccountType.STORE_CREDIT) {
-      return kind == CategoryType.EXPENSE;
+      return kind == CategoryType.EXPENSE
+          && (scope.holderFilter() == null || scope.allowedAccountIds().contains(accountId));
     }
     return scope.includedBalanceIds().contains(accountId);
   }

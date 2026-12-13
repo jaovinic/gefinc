@@ -1,8 +1,9 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import type { CashflowDaily, CashflowDay, CashflowMonth } from '@gefinc/core-models';
 import { currentMonth, formatBRL, monthLabelBR } from '@gefinc/utils';
-import { CASHFLOW_MONTHS, InvoicesApi, NoticeService, isOfflineProblem, messageFor, toProblem } from '../api';
+import { CASHFLOW_MONTHS, HolderViewService, InvoicesApi, NoticeService, isOfflineProblem, messageFor, toProblem } from '../api';
 import { CashflowChart, CashflowChartPoint } from '../charts/cashflow-chart';
+import { HolderSwitch } from '../holder-switch/holder-switch';
 import { MonthPicker } from '../month-picker/month-picker';
 import { ErrorView, LoadingView } from '../state-views/state-views';
 import { Viewport } from '../viewport/viewport';
@@ -10,12 +11,15 @@ import { Viewport } from '../viewport/viewport';
 /** Fluxo de caixa mensal acumulado e curva diária de saldo projetado (FR-028 / Issue #36). */
 @Component({
   selector: 'gef-cashflow-page',
-  imports: [CashflowChart, ErrorView, LoadingView, MonthPicker],
+  imports: [CashflowChart, ErrorView, HolderSwitch, LoadingView, MonthPicker],
   template: `
     <section class="space-y-4">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-title-lg font-bold">Fluxo de caixa</h1>
-        <gef-month-picker [(value)]="from" />
+        <div class="flex flex-wrap items-center gap-3">
+          <gef-holder-switch />
+          <gef-month-picker [(value)]="from" />
+        </div>
       </header>
 
       @if (loading()) {
@@ -256,6 +260,7 @@ import { Viewport } from '../viewport/viewport';
 export class CashflowPage {
   private readonly api = inject(InvoicesApi);
   private readonly notices = inject(NoticeService);
+  private readonly holderView = inject(HolderViewService);
   protected readonly viewport = inject(Viewport);
 
   protected readonly from = signal(currentMonth());
@@ -303,6 +308,7 @@ export class CashflowPage {
   constructor() {
     effect(() => {
       this.from();
+      this.holderView.effective();
       untracked(() => this.load());
     });
     effect(() => {
@@ -314,10 +320,11 @@ export class CashflowPage {
 
   protected load(): void {
     const month = this.from();
+    const holderType = this.holderView.effective();
     this.loading.set(true);
     this.error.set(null);
     this.daily.set(null);
-    this.api.cashflow(month, CASHFLOW_MONTHS).subscribe({
+    this.api.cashflow(month, CASHFLOW_MONTHS, holderType).subscribe({
       next: (rows) => {
         this.rows.set(rows);
         this.loading.set(false);
@@ -329,7 +336,7 @@ export class CashflowPage {
         this.loading.set(false);
       },
     });
-    this.api.cashflowDaily(month).subscribe({
+    this.api.cashflowDaily(month, holderType).subscribe({
       next: (daily) => this.daily.set(daily),
       error: () => this.daily.set(null),
     });

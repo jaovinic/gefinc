@@ -12,6 +12,7 @@ export * from './problem';
 export * from './accounts.api';
 export * from './categories.api';
 export * from './reference-data';
+export * from './holder-view.service';
 export * from './data-freshness';
 export * from './screen-defaults';
 export * from './transactions.api';

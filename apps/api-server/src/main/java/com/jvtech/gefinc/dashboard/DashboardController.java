@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.dashboard;
 
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.common.security.CurrentUser;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -22,13 +23,14 @@ public class DashboardController {
   }
 
   @GetMapping("/balances")
-  public BalanceService.Balances balances() {
-    return balances.balances(CurrentUser.id());
+  public BalanceService.Balances balances(@RequestParam(required = false) HolderType holderType) {
+    return balances.balances(CurrentUser.id(), holderType);
   }
 
   @GetMapping("/dashboard")
-  public DashboardService.Dashboard dashboard(@RequestParam YearMonth month) {
-    return service.dashboard(CurrentUser.id(), month);
+  public DashboardService.Dashboard dashboard(
+      @RequestParam YearMonth month, @RequestParam(required = false) HolderType holderType) {
+    return service.dashboard(CurrentUser.id(), month, holderType);
   }
 
   @GetMapping("/due-summary")
