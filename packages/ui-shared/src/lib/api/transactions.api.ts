@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import type {
   CategoryType,
   GroupImpact,
+  HolderType,
   Money,
   Month,
   RecurrenceType,
@@ -24,6 +25,7 @@ export interface TransactionFilter {
   kind?: CategoryType;
   recurrenceType?: RecurrenceType;
   status?: TransactionStatus;
+  holderType?: HolderType;
   /** Vencimento a partir desta data (`AAAA-MM-DD`, inclusiva). */
   dateFrom?: string;
   /** Vencimento até esta data (`AAAA-MM-DD`, inclusiva). */

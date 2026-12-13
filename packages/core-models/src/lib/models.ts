@@ -49,6 +49,7 @@ export type InvoicePayment = Schemas['InvoicePayment'];
 export type InvoicePaymentInput = Schemas['InvoicePaymentInput'];
 export type InvoiceProjection = Schemas['InvoiceProjection'];
 export type Dashboard = Schemas['Dashboard'];
+export type InterHolderTransfers = Schemas['InterHolderTransfers'];
 export type AccountBalance = Schemas['AccountBalance'];
 export type Balances = Schemas['Balances'];
 export type CashflowMonth = Schemas['CashflowMonth'];

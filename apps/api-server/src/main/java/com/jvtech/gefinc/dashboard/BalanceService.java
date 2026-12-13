@@ -1,8 +1,10 @@
 package com.jvtech.gefinc.dashboard;
 
 import com.jvtech.gefinc.account.Account;
+import com.jvtech.gefinc.account.AccountHolderResolver;
 import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.account.AccountType;
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.IncomeSettlement;
@@ -85,6 +87,11 @@ public class BalanceService {
 
   @Transactional
   public Balances balances(long userId) {
+    return balances(userId, null);
+  }
+
+  @Transactional
+  public Balances balances(long userId, HolderType holderType) {
     incomeSettlement.settleDue(userId);
     LocalDate today = LocalDate.now(clock);
     List<Account> all = accounts.findAllOfUser(userId);
@@ -106,7 +113,7 @@ public class BalanceService {
       BigDecimal sum = (BigDecimal) row[3];
       if (account.isCreditCard()) {
         if (kind == CategoryType.EXPENSE) {
-          unlinked = debitCard(balance, account, sum, unlinked);
+          unlinked = debitCard(balance, account, sum, unlinked, holderType, byId);
         }
       } else if (account.isStoreCredit()) {
         if (kind == CategoryType.EXPENSE
@@ -129,12 +136,13 @@ public class BalanceService {
     }
     for (Object[] row : payments.sumsPaidUntil(userId, today)) {
       Account card = byId.get((Long) row[0]);
-      unlinked = debitCard(balance, card, (BigDecimal) row[1], unlinked);
+      unlinked = debitCard(balance, card, (BigDecimal) row[1], unlinked, holderType, byId);
     }
 
     List<AccountBalance> list =
         all.stream()
             .filter(Account::holdsBalance)
+            .filter(a -> AccountHolderResolver.matches(a, holderType, byId))
             .map(
                 a ->
                     new AccountBalance(
@@ -156,13 +164,21 @@ public class BalanceService {
 
   /** Debita a conta vinculada ao cartão; sem vínculo (ou com vínculo ausente) vai para a parte. */
   private static BigDecimal debitCard(
-      Map<Long, BigDecimal> balance, Account card, BigDecimal amount, BigDecimal unlinked) {
+      Map<Long, BigDecimal> balance,
+      Account card,
+      BigDecimal amount,
+      BigDecimal unlinked,
+      HolderType holderType,
+      Map<Long, Account> byId) {
     Long bank = card.getBankAccountId();
     if (bank != null && balance.containsKey(bank)) {
       balance.merge(bank, amount.negate(), BigDecimal::add);
       return unlinked;
     }
-    return unlinked.add(amount);
+    if (AccountHolderResolver.matches(card, holderType, byId)) {
+      return unlinked.add(amount);
+    }
+    return unlinked;
   }
 
   /**

@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.dashboard;
 
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.common.security.CurrentUser;
 import java.time.YearMonth;
 import java.util.List;
@@ -18,12 +19,15 @@ public class CashflowController {
 
   @GetMapping("/cashflow")
   public List<CashflowService.Month> cashflow(
-      @RequestParam YearMonth from, @RequestParam(defaultValue = "12") int months) {
-    return service.cashflow(CurrentUser.id(), from, months);
+      @RequestParam YearMonth from,
+      @RequestParam(defaultValue = "12") int months,
+      @RequestParam(required = false) HolderType holderType) {
+    return service.cashflow(CurrentUser.id(), from, months, holderType);
   }
 
   @GetMapping("/cashflow/daily")
-  public CashflowService.Daily daily(@RequestParam YearMonth month) {
-    return service.dailyCashflow(CurrentUser.id(), month);
+  public CashflowService.Daily daily(
+      @RequestParam YearMonth month, @RequestParam(required = false) HolderType holderType) {
+    return service.dailyCashflow(CurrentUser.id(), month, holderType);
   }
 }

@@ -2,9 +2,10 @@ import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Balances, Dashboard } from '@gefinc/core-models';
-import { BalancesApi, DATA_FRESHNESS, DashboardApi, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { BalancesApi, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { BalancePanel } from '../balances/balance-panel';
 import { CardBars } from '../charts/card-bars';
+import { HolderSwitch } from '../holder-switch/holder-switch';
 import { Icon } from '../icons/icon';
 import { CategoryDonut } from '../charts/category-donut';
 import { ChartSlice } from '../charts/chart-slice';
@@ -18,12 +19,13 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
 /** Painel: saldo das contas (global, até hoje) e, por data de vencimento do mês, indicadores, gastos e receitas por categoria e distribuição por cartão e crediário (FR-029, FR-030). */
 @Component({
   selector: 'gef-dashboard-page',
-  imports: [BalancePanel, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
+  imports: [BalancePanel, HolderSwitch, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
   template: `
     <section class="space-y-6">
-      <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <header class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <h1 class="text-title-lg font-bold">Painel do mês</h1>
         <gef-month-picker [(value)]="month" />
+        <gef-holder-switch />
       </header>
 
       @if (balancesLoading()) {
@@ -81,6 +83,36 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                 <p class="financial-value text-title-md font-extrabold">{{ money(toReceive(d)) }}</p>
               </div>
             </div>
+
+            @if (d.interHolderTransfers; as inter) {
+              <div class="gef-card p-4" data-testid="inter-holder-transfers">
+                <h3 class="text-body-base font-semibold">Transferências entre PF e PJ</h3>
+                <dl class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <dt class="text-caption text-gefinc-muted">
+                      {{ holderView.effective() === 'PJ' ? 'Aportes da PF' : 'Recebido da PJ (pró-labore)' }}
+                    </dt>
+                    <dd class="financial-value text-title-sm font-bold text-gefinc-primary">{{ money(inter.inflow) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-caption text-gefinc-muted">
+                      {{ holderView.effective() === 'PJ' ? 'Retiradas para PF (pró-labore)' : 'Enviado para PJ (aporte)' }}
+                    </dt>
+                    <dd class="financial-value text-title-sm font-bold">{{ money(inter.outflow) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-caption text-gefinc-muted">Saldo líquido inter-titular</dt>
+                    <dd
+                      class="financial-value text-title-sm font-bold"
+                      [class.text-gefinc-primary]="!inter.net.startsWith('-') && inter.net !== '0.00'"
+                      [class.text-gefinc-danger]="inter.net.startsWith('-')"
+                    >
+                      {{ money(inter.net) }}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            }
 
 
               <!-- Primeira linha: gastos e receitas; segunda: cartão e crediário. Card sem dados não aparece e o par ocupa a linha toda. -->
@@ -153,6 +185,7 @@ export class DashboardPage {
   private readonly balancesApi = inject(BalancesApi);
   private readonly notices = inject(NoticeService);
   private readonly reference = inject(ReferenceData);
+  protected readonly holderView = inject(HolderViewService);
   private readonly freshness = inject(DATA_FRESHNESS);
   private readonly document = inject(DOCUMENT);
   protected readonly paths = inject(APP_PATHS);
@@ -214,9 +247,13 @@ export class DashboardPage {
 
   constructor() {
     this.reference.refresh();
-    this.loadBalances();
+    effect(() => {
+      this.holderView.effective();
+      untracked(() => this.loadBalances());
+    });
     effect(() => {
       this.month();
+      this.holderView.effective();
       untracked(() => this.load());
     });
     // Operações pendentes enviadas (app móvel): recarrega o painel e o saldo com os valores atuais.
@@ -233,7 +270,7 @@ export class DashboardPage {
   protected loadBalances(): void {
     this.balancesLoading.set(this.balances() === null);
     this.balancesError.set(null);
-    this.balancesApi.get().subscribe({
+    this.balancesApi.get(this.holderView.effective()).subscribe({
       next: (balances) => {
         this.balances.set(balances);
         this.balancesLoading.set(false);
@@ -248,7 +285,7 @@ export class DashboardPage {
   protected load(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.api.dashboard(this.month()).subscribe({
+    this.api.dashboard(this.month(), this.holderView.effective()).subscribe({
       next: (data) => {
         this.data.set(data);
         this.staleAt.set(this.freshness());
@@ -273,7 +310,16 @@ export class DashboardPage {
   }
 
   protected isEmpty(d: Dashboard): boolean {
-    return d.totalMonth === '0.00' && d.totalPaid === '0.00' && d.totalIncome === '0.00' && d.byCategory.length === 0;
+    const hasInterHolder =
+      d.interHolderTransfers != null &&
+      (d.interHolderTransfers.inflow !== '0.00' || d.interHolderTransfers.outflow !== '0.00');
+    return (
+      !hasInterHolder &&
+      d.totalMonth === '0.00' &&
+      d.totalPaid === '0.00' &&
+      d.totalIncome === '0.00' &&
+      d.byCategory.length === 0
+    );
   }
 
   /** Receitas do mês que ainda não foram recebidas. */
