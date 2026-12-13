@@ -59,6 +59,7 @@ test.describe('acesso seguro', () => {
     await page.getByTestId('sidenav').getByRole('link', { name: 'Minha conta', exact: true }).click();
     await page.getByLabel('Confirme com a sua senha').fill(PASSWORD);
     await page.getByRole('button', { name: 'Excluir minha conta' }).click();
+    await page.getByRole('button', { name: 'Agendar exclusão' }).click();
     await expect(page.getByRole('status')).toContainText('Exclusão agendada para');
 
     await login(page, email, PASSWORD);

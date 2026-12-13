@@ -41,10 +41,12 @@ test.describe('conta e acesso no celular', () => {
     // senha errada não agenda
     await page.getByLabel('Confirme com a sua senha').fill('senha-errada-123');
     await page.getByRole('button', { name: 'Excluir minha conta' }).click();
+    await page.getByRole('button', { name: 'Agendar exclusão' }).click();
     await expect(page.getByRole('alert')).toContainText('E-mail ou senha incorretos.');
 
     await page.getByLabel('Confirme com a sua senha').fill(PASSWORD);
     await page.getByRole('button', { name: 'Excluir minha conta' }).click();
+    await page.getByRole('button', { name: 'Agendar exclusão' }).click();
     await expect(page.getByRole('status')).toContainText('Exclusão agendada para');
 
     // sessões encerradas: o token antigo não vale mais

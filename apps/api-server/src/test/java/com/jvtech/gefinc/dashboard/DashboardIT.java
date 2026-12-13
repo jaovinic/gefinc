@@ -100,6 +100,12 @@ class DashboardIT extends IntegrationTestBase {
     assertThat(cards.get(0).get("amount").asText()).isEqualTo("100.00");
 
     assertThat(november.get("byStoreCredit")).isEmpty();
+
+    JsonNode incomes = november.get("byIncomeCategory");
+    assertThat(incomes).hasSize(1);
+    assertThat(incomes.get(0).get("name").asText()).isEqualTo("Salário");
+    assertThat(incomes.get(0).get("amount").asText()).isEqualTo("5000.00");
+    assertThat(incomes.get(0).get("colorHex").asText()).matches("^#[0-9A-Fa-f]{6}$");
   }
 
   @Test
@@ -236,7 +242,8 @@ class DashboardIT extends IntegrationTestBase {
         .andExpect(jsonPath("$.overdueTotal").value("0.00"))
         .andExpect(jsonPath("$.byCategory.length()").value(0))
         .andExpect(jsonPath("$.byCard.length()").value(0))
-        .andExpect(jsonPath("$.byStoreCredit.length()").value(0));
+        .andExpect(jsonPath("$.byStoreCredit.length()").value(0))
+        .andExpect(jsonPath("$.byIncomeCategory.length()").value(0));
   }
 
   @Test

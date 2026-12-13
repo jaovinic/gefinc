@@ -58,10 +58,6 @@ import { transferLabel } from './transfer-label';
               <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                 <div class="min-w-[9rem] flex-1 break-words">
                   <p class="font-semibold" data-testid="transfer-label">{{ label(transfer) }}</p>
-                  <p class="text-caption text-gefinc-muted">{{ br(transfer.transferDate) }}</p>
-                  @if (transfer.description) {
-                    <p class="mt-1 text-caption text-gefinc-muted" data-testid="transfer-description">{{ transfer.description }}</p>
-                  }
                 </div>
                 <div class="shrink-0 text-right">
                   <p class="financial-value font-bold" data-testid="transfer-amount">{{ money(transfer.amount) }}</p>
@@ -70,8 +66,16 @@ import { transferLabel } from './transfer-label';
                   }
                 </div>
               </div>
-              <div class="mt-2 flex justify-end border-t border-gefinc-border pt-2">
-                <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: transfer }" />
+              <div class="mt-2 flex items-center justify-between gap-3 border-t border-gefinc-border pt-2">
+                <div class="min-w-0 flex-1 break-words">
+                  <p class="text-caption text-gefinc-muted">{{ br(transfer.transferDate) }}</p>
+                  @if (transfer.description) {
+                    <p class="mt-1 text-caption text-gefinc-muted" data-testid="transfer-description">{{ transfer.description }}</p>
+                  }
+                </div>
+                <div class="shrink-0">
+                  <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: transfer }" />
+                </div>
               </div>
             </li>
           }

@@ -116,6 +116,23 @@ describe('DashboardPage', () => {
     expect(legend.querySelector('svg')).not.toBeNull();
   });
 
+  it('mostra o gráfico de receitas por categoria ao lado do de gastos', async () => {
+    const { el, fixture } = await setup({ ...full, byIncomeCategory: [{ categoryId: 90, name: 'Salário', colorHex: '#10B981', amount: '5000.00' }] });
+
+    // Os dois gráficos de rosca carregam o mesmo trecho adiado: o segundo precisa de mais uma volta.
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Receitas por categoria');
+    expect(el.querySelector('[aria-label="Legenda do gráfico de receitas por categoria"]')?.textContent).toContain('Salário');
+  });
+
+  it('sem receita no mês (ou cópia offline antiga, sem o campo) avisa em vez de mostrar o gráfico', async () => {
+    const { el } = await setup(full);
+
+    expect(el.textContent).toContain('Nenhuma receita neste mês.');
+  });
+
   it('mostra os gráficos por categoria e por cartão com a legenda', async () => {
     const { el } = await setup(full);
     expect(el.textContent).toContain('Gastos por categoria');
@@ -234,12 +251,18 @@ describe('DashboardPage', () => {
     expect(el.querySelector('[data-indicator="to-receive"] .financial-value')?.textContent).toContain('R$ 0,00');
   });
 
-  it('o rótulo de A vencer passa a A pagar e o total do mês vira legenda pequena', async () => {
+  it('o rótulo de A vencer passa a A pagar e os totais de receitas e despesas do mês vêm em destaque, antes dos indicadores', async () => {
     const { el } = await setup(full);
     expect(el.querySelector('[data-indicator="to-due"]')?.textContent).toContain('A pagar');
-    const legend = el.querySelector('[data-indicator="total-month"]') as HTMLElement;
-    expect(legend.tagName).toBe('P');
-    expect(legend.textContent).toContain('Total do mês');
+    const total = el.querySelector('[data-indicator="total-month"]') as HTMLElement;
+    expect(total.classList.contains('gef-card')).toBe(true);
+    expect(total.textContent).toContain('Despesas do mês');
+    expect(total.querySelector('.financial-value')?.classList.contains('text-gefinc-danger')).toBe(true);
+    const income = el.querySelector('[data-indicator="total-income"]') as HTMLElement;
+    expect(income.textContent).toContain('Receitas do mês');
+    expect(income.querySelector('.financial-value')?.classList.contains('text-gefinc-primary')).toBe(true);
+    const toDue = el.querySelector('[data-indicator="to-due"]') as HTMLElement;
+    expect(total.compareDocumentPosition(toDue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('falha no saldo mostra erro próprio e não apaga o painel do mês', async () => {

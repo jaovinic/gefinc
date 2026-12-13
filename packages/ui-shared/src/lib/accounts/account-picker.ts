@@ -18,17 +18,18 @@ let nextId = 0;
   imports: [AccountBadge, Icon, Sheet],
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => AccountPicker), multi: true }],
   template: `
-    <label class="gef-label" [attr.for]="fieldId">{{ label() }}</label>
+    <label class="gef-label" [class.sr-only]="compact()" [attr.for]="fieldId">{{ label() }}</label>
     <button
       type="button"
       class="gef-input flex items-center justify-between gap-2 text-left"
+      [class.py-1]="compact()"
       aria-haspopup="dialog"
       [id]="fieldId"
       [disabled]="disabled()"
       (click)="openList()"
     >
       @if (selected(); as account) {
-        <gef-account-badge class="min-w-0 flex-1" [account]="account" [showHolder]="true" [showBank]="true" />
+        <gef-account-badge class="min-w-0 flex-1" [account]="account" [showHolder]="true" [showBank]="!compact()" />
       } @else {
         <span class="text-gefinc-muted">{{ placeholder() }}</span>
       }
@@ -65,6 +66,8 @@ export class AccountPicker implements ControlValueAccessor {
   readonly accounts = input.required<Account[]>();
   readonly placeholder = input('Escolha…');
   readonly emptyMessage = input('Nenhuma conta disponível.');
+  /** Uma linha só, com a altura dos demais controles (cabeçalhos de tela): o rótulo fica para leitores de tela. */
+  readonly compact = input(false);
 
   protected readonly fieldId = `gef-account-picker-${nextId++}`;
   protected readonly value = signal<number | null>(null);

@@ -65,7 +65,7 @@ function toneOf(value: string): Tone {
         </div>
       } @else {
         <ul
-          class="divide-y divide-gefinc-border overflow-hidden gef-card sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0 sm:overflow-visible sm:border-0 sm:bg-transparent sm:shadow-none xl:grid-cols-3"
+          class="divide-y divide-gefinc-border overflow-hidden gef-card sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0 sm:overflow-visible sm:border-0 sm:bg-transparent sm:shadow-none 2xl:grid-cols-3"
           aria-label="Saldo por conta"
         >
           @for (row of rows(); track row.accountId) {

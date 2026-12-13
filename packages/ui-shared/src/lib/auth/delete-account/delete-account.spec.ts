@@ -13,7 +13,22 @@ describe('DeleteAccount', () => {
     return { ...ctx, fixture, el: fixture.nativeElement as HTMLElement };
   }
 
+  const confirmButton = (el: HTMLElement) => el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement;
+
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('pede confirmação antes de excluir: cancelar não envia nada', async () => {
+    const { el, http, fixture } = await setup();
+    type(el, '#password', 'senha-forte-123');
+    submit(el);
+    fixture.detectChanges();
+
+    expect(confirmButton(el).textContent).toContain('Agendar exclusão');
+    (el.querySelector('[data-testid="confirm-cancel"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    http.expectNone(`${API}/auth/account-deletion`);
+  });
 
   it('dentro de outra tela (embutida) usa subtítulo em vez de título da página', async () => {
     const ctx = configureAuthTesting();
@@ -63,6 +78,8 @@ describe('DeleteAccount', () => {
     session.authenticated.set(true);
     type(el, '#password', 'senha-forte-123');
     submit(el);
+    fixture.detectChanges();
+    confirmButton(el).click();
 
     http.expectOne(`${API}/auth/account-deletion`).flush({ deletionDate: '2026-12-10' }, { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
@@ -77,6 +94,8 @@ describe('DeleteAccount', () => {
     session.authenticated.set(true);
     type(el, '#password', 'errada');
     submit(el);
+    fixture.detectChanges();
+    confirmButton(el).click();
     http.expectOne(`${API}/auth/account-deletion`).flush({ code: 'INVALID_CREDENTIALS' }, { status: 401, statusText: 'Unauthorized' });
     fixture.detectChanges();
 

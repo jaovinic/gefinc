@@ -5071,6 +5071,14 @@ export interface components {
                 name: string;
                 amount: components["schemas"]["Money"];
             }[];
+            /** @description Receitas com vencimento no mês (recebidas ou não) agrupadas por categoria, ordenadas por valor decrescente e nome; a soma é `totalIncome`. Campo aditivo: cópias locais antigas podem não trazê-lo (trate como lista vazia). */
+            byIncomeCategory?: {
+                /** Format: int64 */
+                categoryId: number;
+                name: string;
+                colorHex: string;
+                amount: components["schemas"]["Money"];
+            }[];
         };
         AccountBalance: {
             /** Format: int64 */

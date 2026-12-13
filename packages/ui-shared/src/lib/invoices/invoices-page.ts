@@ -23,9 +23,9 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-title-lg font-bold">Faturas</h1>
-        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end sm:justify-end">
+        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
           <div class="w-full min-w-0 sm:w-72">
-            <gef-account-picker label="Cartão" [accounts]="cards()" [ngModel]="cardId()" (ngModelChange)="cardId.set(+$event)" />
+            <gef-account-picker [compact]="true" label="Cartão" [accounts]="cards()" [ngModel]="cardId()" (ngModelChange)="cardId.set(+$event)" />
           </div>
           <gef-month-picker [(value)]="month" />
         </div>
@@ -70,9 +70,13 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
         </div>
 
         @if (inv.items.length > 0 && inv.remaining !== '0.00') {
-          <div class="flex flex-wrap justify-end gap-3">
-            <button type="button" class="gef-btn-secondary" (click)="openPayment('partial')">Pagar parte</button>
-            <button type="button" class="gef-btn-secondary" (click)="openPayment('settle')">Quitar fatura</button>
+          <div class="flex gap-3 sm:justify-end">
+            <button type="button" class="gef-btn-secondary flex flex-1 items-center justify-center gap-2 border-gefinc-primary bg-gefinc-primary/10 text-gefinc-primary sm:flex-none sm:px-6" (click)="openPayment('partial')">
+              <gef-icon name="wallet" [size]="18" />Pagar parte
+            </button>
+            <button type="button" class="gef-btn-primary flex w-auto flex-1 items-center justify-center gap-2 sm:flex-none sm:px-6" (click)="openPayment('settle')">
+              <gef-icon name="check" [size]="18" />Quitar fatura
+            </button>
           </div>
         }
 
@@ -196,21 +200,21 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
             <ul class="space-y-3" aria-label="Projeção de faturas">
               @for (card of proj.cards; track card.accountId) {
                 <li data-testid="projection-card" class="gef-card p-4">
-                  <div class="flex items-center justify-between gap-3">
+                  <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <gef-account-badge [account]="cardOf(card.accountId, card.name)" [showHolder]="false" />
                     <p class="text-caption text-gefinc-muted">
-                      Comprometido <span class="financial-value font-semibold text-gefinc-text">{{ money(card.totalCommitted) }}</span>
+                      Comprometido <span class="financial-value whitespace-nowrap font-semibold text-gefinc-text">{{ money(card.totalCommitted) }}</span>
                     </p>
                   </div>
-                  <div class="mt-2 flex flex-wrap gap-2">
+                  <div class="mt-2 grid grid-cols-2 gap-2">
                     @for (inv of card.invoices; track inv.month) {
                       <button
                         type="button"
-                        class="gef-action rounded-lg border border-gefinc-border"
+                        class="gef-action flex-col rounded-lg border border-gefinc-border py-1"
                         [attr.aria-label]="'Abrir fatura de ' + card.name + ' em ' + label(inv.month)"
                         (click)="open(card.accountId, inv.month)"
                       >
-                        <span class="text-caption text-gefinc-muted">{{ label(inv.month) }}</span>&nbsp;<span class="financial-value">{{ money(inv.remaining) }}</span>
+                        <span class="text-caption text-gefinc-muted">{{ label(inv.month) }}</span> <span class="financial-value whitespace-nowrap">{{ money(inv.remaining) }}</span>
                       </button>
                     }
                   </div>
@@ -234,11 +238,11 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
                   <tr class="border-t border-gefinc-border">
                     <td class="px-4 py-3"><gef-account-badge [account]="cardOf(card.accountId, card.name)" [showHolder]="false" /></td>
                     @for (inv of card.invoices; track inv.month) {
-                      <td class="financial-value px-4 py-3 text-right">
+                      <td class="financial-value whitespace-nowrap px-4 py-3 text-right">
                         <button type="button" class="gef-hit-area hover:underline" (click)="open(card.accountId, inv.month)">{{ money(inv.remaining) }}</button>
                       </td>
                     }
-                    <td class="financial-value px-4 py-3 text-right font-semibold">{{ money(card.totalCommitted) }}</td>
+                    <td class="financial-value whitespace-nowrap px-4 py-3 text-right font-semibold">{{ money(card.totalCommitted) }}</td>
                   </tr>
                 }
               </tbody>

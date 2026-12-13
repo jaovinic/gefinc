@@ -4,17 +4,18 @@ import { Router } from '@angular/router';
 import { AuthApi, SessionService, messageFor, toProblem } from '../../api';
 import { isoToBR } from '@gefinc/utils';
 import { Icon } from '../../icons/icon';
+import { ConfirmDialog } from '../../layout/confirm-dialog';
 import { PasswordField } from '../../password-field/password-field';
 
 /** Exclusão da conta: agenda o apagamento definitivo para 30 dias, com possibilidade de desistir. */
 @Component({
   selector: 'gef-delete-account',
   host: { class: 'block' },
-  imports: [Icon, ReactiveFormsModule, PasswordField],
+  imports: [ConfirmDialog, Icon, ReactiveFormsModule, PasswordField],
   template: `
     <section
       aria-labelledby="delete-title"
-      [class]="embedded() ? 'gef-card space-y-4 border-gefinc-danger/40 bg-gefinc-danger/10 p-4' : 'mx-auto max-w-lg space-y-4'"
+      [class]="embedded() ? 'gef-card space-y-4 border-gefinc-danger/40 p-4' : 'mx-auto max-w-lg space-y-4'"
     >
       @if (embedded()) {
         <div class="flex items-start gap-3">
@@ -51,8 +52,25 @@ import { PasswordField } from '../../password-field/password-field';
               <p class="gef-field-error">Informe a senha.</p>
             }
           </div>
-          <button type="submit" [class]="embedded() ? 'gef-btn-danger gef-btn-inline' : 'gef-btn-danger'" [disabled]="busy()">Excluir minha conta</button>
+          <div class="flex justify-end">
+            <button type="submit" class="gef-btn-danger flex items-center justify-center gap-2 sm:w-auto" [disabled]="busy()">
+              <gef-icon name="trash" [size]="16" />Excluir minha conta
+            </button>
+          </div>
         </form>
+        <gef-confirm-dialog
+          [open]="confirming()"
+          heading="Excluir sua conta?"
+          confirmLabel="Agendar exclusão"
+          confirmIcon="trash"
+          busyLabel="Agendando…"
+          [busy]="busy()"
+          (confirmed)="confirm()"
+          (cancelled)="confirming.set(false)"
+        >
+          <p>Você será desconectado de todos os aparelhos e seus dados serão apagados definitivamente após 30 dias.</p>
+          <p class="text-gefinc-muted">Até lá, basta entrar de novo para cancelar a exclusão.</p>
+        </gef-confirm-dialog>
       }
     </section>
   `,
@@ -74,6 +92,7 @@ export class DeleteAccount {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly scheduledFor = signal<string | null>(null);
+  protected readonly confirming = signal(false);
 
   protected submit(): void {
     if (this.form.invalid) {
@@ -81,6 +100,10 @@ export class DeleteAccount {
       return;
     }
     this.error.set(null);
+    this.confirming.set(true);
+  }
+
+  protected confirm(): void {
     this.busy.set(true);
     this.api.requestAccountDeletion(this.form.getRawValue().password).subscribe({
       next: ({ deletionDate }) => {
@@ -89,6 +112,7 @@ export class DeleteAccount {
       },
       error: (e: unknown) => {
         this.busy.set(false);
+        this.confirming.set(false);
         this.error.set(messageFor(toProblem(e)));
       },
     });

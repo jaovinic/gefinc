@@ -84,6 +84,8 @@ describe('Minha conta (app móvel)', () => {
     input.value = 'senha-forte-123';
     input.dispatchEvent(new Event('input'));
     (input.closest('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
 
     http.expectOne('http://api.test/api/v1/auth/account-deletion').flush({ deletionDate: '2026-12-10' }, { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
@@ -100,6 +102,8 @@ describe('Minha conta (app móvel)', () => {
     input.value = 'errada-errada';
     input.dispatchEvent(new Event('input'));
     (input.closest('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
 
     http.expectOne('http://api.test/api/v1/auth/account-deletion').flush({ code: 'INVALID_CREDENTIALS' }, { status: 401, statusText: 'Unauthorized' });
     fixture.detectChanges();
