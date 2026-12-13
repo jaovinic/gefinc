@@ -83,11 +83,11 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
             </div>
 
 
+              <!-- Primeira linha: gastos e receitas; segunda: cartão e crediário. Card sem dados não aparece e o par ocupa a linha toda. -->
               <div class="grid gap-6 lg:grid-cols-2">
-                <!-- Primeira linha: gastos e receitas por categoria; segunda: distribuições por cartão e crediário. -->
-                <div class="gef-card p-4">
-                  <h2 class="mb-3 text-title-md font-semibold">Gastos por categoria</h2>
-                  @if (categorySlices().length > 0) {
+                @if (categorySlices().length > 0) {
+                  <div class="gef-card p-4" [class]="incomeSlices().length > 0 ? '' : 'lg:col-span-2'">
+                    <h2 class="mb-3 text-title-md font-semibold">Gastos por categoria</h2>
                     @defer (on viewport) {
                       <gef-category-donut [slices]="categorySlices()" />
                     } @placeholder {
@@ -95,13 +95,11 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     } @error {
                       <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
                     }
-                  } @else {
-                    <p class="text-body-base text-gefinc-muted">Nenhum gasto neste mês.</p>
-                  }
-                </div>
-                <div class="gef-card p-4">
-                  <h2 class="mb-3 text-title-md font-semibold">Receitas por categoria</h2>
-                  @if (incomeSlices().length > 0) {
+                  </div>
+                }
+                @if (incomeSlices().length > 0) {
+                  <div class="gef-card p-4" [class]="categorySlices().length > 0 ? '' : 'lg:col-span-2'">
+                    <h2 class="mb-3 text-title-md font-semibold">Receitas por categoria</h2>
                     @defer (on viewport) {
                       <gef-category-donut [slices]="incomeSlices()" summaryPrefix="Receitas por categoria" listLabel="Legenda do gráfico de receitas por categoria" />
                     } @placeholder {
@@ -109,13 +107,11 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     } @error {
                       <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
                     }
-                  } @else {
-                    <p class="text-body-base text-gefinc-muted">Nenhuma receita neste mês.</p>
-                  }
-                </div>
-                <div class="gef-card p-4">
-                  <h2 class="mb-3 text-title-md font-semibold">Distribuição por cartão</h2>
-                  @if (cardSlices().length > 0) {
+                  </div>
+                }
+                @if (cardSlices().length > 0) {
+                  <div class="gef-card p-4" [class]="storeCreditSlices().length > 0 ? '' : 'lg:col-span-2'">
+                    <h2 class="mb-3 text-title-md font-semibold">Distribuição por cartão</h2>
                     @defer (on viewport) {
                       <gef-card-bars [slices]="cardSlices()" />
                     } @placeholder {
@@ -123,13 +119,11 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     } @error {
                       <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
                     }
-                  } @else {
-                    <p class="text-body-base text-gefinc-muted">Nenhum gasto em cartão neste mês.</p>
-                  }
-                </div>
-                <div class="gef-card p-4">
-                  <h2 class="mb-3 text-title-md font-semibold">Distribuição por crediário</h2>
-                  @if (storeCreditSlices().length > 0) {
+                  </div>
+                }
+                @if (storeCreditSlices().length > 0) {
+                  <div class="gef-card p-4" [class]="cardSlices().length > 0 ? '' : 'lg:col-span-2'">
+                    <h2 class="mb-3 text-title-md font-semibold">Distribuição por crediário</h2>
                     @defer (on viewport) {
                       <gef-card-bars
                         [slices]="storeCreditSlices()"
@@ -145,10 +139,8 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     } @error {
                       <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
                     }
-                  } @else {
-                    <p class="text-body-base text-gefinc-muted">Nenhum gasto em crediário neste mês.</p>
-                  }
-                </div>
+                  </div>
+                }
               </div>
           }
         }
