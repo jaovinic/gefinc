@@ -10,7 +10,7 @@ import { NetworkStatus } from '../offline/network-status';
 import { PendingQueue } from '../offline/pending-queue';
 import { SyncEngine } from '../offline/sync-engine';
 import { MobileShell } from './mobile-shell';
-import { appRoutes } from '../app.routes';
+import { MorePage } from '../more/more.page';
 
 @Component({ template: '<p>conteúdo</p>' })
 class Dummy {}
@@ -46,9 +46,12 @@ describe('shell do app móvel', () => {
               { path: '', component: Dummy },
               { path: 'lancamentos', component: Dummy },
               { path: 'faturas', component: Dummy },
+              { path: 'mais', component: MorePage },
               { path: 'contas', component: Dummy },
               { path: 'fluxo-de-caixa', component: Dummy },
+              { path: 'transferencias', component: Dummy },
               { path: 'categorias', component: Dummy },
+              { path: 'configuracoes', component: Dummy },
               { path: 'minha-conta', component: Dummy },
             ],
           },
@@ -66,7 +69,7 @@ describe('shell do app móvel', () => {
     confirming.set(false);
   });
 
-  it('mostra a ilha de navegação só com Painel, Lançamentos, Faturas e Contas', async () => {
+  it('mostra a ilha de navegação só com Painel, Lançamentos, Faturas e Mais', async () => {
     const { el } = await open('/');
     const nav = el.querySelector('nav.gef-tabbar') as HTMLElement;
     const tabs = [...nav.querySelectorAll('a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
@@ -76,7 +79,7 @@ describe('shell do app móvel', () => {
       ['Painel', '/'],
       ['Lançamentos', '/lancamentos'],
       ['Faturas', '/faturas'],
-      ['Contas', '/contas'],
+      ['Mais', '/mais'],
     ]);
   });
 
@@ -84,12 +87,6 @@ describe('shell do app móvel', () => {
     const { el } = await open('/faturas');
     const current = [...el.querySelectorAll('nav.gef-tabbar a[aria-current="page"]')].map((a) => a.textContent?.trim());
     expect(current).toEqual(['Faturas']);
-  });
-
-  it('o endereço antigo /mais redireciona ao painel', () => {
-    const shell = appRoutes.find((r) => r.children);
-    const mais = shell?.children?.find((r) => r.path === 'mais');
-    expect(mais?.redirectTo).toBe('');
   });
 
   it('marca a aba ativa e atualiza ao navegar', async () => {
@@ -115,11 +112,11 @@ describe('shell do app móvel', () => {
       expect(nav(el).querySelectorAll('.gef-tab-label')).toHaveLength(4);
     });
 
-    it('acompanha a rota: Painel 0, Lançamentos 1, Faturas 2, Contas 3', async () => {
+    it('acompanha a rota: Painel 0, Lançamentos 1, Faturas 2, Mais 3', async () => {
       const { harness, el } = await open('/');
       expect(index(el)).toBe('0');
 
-      for (const [url, expected] of [['/lancamentos', '1'], ['/faturas', '2'], ['/contas', '3'], ['/', '0']]) {
+      for (const [url, expected] of [['/lancamentos', '1'], ['/faturas', '2'], ['/contas', '3'], ['/configuracoes', '3'], ['/', '0']]) {
         await harness.navigateByUrl(url);
         harness.detectChanges();
         expect(index(el)).toBe(expected);
@@ -129,7 +126,7 @@ describe('shell do app móvel', () => {
 
     it('em rotas fora das abas o indicador some (data-none) e fica onde estava', async () => {
       const { harness, el } = await open('/contas');
-      await harness.navigateByUrl('/categorias');
+      await harness.navigateByUrl('/minha-conta');
       harness.detectChanges();
 
       expect(nav(el).hasAttribute('data-none')).toBe(true);
@@ -203,92 +200,83 @@ describe('shell do app móvel', () => {
     expect(header.textContent).toContain('GEFINC');
   });
 
-  const chipOf = (el: HTMLElement) => el.querySelector('header [data-testid="account-chip"]') as HTMLButtonElement;
-  const more = (el: HTMLElement) => el.querySelector('[role="dialog"][aria-label="Mais"]') as HTMLElement | null;
+  const chipOf = (el: HTMLElement) => el.querySelector('header [data-testid="account-chip"]') as HTMLAnchorElement;
 
-  it('o cabeçalho traz o atalho Minha conta (botão que abre o menu) com nome e inicial, à direita da marca', async () => {
-    const { el } = await open('/');
+  const moreLink = (el: HTMLElement) => el.querySelector('nav.gef-tabbar a[href="/mais"]') as HTMLAnchorElement;
+  const morePage = (el: HTMLElement) => el.querySelector('main gef-more-page') as HTMLElement;
+
+  it('o cabeçalho traz o atalho Minha conta (link para a conta) com nome e inicial, à direita da marca', async () => {
+    const { harness, el } = await open('/');
     const header = el.querySelector('header.gef-app-header') as HTMLElement;
     const chip = chipOf(el);
 
     expect(header.querySelector('gef-logo')).not.toBeNull();
-    expect(chip.tagName).toBe('BUTTON');
-    expect(chip.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(chip.getAttribute('aria-expanded')).toBe('false');
-    expect(chip.getAttribute('aria-label')).toBe('Mais opções — Ana Souza');
+    expect(chip.tagName).toBe('A');
+    expect(chip.getAttribute('href')).toBe('/minha-conta');
+    expect(chip.getAttribute('aria-label')).toBe('Minha conta — Ana Souza');
     expect(chip.textContent).toContain('Ana Souza');
     expect(chip.querySelector('gef-avatar')?.textContent?.trim()).toBe('A');
     expect(header.querySelector('gef-account-chip')?.classList.contains('ml-auto')).toBe(true);
     expect(load).toHaveBeenCalled();
-  });
-
-  it('tocar no atalho abre o menu Mais e fechar devolve o foco ao atalho', async () => {
-    const { harness, el } = await open('/');
-    expect(more(el)).toBeNull();
-
-    chipOf(el).focus();
-    chipOf(el).click();
-    harness.detectChanges();
-    expect(more(el)).not.toBeNull();
-    expect(chipOf(el).getAttribute('aria-expanded')).toBe('true');
-    expect(chipOf(el).classList.contains('gef-account-chip-active')).toBe(true);
-
-    const moreEl = more(el);
-    expect(moreEl).not.toBeNull();
-    (moreEl?.querySelector('button[aria-label="Fechar"]') as HTMLButtonElement).click();
-    harness.detectChanges();
-    expect(more(el)).toBeNull();
-    expect(chipOf(el).getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(chipOf(el));
-  });
-
-  it('o atalho fica destacado na página Minha conta, mesmo com o menu fechado', async () => {
-    const { harness, el } = await open('/');
-    expect(chipOf(el).classList.contains('gef-account-chip-active')).toBe(false);
 
     await harness.navigateByUrl('/minha-conta');
     harness.detectChanges();
-    expect(chipOf(el).classList.contains('gef-account-chip-active')).toBe(true);
-    expect(chipOf(el).getAttribute('aria-expanded')).toBe('false');
+    expect(chip.classList.contains('gef-account-chip-active')).toBe(true);
   });
 
-  it('o menu Mais dá acesso a Fluxo de caixa, Transferências, Categorias, Minha conta, Versão Desktop (web), Aparência e Sair', async () => {
-    jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false);
+  it('tocar em Mais abre uma tela, sem painel sobre a anterior', async () => {
     const { harness, el } = await open('/');
-    chipOf(el).click();
+
+    moreLink(el).click();
+    await harness.fixture.whenStable();
     harness.detectChanges();
-    const menu = more(el) as HTMLElement;
+
+    expect(TestBed.inject(Router).url).toBe('/mais');
+    expect(morePage(el).querySelector('h1')?.textContent).toContain('Mais');
+    expect(el.querySelector('[role="dialog"]')).toBeNull();
+    expect(moreLink(el).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('nas telas alcançadas por Mais o item segue destacado', async () => {
+    const { harness, el } = await open('/');
+    expect(moreLink(el).classList.contains('gef-tab-active')).toBe(false);
+
+    await harness.navigateByUrl('/contas');
+    harness.detectChanges();
+    expect(moreLink(el).classList.contains('gef-tab-active')).toBe(true);
+    expect(moreLink(el).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('a tela Mais dá acesso a Contas, Fluxo de caixa, Transferências, Categorias, Minha conta, Configurações, Versão Desktop (web) e Sair', async () => {
+    jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false);
+    const { el } = await open('/mais');
+    const menu = morePage(el);
 
     const links = [...menu.querySelectorAll('a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
     expect(links).toEqual([
+      ['Contas e cartões', '/contas'],
       ['Fluxo de caixa', '/fluxo-de-caixa'],
       ['Transferências', '/transferencias'],
       ['Categorias', '/categorias'],
       ['Minha conta', '/minha-conta'],
+      ['Configurações', '/configuracoes'],
       ['Versão Desktop', 'http://localhost:4200/?view=desktop'],
     ]);
     expect(menu.querySelector('[data-testid="desktop-version-link"]')).not.toBeNull();
-    expect(menu.querySelector('[role="radiogroup"][aria-label="Aparência"]')).not.toBeNull();
-    const glass = menu.querySelector('input[role="switch"]') as HTMLInputElement;
-    expect(glass.closest('label')?.textContent).toContain('Desfoque (vidro)');
-    expect(glass.checked).toBe(true);
+    // Aparência mora em Configurações
+    expect(menu.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(menu.querySelector('input[role="switch"]')).toBeNull();
 
-    const leave = [...menu.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Sair') as HTMLButtonElement;
-    leave.click();
-    harness.detectChanges();
+    ([...menu.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Sair') as HTMLButtonElement).click();
     expect(logout.run).toHaveBeenCalledTimes(1);
-    expect(more(el)).toBeNull();
   });
 
-  it('no app nativo (Capacitor) o link Versão Desktop não aparece no menu Mais', async () => {
+  it('no app nativo (Capacitor) o link Versão Desktop não aparece na tela Mais', async () => {
     jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
-    const { harness, el } = await open('/');
-    chipOf(el).click();
-    harness.detectChanges();
-    const menu = more(el) as HTMLElement;
+    const { el } = await open('/mais');
 
-    expect(menu.querySelector('[data-testid="desktop-version-link"]')).toBeNull();
-    expect(menu.textContent).not.toContain('Versão Desktop');
+    expect(morePage(el).querySelector('[data-testid="desktop-version-link"]')).toBeNull();
+    expect(morePage(el).textContent).not.toContain('Versão Desktop');
   });
 
   it('rolar o conteúdo não marca a raiz: o desfoque não pausa na rolagem', async () => {
@@ -298,22 +286,16 @@ describe('shell do app móvel', () => {
     expect(document.documentElement.hasAttribute('data-scrolling')).toBe(false);
   });
 
-  it('escolher um destino do menu navega e fecha o painel', async () => {
+  it('escolher um destino na tela Mais navega até ele', async () => {
     const { harness, el } = await open('/');
-    chipOf(el).click();
+    moreLink(el).click();
+    await harness.fixture.whenStable();
     harness.detectChanges();
 
-    (more(el)?.querySelector('a[href="/categorias"]') as HTMLAnchorElement).click();
+    (morePage(el).querySelector('a[href="/categorias"]') as HTMLAnchorElement).click();
     await harness.fixture.whenStable();
     harness.detectChanges();
     expect(TestBed.inject(Router).url).toBe('/categorias');
-    expect(more(el)).toBeNull();
-  });
-
-  it('a ilha não tem mais a aba Mais', async () => {
-    const { el } = await open('/');
-    expect(el.querySelector('nav.gef-tabbar a[href="/mais"]')).toBeNull();
-    expect(el.querySelectorAll('nav.gef-tabbar a').length).toBe(4);
   });
 
   it('com operações não enviadas, sair pede confirmação e só descarta se o usuário aceitar', async () => {

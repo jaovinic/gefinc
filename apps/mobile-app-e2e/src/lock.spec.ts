@@ -6,7 +6,7 @@ const lockScreen = (page: Page) => page.getByRole('dialog', { name: 'Aplicativo 
 const toggle = (page: Page) => page.getByRole('switch', { name: 'Bloquear o app com biometria' });
 
 async function enableLock(page: Page, minutes: '0' | '1' | '5' = '0') {
-  await openFromMore(page, 'Minha conta');
+  await openFromMore(page, 'Configurações');
   await chooseOption(page, page, 'Bloquear depois de', { '0': 'Na hora', '1': '1 minuto', '5': '5 minutos' }[minutes]);
   await queueBiometric(page, 'ok');
   await toggle(page).check();
@@ -33,7 +33,7 @@ test.describe('bloqueio por biometria', () => {
     await queueBiometric(page, 'ok');
     await page.getByRole('button', { name: 'Desbloquear com biometria' }).click();
     await expect(lockScreen(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Minha conta', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Configurações', exact: true })).toBeVisible();
   });
 
   test('biometria não reconhecida avisa e permite tentar de novo; cancelar não conta como falha', async ({ page, request }) => {
@@ -115,7 +115,7 @@ test.describe('bloqueio por biometria', () => {
     const user = await newUser(request);
     await signIn(page, user.email);
 
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await toggle(page).click();
 
     await expect(page.getByTestId('lock-feedback')).toContainText('Nenhuma digital cadastrada');

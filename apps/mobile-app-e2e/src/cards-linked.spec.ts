@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiPost, categoryId, newUser, openTab, signIn, todayIso, chooseOption } from './support';
+import { apiPost, categoryId, newUser, openTab, signIn, todayIso, chooseOption, openFromMore } from './support';
 
 test.describe('cartões vinculados a uma conta bancária no celular', () => {
   test('o cartão aparece com ícone, nome, conta e selo no lançamento rápido e na lista de contas', async ({ page, request }) => {
@@ -16,7 +16,7 @@ test.describe('cartões vinculados a uma conta bancária no celular', () => {
     await signIn(page, user.email);
 
     // lista de contas: cartão com conta vinculada e selo herdado
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
     const accountCard = page.getByTestId('account-card').filter({ hasText: 'Nubank Roxinho' });
     await expect(accountCard).toContainText('Inter empresa');
     await expect(accountCard.locator('[data-holder]')).toHaveText('PJ');
@@ -45,7 +45,7 @@ test.describe('cartões vinculados a uma conta bancária no celular', () => {
   test('cartão novo exige a conta bancária e orienta quando não existe nenhuma', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
     await page.getByRole('button', { name: 'Nova conta' }).first().click();
     await chooseOption(page, page, 'Tipo', 'Cartão de crédito');
     await expect(page.getByText('Cadastre uma conta bancária antes de criar um cartão.')).toBeVisible();

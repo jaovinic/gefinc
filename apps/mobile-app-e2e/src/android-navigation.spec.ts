@@ -3,14 +3,13 @@ import { goToBackground, installNativeDoubles, minimizedCount, pressAndroidBack,
 import { newUser, openFromMore, openMore, openTab, signIn, chooseOption } from './support';
 
 const path = (page: Page) => new URL(page.url()).pathname;
-const more = (page: Page) => page.getByRole('dialog', { name: 'Mais', exact: true });
 
 test.describe('botão Voltar do Android (com dublê do plugin)', () => {
   test.beforeEach(async ({ page }) => {
     await installNativeDoubles(page);
   });
 
-  test('fecha o menu Mais sem sair da tela, e só depois volta na navegação', async ({ page, request }) => {
+  test('a tela Mais entra no histórico: o Voltar retorna à tela anterior', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
     await openTab(page, 'Faturas');
@@ -18,8 +17,7 @@ test.describe('botão Voltar do Android (com dublê do plugin)', () => {
 
     await openMore(page);
     await pressAndroidBack(page);
-    await expect(more(page)).toHaveCount(0);
-    expect(path(page)).toBe('/faturas');
+    await expect(page).toHaveURL(/\/faturas$/);
     expect(await minimizedCount(page)).toBe(0);
 
     await pressAndroidBack(page);
@@ -62,7 +60,7 @@ test.describe('botão Voltar do Android (com dublê do plugin)', () => {
     await installNativeDoubles(page, { biometric: { defaultResult: 'cancelled' } });
     const user = await newUser(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await chooseOption(page, page, 'Bloquear depois de', 'Na hora');
     await queueBiometric(page, 'ok');
     await page.getByRole('switch', { name: 'Bloquear o app com biometria' }).check();
@@ -76,7 +74,7 @@ test.describe('botão Voltar do Android (com dublê do plugin)', () => {
     await pressAndroidBack(page);
     await pressAndroidBack(page, false);
     await expect(lock).toBeVisible();
-    expect(path(page)).toBe('/minha-conta');
+    expect(path(page)).toBe('/configuracoes');
     expect(await minimizedCount(page)).toBe(0);
   });
 });

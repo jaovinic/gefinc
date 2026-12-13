@@ -16,6 +16,7 @@ const ROUTES: { path: string; ready: string | RegExp }[] = [
   { path: '/categorias', ready: 'Categorias' },
   { path: '/fluxo-de-caixa', ready: 'Fluxo de caixa' },
   { path: '/minha-conta', ready: 'Minha conta' },
+  { path: '/configuracoes', ready: 'Configurações' },
   { path: '/novo', ready: 'Novo lançamento' },
   { path: '/novo?tipo=receita', ready: 'Novo lançamento' },
   // endereços antigos redirecionam para o novo lançamento
@@ -97,19 +98,19 @@ for (const size of SIZES) {
       expect(problems).toEqual([]);
     });
 
-    test('o menu Mais (painel) cabe na tela, tem alvos de 44 px e passa no axe', async ({ page, request }) => {
+    test('a tela Mais cabe na tela, tem alvos de 44 px e passa no axe', async ({ page, request }) => {
       const user = await seed(request);
       await signIn(page, user.email);
       const more = await openMore(page);
       const problems: string[] = [];
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-      if (overflow) problems.push('menu Mais: rolagem horizontal');
-      for (const small of await smallTouchTargets(page)) problems.push(`menu Mais: alvo pequeno ${small}`);
+      if (overflow) problems.push('tela Mais: rolagem horizontal');
+      for (const small of await smallTouchTargets(page)) problems.push(`tela Mais: alvo pequeno ${small}`);
       const box = await more.boundingBox();
-      if (box && box.x + box.width > size.width + 1) problems.push('menu Mais: painel maior que a tela');
+      if (box && box.x + box.width > size.width + 1) problems.push('tela Mais: conteúdo maior que a tela');
       const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-      for (const v of axe.violations) problems.push(`menu Mais: axe ${v.id} (${v.nodes.length})`);
+      for (const v of axe.violations) problems.push(`tela Mais: axe ${v.id} (${v.nodes.length})`);
       expect(problems).toEqual([]);
     });
   });

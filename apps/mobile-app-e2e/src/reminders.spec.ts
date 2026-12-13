@@ -1,6 +1,6 @@
 import { Page, expect, test } from '@playwright/test';
 import { installNativeDoubles } from './native-doubles';
-import { apiPost, categoryId, newUser, openFromMore, openTab, signIn, chooseOption } from './support';
+import { apiPost, categoryId, newUser, openFromMore, openTab, signIn, chooseOption, openMore } from './support';
 
 interface Scheduled {
   id: number;
@@ -49,7 +49,7 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page);
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await setLateHour(page);
 
     await toggle(page, 'Contas que vencem amanhã').check();
@@ -67,7 +67,7 @@ test.describe('lembretes de vencimento', () => {
     await expect(page.getByTestId('transaction-card').filter({ hasText: 'Aluguel' })).toContainText('Pago');
     await expect.poll(() => bodies(page), { timeout: 10_000 }).toEqual(['1 conta vence amanhã']);
 
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await toggle(page, 'Contas que vencem amanhã').uncheck();
     await expect.poll(() => bodies(page)).toEqual([]);
   });
@@ -76,7 +76,7 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page);
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await setLateHour(page);
 
     await toggle(page, 'Contas atrasadas').check();
@@ -89,7 +89,7 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page, { notifications: { permission: 'denied' } });
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
 
     await toggle(page, 'Contas que vencem hoje').click();
 
@@ -102,7 +102,7 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page, { notifications: { permission: 'prompt' } });
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await setLateHour(page);
 
     await toggle(page, 'Contas que vencem amanhã').check();
@@ -115,7 +115,7 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page);
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await setLateHour(page);
     await toggle(page, 'Contas que vencem amanhã').check();
     await expect.poll(async () => (await scheduled(page)).length).toBe(1);
@@ -135,12 +135,12 @@ test.describe('lembretes de vencimento', () => {
     await installNativeDoubles(page);
     const { user } = await seed(request);
     await signIn(page, user.email);
-    await openFromMore(page, 'Minha conta');
+    await openFromMore(page, 'Configurações');
     await setLateHour(page);
     await toggle(page, 'Contas que vencem amanhã').check();
     await expect.poll(async () => (await scheduled(page)).length).toBe(1);
 
-    await page.getByRole('button', { name: 'Sair', exact: true }).click();
+    await (await openMore(page)).getByRole('button', { name: 'Sair' }).click();
 
     await expect(page.getByRole('heading', { name: 'Entrar', exact: true })).toBeVisible();
     await expect.poll(async () => (await scheduled(page)).length).toBe(0);

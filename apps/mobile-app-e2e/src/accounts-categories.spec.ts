@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, apiPost, categoryId, chooseAction, chooseOption, newUser, openFromMore, openTab, signIn } from './support';
+import { apiGet, apiPost, categoryId, chooseAction, chooseOption, newUser, openFromMore, signIn } from './support';
 
 test.describe('contas, cartões e categorias no celular', () => {
   test('cria conta e cartão (dias inválidos recusados sem perder o digitado), edita e inativa', async ({ page, request }) => {
     const user = await newUser(request);
     await signIn(page, user.email);
 
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
     await expect(page.getByRole('heading', { name: 'Contas e cartões' })).toBeVisible();
     await expect(page.getByText('Nenhuma conta cadastrada')).toBeVisible();
 
@@ -71,7 +71,7 @@ test.describe('contas, cartões e categorias no celular', () => {
     });
     await signIn(page, user.email);
 
-    await openTab(page, 'Contas');
+    await openFromMore(page, 'Contas e cartões');
     await chooseAction(page, 'Carteira', 'Excluir');
 
     const blocked = page.getByRole('alertdialog');

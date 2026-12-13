@@ -59,20 +59,19 @@ export async function settle(page: Page) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
 }
 
-/** Abre o menu Mais (painel aberto pelo atalho Minha conta do cabeçalho) e devolve o diálogo. */
+/** Abre a tela Mais (último item da ilha de navegação) e devolve o conteúdo dela. */
 export async function openMore(page: Page): Promise<Locator> {
-  await page.getByTestId('account-chip').click();
-  const dialog = page.getByRole('dialog', { name: 'Mais', exact: true });
-  await expect(dialog).toBeVisible();
+  await openTab(page, 'Mais');
+  await expect(page.getByRole('heading', { name: 'Mais', exact: true })).toBeVisible();
   await settle(page);
-  return dialog;
+  return page.getByRole('main');
 }
 
-/** Abre uma área do menu Mais. */
+/** Abre uma área pela tela Mais. */
 export async function openFromMore(page: Page, label: string) {
-  const dialog = await openMore(page);
-  await dialog.getByRole('link', { name: label }).click();
-  await expect(dialog).toHaveCount(0);
+  const more = await openMore(page);
+  await more.getByRole('link', { name: label }).click();
+  await expect(page).not.toHaveURL(/\/mais$/);
 }
 
 /** Id da categoria inicial pelo nome. */

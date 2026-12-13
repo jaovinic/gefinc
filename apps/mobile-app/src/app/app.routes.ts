@@ -3,6 +3,7 @@ import { Route, Router } from '@angular/router';
 import { InvitationAccept, authGuard } from '@gefinc/ui-shared';
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './auth/auth-pages';
 import { HomePage } from './home/home.page';
+import { MorePage } from './more/more.page';
 import { MobileShell } from './shell/mobile-shell';
 
 /**
@@ -28,12 +29,12 @@ export const appRoutes: Route[] = [
     canActivate: [authGuard],
     children: [
       { path: '', component: HomePage, pathMatch: 'full' },
-      // O antigo menu Mais virou um painel aberto pelo atalho Minha conta: o endereço volta ao painel.
-      { path: 'mais', redirectTo: '', pathMatch: 'full' },
+      { path: 'mais', component: MorePage },
       { path: 'lancamentos', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.TransactionsPage) },
       { path: 'faturas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.InvoicesPage) },
       { path: 'fluxo-de-caixa', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.CashflowPage) },
-      { path: 'minha-conta', loadComponent: () => import('./settings/settings.page').then((m) => m.SettingsPage) },
+      { path: 'minha-conta', loadComponent: () => import('./account/account.page').then((m) => m.AccountPage) },
+      { path: 'configuracoes', loadComponent: () => import('./settings/settings.page').then((m) => m.SettingsPage) },
       { path: 'pendencias', loadComponent: () => import('./offline/pending-list.page').then((m) => m.PendingListPage) },
       { path: 'contas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.AccountsPage) },
       { path: 'transferencias', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.TransfersPage) },

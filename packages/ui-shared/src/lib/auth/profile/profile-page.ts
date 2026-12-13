@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthApi, CurrentUser, NoticeService, SessionService, messageFor, passwordPolicyValidator, toProblem, userInitial } from '../../api';
@@ -16,7 +16,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
 
 /**
  * Minha conta: cabeçalho com o nome e o e-mail, edição do nome, troca de senha e exclusão da conta.
- * O conteúdo projetado (ex.: biometria e lembretes do app) entra entre a senha e a exclusão.
+ * O conteúdo projetado (ex.: o botão Sair do app) entra entre a senha e a exclusão.
  */
 @Component({
   selector: 'gef-profile-page',
@@ -33,14 +33,16 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
         </div>
       </div>
 
-      <section class="space-y-3 gef-card p-4" aria-labelledby="appearance-title">
-        <h2 id="appearance-title" class="text-title-md font-bold">Aparência</h2>
-        <p class="text-body-base text-gefinc-muted">Escolha o tema claro, o escuro ou siga o do seu aparelho.</p>
-        <gef-theme-toggle />
-        <div class="border-t border-gefinc-border pt-3">
-          <gef-glass-toggle />
-        </div>
-      </section>
+      @if (appearance()) {
+        <section class="space-y-3 gef-card p-4" aria-labelledby="appearance-title">
+          <h2 id="appearance-title" class="text-title-md font-bold">Aparência</h2>
+          <p class="text-body-base text-gefinc-muted">Escolha o tema claro, o escuro ou siga o do seu aparelho.</p>
+          <gef-theme-toggle />
+          <div class="border-t border-gefinc-border pt-3">
+            <gef-glass-toggle />
+          </div>
+        </section>
+      }
 
       <section class="space-y-4 gef-card p-4" aria-labelledby="name-title">
         <h2 id="name-title" class="flex items-center gap-2 text-title-md font-bold"><gef-icon name="user" [size]="18" />Dados pessoais</h2>
@@ -151,6 +153,9 @@ export class ProfilePage implements OnInit {
   private readonly session = inject(SessionService);
   private readonly notices = inject(NoticeService);
   private readonly currentUser = inject(CurrentUser);
+
+  /** O app móvel desliga: lá o tema e o desfoque ficam em Configurações. */
+  readonly appearance = input(true);
 
   protected readonly email = signal('');
   protected readonly savedName = signal('');
