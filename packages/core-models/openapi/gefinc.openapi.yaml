@@ -1955,7 +1955,7 @@ paths:
   /cashflow:
     get:
       tags: [Dashboard]
-      summary: Saldo residual por mês = receitas previstas − despesas previstas (FR-029)
+      summary: Saldo residual e saldo projetado acumulado por mês (FR-029)
       parameters:
         - name: from
           in: query
@@ -1972,6 +1972,24 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/CashflowMonth' }
+
+  /cashflow/daily:
+    get:
+      tags: [Dashboard]
+      summary: Projeção diária do saldo acumulado no mês selecionado
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '200':
+          description: Curva diária de saldo projetado no mês
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashflowDaily' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /due-summary:
     get:
@@ -3218,7 +3236,7 @@ components:
           description: Saídas de cartões sem conta vinculada, que não debitam nenhuma conta
     CashflowMonth:
       type: object
-      required: [month, expectedIncome, expectedExpense, residual]
+      required: [month, expectedIncome, expectedExpense, residual, openingBalance, projectedEndBalance]
       properties:
         month: { $ref: '#/components/schemas/Month' }
         expectedIncome: { $ref: '#/components/schemas/Money' }
@@ -3227,3 +3245,42 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: expectedIncome − expectedExpense (pode ser negativo)
+        openingBalance:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Saldo projetado no início do mês (no mês corrente, parte do saldo real atual das contas incluídas)
+        projectedEndBalance:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Saldo projetado acumulado ao final do mês (sem dupla contagem de itens já liquidados)
+    CashflowDay:
+      type: object
+      required: [date, income, expense, projectedBalance]
+      properties:
+        date: { type: string, format: date }
+        income: { $ref: '#/components/schemas/Money' }
+        expense: { $ref: '#/components/schemas/Money' }
+        projectedBalance:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Saldo projetado acumulado ao final do dia (pode ser negativo)
+    CashflowDaily:
+      type: object
+      required: [month, openingBalance, lowestBalance, lowestBalanceDate, days]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        openingBalance:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Saldo projetado no início do período exibido
+        lowestBalance:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Menor saldo projetado no mês
+        lowestBalanceDate:
+          type: string
+          format: date
+          description: Data do menor saldo projetado no mês
+        days:
+          type: array
+          items: { $ref: '#/components/schemas/CashflowDay' }

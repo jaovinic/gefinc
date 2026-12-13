@@ -144,6 +144,7 @@ export class OfflineWarmup {
       await read(() => this.transactionsApi.list({ month, page: 0, size: TRANSACTIONS_PAGE_SIZE }));
       await read(() => this.transfersApi.list({ month, page: 0, size: TRANSFERS_PAGE_SIZE }));
       await read(() => this.invoicesApi.cashflow(month, CASHFLOW_MONTHS));
+      await read(() => this.invoicesApi.cashflowDaily(month));
       const cards = (accounts ?? []).filter((a: Account) => a.type === 'CREDIT_CARD').slice(0, MAX_CARDS);
       for (const card of cards) {
         await read(() => this.invoicesApi.invoice(card.id, month));

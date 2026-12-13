@@ -4,7 +4,20 @@ jest.mock('chart.js', () => {
     destroy = jest.fn();
     update = jest.fn();
   }
-  return { Chart, DoughnutController: {}, ArcElement: {}, BarController: {}, BarElement: {}, CategoryScale: {}, LinearScale: {}, Tooltip: {} };
+  return {
+    Chart,
+    DoughnutController: {},
+    ArcElement: {},
+    BarController: {},
+    BarElement: {},
+    LineController: {},
+    LineElement: {},
+    PointElement: {},
+    Filler: {},
+    CategoryScale: {},
+    LinearScale: {},
+    Tooltip: {},
+  };
 });
 jest.mock('@capacitor/app', () => ({ App: { addListener: jest.fn(async () => ({ remove: jest.fn() })) } }));
 
@@ -47,6 +60,9 @@ function replyFor(path: string): unknown {
   if (path.startsWith('/transfers')) return { content: [], page: 0, size: 25, totalElements: 0 };
   if (path.startsWith('/transactions')) return { content: [], page: 0, size: 25, totalElements: 0 };
   if (path.startsWith('/invoices/projection')) return { months: [month], cards: [] };
+  if (path.startsWith('/cashflow/daily')) {
+    return { month, openingBalance: '0.00', lowestBalance: '0.00', lowestBalanceDate: `${month}-01`, days: [] };
+  }
   return [];
 }
 
