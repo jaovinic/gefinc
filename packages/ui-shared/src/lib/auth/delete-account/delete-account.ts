@@ -4,12 +4,13 @@ import { Router } from '@angular/router';
 import { AuthApi, SessionService, messageFor, toProblem } from '../../api';
 import { isoToBR } from '@gefinc/utils';
 import { Icon } from '../../icons/icon';
+import { PasswordField } from '../../password-field/password-field';
 
 /** Exclusão da conta: agenda o apagamento definitivo para 30 dias, com possibilidade de desistir. */
 @Component({
   selector: 'gef-delete-account',
   host: { class: 'block' },
-  imports: [Icon, ReactiveFormsModule],
+  imports: [Icon, ReactiveFormsModule, PasswordField],
   template: `
     <section
       aria-labelledby="delete-title"
@@ -43,7 +44,9 @@ import { Icon } from '../../icons/icon';
         <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4" novalidate>
           <div>
             <label class="gef-label" for="password">Confirme com a sua senha</label>
-            <input id="password" class="gef-input" type="password" autocomplete="current-password" formControlName="password" />
+            <gef-password-field>
+              <input id="password" class="gef-input" type="password" autocomplete="current-password" formControlName="password" />
+            </gef-password-field>
             @if (form.controls.password.touched && form.controls.password.invalid) {
               <p class="gef-field-error">Informe a senha.</p>
             }

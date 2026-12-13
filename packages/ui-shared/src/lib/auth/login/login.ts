@@ -7,10 +7,11 @@ import { isoToBR } from '@gefinc/utils';
 import { switchMap } from 'rxjs';
 import { Icon } from '../../icons/icon';
 import { AuthCard } from '../auth-card';
+import { PasswordField } from '../../password-field/password-field';
 
 @Component({
   selector: 'gef-login',
-  imports: [ReactiveFormsModule, RouterLink, AuthCard, Icon],
+  imports: [ReactiveFormsModule, RouterLink, AuthCard, Icon, PasswordField],
   template: `
     <gef-auth-card heading="Entrar">
       @if (maintenanceMessage(); as maintMsg) {
@@ -69,7 +70,9 @@ import { AuthCard } from '../auth-card';
         </div>
         <div>
           <label class="gef-label" for="password">Senha</label>
-          <input id="password" class="gef-input" type="password" autocomplete="current-password" formControlName="password" />
+          <gef-password-field>
+            <input id="password" class="gef-input" type="password" autocomplete="current-password" formControlName="password" />
+          </gef-password-field>
           @if (form.controls.password.touched && form.controls.password.invalid) {
             <p class="gef-field-error">Informe a senha.</p>
           }

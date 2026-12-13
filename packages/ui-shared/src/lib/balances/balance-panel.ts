@@ -26,7 +26,7 @@ function toneOf(value: string): Tone {
   template: `
     <section class="space-y-3" aria-label="Saldo das contas" data-testid="balance-panel">
       <div
-        class="gef-kpi gef-card p-4"
+        class="gef-kpi gef-kpi-hero gef-card p-4"
         [class.border-gefinc-danger]="totalTone() === 'negative'"
         data-indicator="balance-total"
       >
@@ -48,7 +48,7 @@ function toneOf(value: string): Tone {
       </div>
 
       @if (rows().length === 0) {
-        <div class="rounded-xl border border-dashed border-gefinc-border p-4 text-center" data-testid="balance-empty">
+        <div class="gef-empty-actions rounded-xl border border-dashed border-gefinc-border p-4 text-center" data-testid="balance-empty">
           @if (allInactive()) {
             <p class="text-body-base font-medium">Nenhuma conta ativa</p>
             <p class="text-caption text-gefinc-muted">Reative uma conta para ela voltar a aparecer e somar no saldo.</p>

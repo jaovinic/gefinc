@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ConfirmDialog, NumberInput, Select, type SelectOption } from '@gefinc/ui-shared';
+import { ConfirmDialog, NumberInput, Select, type SelectOption, PasswordField } from '@gefinc/ui-shared';
 import type { DeletionReason, DeletionRequestInput } from '../admin.api';
 
 export const DELETION_JUSTIFICATION_MAX = 1000;
@@ -19,7 +19,7 @@ let nextId = 0;
  */
 @Component({
   selector: 'gef-deletion-dialog',
-  imports: [ConfirmDialog, FormsModule, NumberInput, Select],
+  imports: [ConfirmDialog, FormsModule, NumberInput, Select, PasswordField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <gef-confirm-dialog
@@ -194,17 +194,19 @@ let nextId = 0;
         <!-- Senha do administrador -->
         <div>
           <label class="gef-label" [attr.for]="passwordId">Sua senha de administrador, para confirmar</label>
-          <input
-            class="gef-input"
-            type="password"
-            autocomplete="current-password"
-            [id]="passwordId"
-            [value]="password()"
-            (input)="onPasswordInput($event)"
-            data-testid="deletion-password"
-            [attr.aria-invalid]="passwordError() ? 'true' : null"
-            [attr.aria-describedby]="passwordError() ? passwordErrorId : null"
-          />
+          <gef-password-field>
+            <input
+              class="gef-input"
+              type="password"
+              autocomplete="current-password"
+              [id]="passwordId"
+              [value]="password()"
+              (input)="onPasswordInput($event)"
+              data-testid="deletion-password"
+              [attr.aria-invalid]="passwordError() ? 'true' : null"
+              [attr.aria-describedby]="passwordError() ? passwordErrorId : null"
+            />
+          </gef-password-field>
           @if (passwordError()) {
             <p class="gef-field-error" [id]="passwordErrorId" data-testid="deletion-password-error">
               {{ passwordError() }}

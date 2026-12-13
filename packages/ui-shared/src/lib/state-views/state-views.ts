@@ -55,7 +55,7 @@ export class LoadingView {
       @if (hint()) {
         <p class="text-body-base text-gefinc-muted">{{ hint() }}</p>
       }
-      <div class="mt-2"><ng-content /></div>
+      <div class="gef-empty-actions mt-2"><ng-content /></div>
     </div>
   `,
 })
