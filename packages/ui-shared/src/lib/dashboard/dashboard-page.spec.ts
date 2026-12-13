@@ -127,10 +127,22 @@ describe('DashboardPage', () => {
     expect(el.querySelector('[aria-label="Legenda do gráfico de receitas por categoria"]')?.textContent).toContain('Salário');
   });
 
-  it('sem receita no mês (ou cópia offline antiga, sem o campo) avisa em vez de mostrar o gráfico', async () => {
+  /** O card (bloco `.gef-card`) que tem o título dado, ou `undefined` se ele não foi desenhado. */
+  const card = (el: HTMLElement, title: string) =>
+    [...el.querySelectorAll('h2')].find((h) => h.textContent?.trim() === title)?.parentElement;
+
+  it('sem receita no mês (ou cópia offline antiga, sem o campo) oculta o card e os gastos ocupam a linha', async () => {
     const { el } = await setup(full);
 
-    expect(el.textContent).toContain('Nenhuma receita neste mês.');
+    expect(card(el, 'Receitas por categoria')).toBeUndefined();
+    expect(card(el, 'Gastos por categoria')?.classList.contains('lg:col-span-2')).toBe(true);
+  });
+
+  it('com gastos e receitas os dois cards dividem a linha', async () => {
+    const { el } = await setup({ ...full, byIncomeCategory: [{ categoryId: 90, name: 'Salário', colorHex: '#10B981', amount: '5000.00' }] });
+
+    expect(card(el, 'Receitas por categoria')?.classList.contains('lg:col-span-2')).toBe(false);
+    expect(card(el, 'Gastos por categoria')?.classList.contains('lg:col-span-2')).toBe(false);
   });
 
   it('mostra os gráficos por categoria e por cartão com a legenda', async () => {
@@ -315,9 +327,10 @@ describe('DashboardPage', () => {
     expect(el.querySelector('gef-balance-panel')).not.toBeNull();
   });
 
-  it('sem gasto em cartão avisa em vez de mostrar o gráfico de cartões', async () => {
+  it('sem gasto em cartão nem em crediário nenhum dos dois cards aparece', async () => {
     const { el } = await setup({ ...full, byCard: [] });
-    expect(el.textContent).toContain('Nenhum gasto em cartão neste mês.');
+    expect(el.textContent).not.toContain('Distribuição por cartão');
+    expect(el.textContent).not.toContain('Distribuição por crediário');
   });
 
   describe('distribuição por crediário', () => {
@@ -385,15 +398,17 @@ describe('DashboardPage', () => {
       expect(tileDefault.style.backgroundColor).toBe('');
     });
 
-    it('sem gastos em crediário ou quando byStoreCredit está ausente (cópia offline antiga) mostra estado vazio', async () => {
+    it('sem gastos em crediário ou quando byStoreCredit está ausente (cópia offline antiga) oculta o card e o de cartão ocupa a linha', async () => {
       const elEmpty = await withStoreCredit({ ...full, byStoreCredit: [] });
-      expect(elEmpty.textContent).toContain('Nenhum gasto em crediário neste mês.');
+      expect(elEmpty.textContent).not.toContain('Distribuição por crediário');
+      const cardTitle = [...elEmpty.querySelectorAll('h2')].find((h) => h.textContent?.trim() === 'Distribuição por cartão');
+      expect(cardTitle?.parentElement?.classList.contains('lg:col-span-2')).toBe(true);
       expect(elEmpty.querySelector('[data-testid="store-credit-share"]')).toBeNull();
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({ providers: [provideRouter([])] });
       const elLegacy = await withStoreCredit(full); // sem propriedade byStoreCredit
-      expect(elLegacy.textContent).toContain('Nenhum gasto em crediário neste mês.');
+      expect(elLegacy.textContent).not.toContain('Distribuição por crediário');
       expect(elLegacy.querySelector('[data-testid="store-credit-share"]')).toBeNull();
     });
   });
