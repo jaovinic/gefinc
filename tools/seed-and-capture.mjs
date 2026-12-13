@@ -14,7 +14,7 @@ async function seedData() {
   const regRes = await fetch(`${API_BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD })
+    body: JSON.stringify({ name: USER_NAME, email: USER_EMAIL, password: USER_PASSWORD })
   });
   console.log('Status registro:', regRes.status);
 
@@ -35,14 +35,6 @@ async function seedData() {
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${token}`
   };
-
-  // Atualiza Nome do Perfil
-  await fetch(`${API_BASE}/auth/profile`, {
-    method: 'PATCH',
-    headers: authHeaders,
-    body: JSON.stringify({ name: USER_NAME })
-  });
-  console.log('Perfil atualizado para:', USER_NAME);
 
   // Lista categorias padrão
   const catRes = await fetch(`${API_BASE}/categories`, { headers: authHeaders });
@@ -97,7 +89,8 @@ async function seedData() {
       holderType: 'PF',
       icon: 'shield',
       colorHex: '#00E599',
-      openingBalance: '50000.00'
+      openingBalance: '50000.00',
+      includeInBalance: false
     })
   });
   const reserva = await resRes.json();
@@ -128,8 +121,9 @@ async function seedData() {
       bankAccountId: nubank.id,
       icon: 'card-black',
       colorHex: '#2D0C5E',
-      closingDay: 25,
-      dueDay: 5
+      // Fecha e vence no mesmo mês: as compras do começo do mês já entram na fatura dele
+      closingDay: 10,
+      dueDay: 20
     })
   });
   const ultravioleta = await uvRes.json();
@@ -152,6 +146,33 @@ async function seedData() {
   const itauCard = await itauCardRes.json();
   console.log('Cartão criado:', itauCard.name, 'id:', itauCard.id);
 
+  // Crediário (compras parceladas direto na loja)
+  const crediarioRes = await fetch(`${API_BASE}/accounts`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      name: 'Crediário Casa & Lar',
+      type: 'STORE_CREDIT',
+      icon: 'shopping-bag',
+      colorHex: '#0EA5E9'
+    })
+  });
+  const crediario = await crediarioRes.json();
+  console.log('Crediário criado:', crediario.name, 'id:', crediario.id);
+
+  const eletroRes = await fetch(`${API_BASE}/accounts`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      name: 'Crediário Eletro Prime',
+      type: 'STORE_CREDIT',
+      icon: 'shopping-bag',
+      colorHex: '#F43F5E'
+    })
+  });
+  const eletro = await eletroRes.json();
+  console.log('Crediário criado:', eletro.name, 'id:', eletro.id);
+
   console.log('--- 3. Inserindo Lançamentos Financeiros (Novembro/2026) ---');
   const now = new Date();
   const curYear = now.getFullYear();
@@ -171,11 +192,11 @@ async function seedData() {
     return await res.json();
   }
 
-  async function payTx(txId, paymentDate) {
+  async function payTx(txId, paymentDate, paidFromAccountId) {
     const res = await fetch(`${API_BASE}/transactions/${txId}/pay`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ paymentDate })
+      body: JSON.stringify({ paymentDate, paidFromAccountId })
     });
     if (!res.ok) {
       console.error('Erro payTx:', await res.text());
@@ -343,6 +364,77 @@ async function seedData() {
     categoryId: catMap['Compras'],
     purchaseDate: `${datePrefix}-03`
   });
+
+  // Compras no crediário: a parcela do mês do sofá já paga, a da geladeira em aberto
+  const sofa = await addGroup({
+    description: 'Sofá Retrátil 3 Lugares (10x)',
+    recurrenceType: 'INSTALLMENT',
+    totalAmount: '3499.00',
+    totalInstallments: 10,
+    accountId: crediario.id,
+    categoryId: catMap['Compras'],
+    purchaseDate: `${datePrefix}-02`,
+    firstDueDate: `${datePrefix}-10`
+  });
+  if (sofa && sofa.transactions?.[0]) {
+    await payTx(sofa.transactions[0].id, `${datePrefix}-10`, nubank.id);
+  }
+
+  await addGroup({
+    description: 'Geladeira Frost Free 400L (6x)',
+    recurrenceType: 'INSTALLMENT',
+    totalAmount: '2879.40',
+    totalInstallments: 6,
+    accountId: crediario.id,
+    categoryId: catMap['Compras'],
+    purchaseDate: `${datePrefix}-04`,
+    firstDueDate: `${datePrefix}-20`
+  });
+
+  // Segundo crediário: a TV em aberto e a primeira parcela do notebook já paga
+  await addGroup({
+    description: 'Smart TV 55" 4K (8x)',
+    recurrenceType: 'INSTALLMENT',
+    totalAmount: '2399.20',
+    totalInstallments: 8,
+    accountId: eletro.id,
+    categoryId: catMap['Compras'],
+    purchaseDate: `${datePrefix}-03`,
+    firstDueDate: `${datePrefix}-18`
+  });
+
+  const notebook = await addGroup({
+    description: 'Notebook de Estudos (12x)',
+    recurrenceType: 'INSTALLMENT',
+    totalAmount: '4188.00',
+    totalInstallments: 12,
+    accountId: eletro.id,
+    categoryId: catMap['Educação'],
+    purchaseDate: `${datePrefix}-02`,
+    firstDueDate: `${datePrefix}-08`
+  });
+  if (notebook && notebook.transactions?.[0]) {
+    await payTx(notebook.transactions[0].id, `${datePrefix}-08`, nubank.id);
+  }
+
+  // Despesas do dia a dia no cartão Nubank
+  const cardExpenses = [
+    ['Delivery & Cafeteria', '312.60', 'Alimentação', '03'],
+    ['Combustível - Posto Central', '280.00', 'Transporte', '04'],
+    ['Farmácia', '189.70', 'Saúde', '06'],
+    ['Streaming de Vídeo & Música', '89.90', 'Lazer', '07']
+  ];
+  for (const [description, totalAmount, category, day] of cardExpenses) {
+    await addGroup({
+      description,
+      recurrenceType: 'VARIABLE',
+      totalAmount,
+      totalInstallments: 1,
+      accountId: ultravioleta.id,
+      categoryId: catMap[category],
+      purchaseDate: `${datePrefix}-${day}`
+    });
+  }
 
   // 10. Transferência entre contas
   const trRes = await fetch(`${API_BASE}/transfers`, {
