@@ -3171,6 +3171,17 @@ components:
               accountId: { type: integer, format: int64 }
               name: { type: string }
               amount: { $ref: '#/components/schemas/Money' }
+        byIncomeCategory:
+          type: array
+          description: "Receitas com vencimento no mês (recebidas ou não) agrupadas por categoria, ordenadas por valor decrescente e nome; a soma é `totalIncome`. Campo aditivo: cópias locais antigas podem não trazê-lo (trate como lista vazia)."
+          items:
+            type: object
+            required: [categoryId, name, colorHex, amount]
+            properties:
+              categoryId: { type: integer, format: int64 }
+              name: { type: string }
+              colorHex: { type: string }
+              amount: { $ref: '#/components/schemas/Money' }
     AccountBalance:
       type: object
       required: [accountId, name, type, active, includeInBalance, balance, openingBalance]

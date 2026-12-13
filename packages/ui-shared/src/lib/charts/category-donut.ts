@@ -8,18 +8,18 @@ import { ChartSlice } from './chart-slice';
 // separado que ninguém use por binding seria removido do bundle de produção e o gráfico quebraria só lá.
 Chart.register(DoughnutController, ArcElement, Tooltip);
 
-/** Rosca de gastos por categoria, com a cor de cada categoria e uma legenda acessível com os valores. */
+/** Rosca por categoria (gastos ou receitas), com a cor de cada categoria e uma legenda acessível com os valores. */
 @Component({
   selector: 'gef-category-donut',
   host: { class: 'block @container' },
   template: `
-    <div class="flex flex-col items-center gap-4 @lg:flex-row">
+    <div class="flex flex-col items-center gap-6 @lg:flex-row @lg:justify-center @lg:gap-10">
       <div class="relative h-56 w-56 shrink-0">
         <canvas #canvas role="img" [attr.aria-label]="summary()"></canvas>
       </div>
-      <ul class="w-full min-w-0 space-y-2 text-body-base" aria-label="Legenda do gráfico por categoria">
+      <ul class="w-full min-w-0 max-w-xs space-y-2 text-body-base @lg:w-auto" [attr.aria-label]="listLabel()">
         @for (slice of slices(); track slice.label) {
-          <li class="flex items-center justify-between gap-3">
+          <li class="flex items-center justify-between gap-3 @lg:gap-8">
             <span class="flex min-w-0 items-center gap-2">
               <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="slice.color" aria-hidden="true"></span>
               <span class="min-w-0 wrap-anywhere">{{ slice.label }}</span>
@@ -36,13 +36,16 @@ Chart.register(DoughnutController, ArcElement, Tooltip);
 })
 export class CategoryDonut implements OnDestroy {
   readonly slices = input.required<ChartSlice[]>();
+  /** Início do texto alternativo do gráfico (diz se são gastos ou receitas). */
+  readonly summaryPrefix = input('Gastos por categoria');
+  readonly listLabel = input('Legenda do gráfico por categoria');
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private chart: Chart | null = null;
   private readonly theme = inject(ThemeService);
 
   protected readonly summary = computed(
-    () => 'Gastos por categoria: ' + this.slices().map((s) => `${s.label} ${formatBRL(s.value)}`).join('; '),
+    () => this.summaryPrefix() + ': ' + this.slices().map((s) => `${s.label} ${formatBRL(s.value)}`).join('; '),
   );
 
   constructor() {

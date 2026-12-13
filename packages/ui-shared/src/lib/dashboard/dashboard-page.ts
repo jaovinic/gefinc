@@ -15,7 +15,7 @@ import { currentMonth, formatBRL, fromCents, toCents } from '@gefinc/utils';
 
 const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
 
-/** Painel: saldo das contas (global, até hoje) e, por data de vencimento do mês, indicadores, gastos por categoria e distribuição por cartão (FR-029, FR-030). */
+/** Painel: saldo das contas (global, até hoje) e, por data de vencimento do mês, indicadores, gastos e receitas por categoria e distribuição por cartão e crediário (FR-029, FR-030). */
 @Component({
   selector: 'gef-dashboard-page',
   imports: [BalancePanel, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
@@ -52,6 +52,17 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
               <a class="gef-btn-secondary inline-block" [routerLink]="paths.transactions">Ir para lançamentos</a>
             </gef-empty>
           } @else {
+            <!-- Os dois totais do mês vêm antes e em destaque; os quatro indicadores abaixo detalham o que já foi ou falta. -->
+            <div class="grid grid-cols-2 gap-2">
+              <div class="gef-card border-gefinc-primary/50 bg-gefinc-primary/10 p-3 sm:p-4" data-indicator="total-income">
+                <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-primary" name="arrow-up" [size]="16" />Receitas do mês</p>
+                <p class="financial-value text-title-md font-extrabold text-gefinc-primary sm:text-title-lg">{{ money(d.totalIncome) }}</p>
+              </div>
+              <div class="gef-card border-gefinc-danger/50 bg-gefinc-danger/10 p-3 sm:p-4" data-indicator="total-month">
+                <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-danger" name="arrow-down" [size]="16" />Despesas do mês</p>
+                <p class="financial-value text-title-md font-extrabold text-gefinc-danger sm:text-title-lg">{{ money(d.totalMonth) }}</p>
+              </div>
+            </div>
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div class="gef-kpi gef-card p-3" data-indicator="to-due">
                 <p class="flex items-center gap-1.5 text-caption text-gefinc-muted"><gef-icon name="clock" [size]="14" />A pagar</p>
@@ -70,11 +81,10 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                 <p class="financial-value text-title-md font-extrabold">{{ money(toReceive(d)) }}</p>
               </div>
             </div>
-            <p class="text-caption text-gefinc-muted" data-indicator="total-month">
-              Total do mês <span class="financial-value font-semibold text-gefinc-text">{{ money(d.totalMonth) }}</span>
-            </p>
+
 
               <div class="grid gap-6 lg:grid-cols-2">
+                <!-- Primeira linha: gastos e receitas por categoria; segunda: distribuições por cartão e crediário. -->
                 <div class="gef-card p-4">
                   <h2 class="mb-3 text-title-md font-semibold">Gastos por categoria</h2>
                   @if (categorySlices().length > 0) {
@@ -85,6 +95,22 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     } @error {
                       <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
                     }
+                  } @else {
+                    <p class="text-body-base text-gefinc-muted">Nenhum gasto neste mês.</p>
+                  }
+                </div>
+                <div class="gef-card p-4">
+                  <h2 class="mb-3 text-title-md font-semibold">Receitas por categoria</h2>
+                  @if (incomeSlices().length > 0) {
+                    @defer (on viewport) {
+                      <gef-category-donut [slices]="incomeSlices()" summaryPrefix="Receitas por categoria" listLabel="Legenda do gráfico de receitas por categoria" />
+                    } @placeholder {
+                      <div class="h-48 rounded-lg bg-gefinc-border/70" data-testid="chart-placeholder" aria-hidden="true"></div>
+                    } @error {
+                      <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
+                    }
+                  } @else {
+                    <p class="text-body-base text-gefinc-muted">Nenhuma receita neste mês.</p>
                   }
                 </div>
                 <div class="gef-card p-4">
@@ -165,6 +191,9 @@ export class DashboardPage {
 
   protected readonly categorySlices = computed<ChartSlice[]>(() =>
     (this.data()?.byCategory ?? []).map((c) => ({ label: c.name, value: c.amount, color: c.colorHex })),
+  );
+  protected readonly incomeSlices = computed<ChartSlice[]>(() =>
+    (this.data()?.byIncomeCategory ?? []).map((c) => ({ label: c.name, value: c.amount, color: c.colorHex })),
   );
   protected readonly cardSlices = computed<ChartSlice[]>(() =>
     (this.data()?.byCard ?? []).map((c, i) => {

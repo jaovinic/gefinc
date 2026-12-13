@@ -29,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Painel do mês, sempre por mês de vencimento (FR-029 e FR-030). Os totais de despesa e os gráficos
- * consideram só despesas; as receitas entram à parte, em {@code totalIncome} e {@code
- * totalReceived}.
+ * de gastos consideram só despesas; as receitas entram à parte, em {@code totalIncome}, {@code
+ * totalReceived} e no gráfico {@code byIncomeCategory}.
  *
  * <ul>
  *   <li><b>Total do Mês</b>: despesas com vencimento no mês.
@@ -80,7 +80,8 @@ public class DashboardService {
       BigDecimal totalReceived,
       List<CategoryAmount> byCategory,
       List<CardAmount> byCard,
-      List<StoreCreditAmount> byStoreCredit) {
+      List<StoreCreditAmount> byStoreCredit,
+      List<CategoryAmount> byIncomeCategory) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -189,24 +190,15 @@ public class DashboardService {
     // Mesma regra de /balances: só receita em conta (não cartão); recebida = paga até hoje.
     BigDecimal totalIncome = BigDecimal.ZERO;
     BigDecimal totalReceived = BigDecimal.ZERO;
+    Map<Long, BigDecimal> byIncomeCategory = new HashMap<>();
     for (Object[] row : incomeRows(userId, first, today)) {
-      totalIncome = totalIncome.add((BigDecimal) row[0]);
-      totalReceived = totalReceived.add((BigDecimal) row[1]);
+      BigDecimal sum = (BigDecimal) row[1];
+      byIncomeCategory.put((Long) row[0], sum);
+      totalIncome = totalIncome.add(sum);
+      totalReceived = totalReceived.add((BigDecimal) row[2]);
     }
 
-    List<CategoryAmount> categoryList =
-        byCategory.entrySet().stream()
-            .map(
-                e -> {
-                  Category c = categoriesById.get(e.getKey());
-                  return new CategoryAmount(
-                      c.getId(), c.getName(), c.getColorHex(), scale(e.getValue()));
-                })
-            .sorted(
-                Comparator.comparing(CategoryAmount::amount)
-                    .reversed()
-                    .thenComparing(CategoryAmount::name))
-            .toList();
+    List<CategoryAmount> categoryList = categoryAmounts(byCategory, categoriesById);
     List<CardAmount> cardList =
         byCard.entrySet().stream()
             .map(
@@ -237,7 +229,25 @@ public class DashboardService {
         scale(totalReceived),
         categoryList,
         cardList,
-        storeCreditList);
+        storeCreditList,
+        categoryAmounts(byIncomeCategory, categoriesById));
+  }
+
+  /** Valores por categoria, do maior para o menor (empate pelo nome). */
+  private static List<CategoryAmount> categoryAmounts(
+      Map<Long, BigDecimal> sums, Map<Long, Category> categoriesById) {
+    return sums.entrySet().stream()
+        .map(
+            e -> {
+              Category c = categoriesById.get(e.getKey());
+              return new CategoryAmount(
+                  c.getId(), c.getName(), c.getColorHex(), scale(e.getValue()));
+            })
+        .sorted(
+            Comparator.comparing(CategoryAmount::amount)
+                .reversed()
+                .thenComparing(CategoryAmount::name))
+        .toList();
   }
 
   /**
@@ -260,19 +270,20 @@ public class DashboardService {
   }
 
   /**
-   * Receitas do mês em contas que não são cartão: linha {@code [total, recebidoAteHoje]}. Receita
-   * legada em cartão é ignorada.
+   * Receitas do mês em contas que não são cartão, por categoria: linhas {@code [categoria, total,
+   * recebidoAteHoje]}. Receita legada em cartão é ignorada.
    */
   private List<Object[]> incomeRows(long userId, LocalDate month, LocalDate today) {
     return em.createQuery(
-            "select coalesce(sum(t.amount), 0),"
+            "select t.categoryId, sum(t.amount),"
                 + " coalesce(sum(case when t.status = :paid and t.paymentDate <= :today"
                 + " then t.amount else 0 end), 0)"
                 + " from Transaction t, Category c, Account a"
                 + " where c.id = t.categoryId and c.userId = t.userId"
                 + " and a.id = t.accountId and a.userId = t.userId"
                 + " and a.type in (:balanceTypes)"
-                + " and c.type = :income and t.userId = :userId and t.referenceMonth = :month",
+                + " and c.type = :income and t.userId = :userId and t.referenceMonth = :month"
+                + " group by t.categoryId",
             Object[].class)
         .setParameter("paid", TransactionStatus.PAID)
         .setParameter("today", today)
