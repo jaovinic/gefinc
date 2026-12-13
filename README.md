@@ -83,15 +83,15 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
   <tr>
     <td width="33.3%" align="center">
       <img src="docs/screenshots/mobile-dashboard.png" alt="Painel do mês Mobile" width="260" />
-      <p align="center"><sub><b>Painel Mobile</b> — Saldo, indicadores compactos e atalho de novo lançamento</sub></p>
-    </td>
-    <td width="33.3%" align="center">
-      <img src="docs/screenshots/mobile-accounts.png" alt="Contas e cartões Mobile" width="260" />
-      <p align="center"><sub><b>Contas Mobile</b> — Ações <i>Transferir</i> e <i>Nova conta</i> simétricas e cartões responsivos</sub></p>
+      <p align="center"><sub><b>Painel Mobile</b> — Saldo, receitas e despesas do mês e atalho de novo lançamento</sub></p>
     </td>
     <td width="33.3%" align="center">
       <img src="docs/screenshots/mobile-transactions.png" alt="Lançamentos Mobile" width="260" />
       <p align="center"><sub><b>Lançamentos Mobile</b> — Cartões de lançamentos com baixa rápida e filtros</sub></p>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="docs/screenshots/mobile-more.png" alt="Menu Mais Mobile" width="260" />
+      <p align="center"><sub><b>Menu Mais</b> — Acesso a <i>Contas e cartões</i>, <i>Fluxo de caixa</i>, <i>Transferências</i>, <i>Categorias</i>, <i>Minha conta</i> e <i>Configurações</i></sub></p>
     </td>
   </tr>
 </table>
@@ -241,7 +241,7 @@ npm run brand:test
 
 O app móvel oferece **paridade funcional com o Web** em uma experiência mobile-first com barra de abas:
 - **Modo Offline-First:** consulta os últimos dados sincronizados em cache cifrado e enfileira lançamentos e pagamentos offline, sincronizando automaticamente ao reconectar sem duplicação.
-- **Bloqueio por biometria** (opcional, em *Minha conta*) e **lembretes locais de vencimento**.
+- **Bloqueio por biometria** (opcional) e **lembretes locais de vencimento** em *Configurações* (acessível pelo menu *Mais*).
 
 ### Gerar APK Android (Produção)
 
