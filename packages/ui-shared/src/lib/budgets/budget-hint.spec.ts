@@ -1,8 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import type { BudgetsSummary } from '@gefinc/core-models';
-import { API_BASE_URL } from '../api';
+import { API_BASE_URL, NoticeService } from '../api';
 import { BudgetHint } from './budget-hint';
 
 const summary: BudgetsSummary = {
@@ -87,5 +87,77 @@ describe('BudgetHint', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('[data-testid="budget-hint"]')).toBeNull();
+  });
+
+  describe('recarga e troca de mês', () => {
+    const url = (month: string) => `/api/v1/budgets?month=${month}`;
+    const healthy: BudgetsSummary = { ...summary, items: [{ ...summary.items[0], spentAmount: '100.00', usagePercent: 10, status: 'OK' }] };
+
+    function open() {
+      const fixture = TestBed.createComponent(BudgetHint);
+      const set = (name: string, value: unknown) => {
+        fixture.componentRef.setInput(name, value);
+        fixture.detectChanges();
+      };
+      set('categoryId', 1);
+      set('month', '2026-11');
+      const hint = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="budget-hint"]');
+      const answer = (request: TestRequest, body: BudgetsSummary) => {
+        request.flush(body);
+        fixture.detectChanges();
+      };
+      const fail = (request: TestRequest) => {
+        request.flush({}, { status: 500, statusText: 'Server Error' });
+        fixture.detectChanges();
+      };
+      const changeData = () => {
+        TestBed.inject(NoticeService).dataChangedCount.update((n) => n + 1);
+        fixture.detectChanges();
+      };
+      return { set, hint, answer, fail, changeData };
+    }
+
+    it('recarrega o mesmo mês quando os dados mudam, mantendo o aviso até a resposta', () => {
+      const { hint, answer, changeData } = open();
+      answer(http.expectOne(url('2026-11')), summary);
+
+      changeData();
+      expect(hint()).not.toBeNull();
+      answer(http.expectOne(url('2026-11')), healthy);
+
+      expect(hint()).toBeNull();
+    });
+
+    it('não mostra itens do mês anterior enquanto carrega nem quando a consulta do mês novo falha', () => {
+      const { set, hint, answer, fail } = open();
+      answer(http.expectOne(url('2026-11')), summary);
+
+      set('month', '2026-12');
+      expect(hint()).toBeNull();
+      fail(http.expectOne(url('2026-12')));
+
+      expect(hint()).toBeNull();
+    });
+
+    it('tenta de novo depois de uma falha', () => {
+      const { set, hint, answer, fail } = open();
+      fail(http.expectOne(url('2026-11')));
+
+      set('categoryId', 2);
+      answer(http.expectOne(url('2026-11')), summary);
+
+      expect(hint()?.getAttribute('data-status')).toBe('EXCEEDED');
+    });
+
+    it('descarta a resposta superada por uma recarga', () => {
+      const { hint, answer, changeData } = open();
+      const first = http.expectOne(url('2026-11'));
+      changeData();
+      answer(http.expectOne(url('2026-11')), healthy);
+
+      answer(first, summary);
+
+      expect(hint()).toBeNull();
+    });
   });
 });

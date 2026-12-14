@@ -151,7 +151,8 @@ class CardBankLinkIT extends IntegrationTestBase {
     jdbc.update("update accounts set bank_account_id = null where id = ?", cardId);
     JsonNode legacy = api.get(ana, "/accounts/" + cardId);
     assertThat(legacy.path("bankAccountId").isMissingNode()).isTrue();
-    assertThat(legacy.path("holderType").isMissingNode()).isTrue();
+    // Cartão sem vínculo é pessoa física (não grava nada no banco de dados).
+    assertThat(legacy.path("holderType").asText()).isEqualTo("PF");
 
     update(ana, legacy, Map.of("name", "Antigo renomeado"))
         .andExpect(status().isUnprocessableEntity())

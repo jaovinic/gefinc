@@ -6,18 +6,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.support.IntegrationTestBase;
 import com.jvtech.gefinc.support.TestApi;
 import com.jvtech.gefinc.support.TestUsers;
 import com.jvtech.gefinc.support.TestUsers.TestUser;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 
 class CashflowIT extends IntegrationTestBase {
+
+  @Autowired private BalanceService balanceService;
 
   private TestApi api;
   private TestUser ana;
@@ -207,6 +215,151 @@ class CashflowIT extends IntegrationTestBase {
     // Paridade: saldo final da curva diária == projectedEndBalance do mês em /cashflow.
     JsonNode monthly = api.get(ana, "/cashflow?from=2026-11&months=1");
     assertThat(monthly.get(0).get("projectedEndBalance").asText()).isEqualTo("2800.00");
+  }
+
+  private long checkingPj(String name, String opening) throws Exception {
+    Map<String, Object> body = new HashMap<>();
+    body.put("name", name);
+    body.put("type", "CHECKING");
+    body.put("holderType", "PJ");
+    body.put("openingBalance", opening);
+    return api.postAccount(ana, body).get("id").asLong();
+  }
+
+  private void pay(Map<String, Object> group, String paymentDate, Long paidFromAccountId)
+      throws Exception {
+    long id = api.createGroup(ana, group).get("transactions").get(0).get("id").asLong();
+    Map<String, Object> body = new HashMap<>();
+    body.put("paymentDate", paymentDate);
+    body.put("paidFromAccountId", paidFromAccountId);
+    api.call(ana, HttpMethod.POST, "/transactions/" + id + "/pay", body).andExpect(status().isOk());
+  }
+
+  /** Meses por "AAAA-MM", cada um como "abertura -> fechamento". */
+  private Map<String, String> balancesByMonth(String from, int months, String filter)
+      throws Exception {
+    Map<String, String> result = new LinkedHashMap<>();
+    for (JsonNode m : api.get(ana, "/cashflow?from=" + from + "&months=" + months + filter)) {
+      result.put(
+          m.get("month").asText(),
+          m.get("openingBalance").asText() + " -> " + m.get("projectedEndBalance").asText());
+    }
+    return result;
+  }
+
+  @Test
+  void atrasadosDeMesesAnterioresNaoDependemDoMesInicialDaConsulta() throws Exception {
+    long pf = checkingWithOpening(ana, "Conta PF", "1000.00", true);
+    long pj = checkingPj("Conta PJ", "500.00");
+    api.createGroup(
+        ana, api.variableBody("Atraso set", "100.00", pf, food, "2026-09-01", "2026-09-10"));
+    api.createGroup(
+        ana, api.variableBody("Atraso out", "200.00", pj, food, "2026-10-01", "2026-10-10"));
+    pay(
+        api.variableBody("Pago out", "30.00", pf, food, "2026-10-01", "2026-10-15"),
+        "2026-10-15",
+        null);
+    api.createGroup(
+        ana, api.variableBody("Recebido out", "400.00", pf, salary, "2026-10-01", "2026-10-05"));
+    api.createGroup(ana, api.variableBody("Nov", "50.00", pf, food, "2026-11-01", "2026-11-20"));
+    api.createGroup(ana, api.variableBody("Dez", "70.00", pf, food, "2026-12-01", "2026-12-05"));
+
+    Map<String, List<String>> expected =
+        Map.of(
+            "",
+            List.of(
+                "1500.00 -> 1500.00",
+                "1500.00 -> 1870.00",
+                "1870.00 -> 1520.00",
+                "1520.00 -> 1450.00",
+                "1450.00 -> 1450.00",
+                "1450.00 -> 1450.00"),
+            "&holderType=PF",
+            List.of(
+                "1000.00 -> 1000.00",
+                "1000.00 -> 1370.00",
+                "1370.00 -> 1220.00",
+                "1220.00 -> 1150.00",
+                "1150.00 -> 1150.00",
+                "1150.00 -> 1150.00"),
+            "&holderType=PJ",
+            List.of(
+                "500.00 -> 500.00",
+                "500.00 -> 500.00",
+                "500.00 -> 300.00",
+                "300.00 -> 300.00",
+                "300.00 -> 300.00",
+                "300.00 -> 300.00"));
+    for (Map.Entry<String, List<String>> scope : expected.entrySet()) {
+      Map<String, String> fromSeptember = balancesByMonth("2026-09", 6, scope.getKey());
+      assertThat(fromSeptember.values()).containsExactlyElementsOf(scope.getValue());
+      for (String from : new String[] {"2026-10", "2026-11", "2027-01"}) {
+        Map<String, String> other = balancesByMonth(from, 2, scope.getKey());
+        other.forEach(
+            (month, balances) ->
+                assertThat(balances)
+                    .as("%s a partir de %s%s", month, from, scope.getKey())
+                    .isEqualTo(fromSeptember.get(month)));
+      }
+    }
+
+    // O atrasado aparece no dia de hoje e a curva fecha como o mês.
+    JsonNode november = api.get(ana, "/cashflow/daily?month=2026-11");
+    assertThat(november.get("openingBalance").asText()).isEqualTo("1870.00");
+    assertThat(november.get("days").get(0).get("date").asText()).isEqualTo("2026-11-10");
+    assertThat(november.get("days").get(0).get("expense").asText()).isEqualTo("300.00");
+    assertThat(november.get("days").get(0).get("projectedBalance").asText()).isEqualTo("1570.00");
+    assertThat(lastDay(november)).isEqualTo("1520.00");
+    JsonNode december = api.get(ana, "/cashflow/daily?month=2026-12");
+    assertThat(december.get("openingBalance").asText()).isEqualTo("1520.00");
+    assertThat(lastDay(december)).isEqualTo("1450.00");
+
+    // Mês passado: curva realizada, do primeiro ao último dia.
+    JsonNode october = api.get(ana, "/cashflow/daily?month=2026-10");
+    assertThat(october.get("openingBalance").asText()).isEqualTo("1500.00");
+    assertThat(october.get("days").size()).isEqualTo(31);
+    assertThat(october.get("days").get(4).get("income").asText()).isEqualTo("400.00");
+    assertThat(october.get("days").get(14).get("expense").asText()).isEqualTo("30.00");
+    assertThat(lastDay(october)).isEqualTo("1870.00");
+  }
+
+  @Test
+  void saldoRealizadoMaisOsMovimentosAteHojeFechaComOsSaldos() throws Exception {
+    long pf = checkingWithOpening(ana, "Conta PF", "1000.00", true);
+    long pj = checkingPj("Conta PJ", "500.00");
+    long outside = checkingWithOpening(ana, "Reserva", "900.00", false);
+    long linked = api.cardOn(ana, "Visa", 10, 17, pf).get("id").asLong();
+    long crediario = storeCredit(ana, "Loja X");
+    api.createGroup(ana, api.variableBody("TV", "500.00", linked, food, "2026-10-02", null));
+    api.payInvoice(ana, linked, "2026-10", "200.00", "2026-10-12").andExpect(status().isCreated());
+    pay(api.variableBody("Livro", "25.00", linked, food, "2026-11-02", null), "2026-11-03", null);
+    pay(
+        api.variableBody("Sofá", "120.00", crediario, food, "2026-10-01", "2026-11-05"),
+        "2026-11-05",
+        pj);
+    api.transfer(ana, pf, pj, "300.00", "2026-10-20");
+    api.transfer(ana, pj, outside, "45.00", "2026-11-09");
+    api.transfer(ana, outside, pf, "10.00", "2026-10-30");
+
+    for (HolderType holder : new HolderType[] {null, HolderType.PF, HolderType.PJ}) {
+      String query = holder == null ? "" : "?holderType=" + holder;
+      BigDecimal total = new BigDecimal(api.get(ana, "/balances" + query).get("total").asText());
+      for (String first : new String[] {"2026-10-01", "2026-10-13", "2026-11-05"}) {
+        BalanceService.Realized realized =
+            balanceService.realized(
+                ana.id(), holder, LocalDate.parse(first), LocalDate.parse("2026-11-10"));
+        BigDecimal closing =
+            realized.days().values().stream()
+                .map(CashflowService.DailyMovement::net)
+                .reduce(realized.openingBalance(), BigDecimal::add);
+        assertThat(closing).as("%s desde %s", holder, first).isEqualByComparingTo(total);
+      }
+    }
+  }
+
+  private static String lastDay(JsonNode daily) {
+    JsonNode days = daily.get("days");
+    return days.get(days.size() - 1).get("projectedBalance").asText();
   }
 
   @Test

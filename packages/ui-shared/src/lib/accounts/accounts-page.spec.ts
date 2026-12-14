@@ -155,6 +155,17 @@ describe('AccountsPage', () => {
     expectList(false).flush([]);
   });
 
+  it('inativar dinheiro repassa o titular no PUT', async () => {
+    const { http, el, fixture, expectList } = setup();
+    expectList(false).flush([{ ...carteira, holderType: 'PJ' }]);
+    fixture.detectChanges();
+    chooseAction(fixture, el, 'Carteira', 'Inativar');
+    const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/2` });
+    expect(put.request.body).toMatchObject({ active: false, holderType: 'PJ' });
+    put.flush({ ...carteira, holderType: 'PJ', active: false, version: 4 });
+    expectList(false).flush([]);
+  });
+
   it('inativar repassa a cor da conta no PUT (e conta sem cor não envia o campo)', async () => {
     const { http, el, fixture, expectList } = setup();
     expectList(false).flush([{ ...carteira, colorHex: '#16A34A' }]);

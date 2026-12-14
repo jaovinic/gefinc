@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import type { CategoryBudgetItem, CategoryType, Money, Month } from '@gefinc/core-models';
 import { formatBRL, toCents } from '@gefinc/utils';
-import { BudgetsApi } from '../api';
+import { BudgetsApi, NoticeService } from '../api';
 import { Icon } from '../icons/icon';
 import { formatUsagePercent, projectBudgetAlert } from './budget-status';
 
@@ -43,8 +43,11 @@ export class BudgetHint {
   readonly month = input<Month | null>(null);
   readonly pendingAmount = input<Money | null>(null);
 
-  private readonly loadedMonth = signal<Month | null>(null);
-  private readonly itemsByCategory = signal<Map<number, CategoryBudgetItem>>(new Map());
+  private readonly notices = inject(NoticeService);
+  /** Itens com o mês a que pertencem: os de outro mês nunca aparecem. */
+  private readonly loaded = signal<{ month: Month; items: Map<number, CategoryBudgetItem> } | null>(null);
+  /** Consulta vigente (mês e versão dos dados); `null` depois de uma falha, para tentar de novo. */
+  private requestedKey: string | null = null;
 
   protected readonly alert = computed(() => {
     if (this.kind() !== 'EXPENSE') {
@@ -54,7 +57,8 @@ export class BudgetHint {
     if (!id || id <= 0) {
       return null;
     }
-    const item = this.itemsByCategory().get(id);
+    const data = this.loaded();
+    const item = data?.month === this.month() ? data?.items.get(id) : undefined;
     return projectBudgetAlert(item, this.pendingAmount());
   });
 
@@ -63,30 +67,33 @@ export class BudgetHint {
       const kind = this.kind();
       const categoryId = this.categoryId();
       const month = this.month();
+      // Resposta tardia da cópia local ou envio da fila: recarrega mesmo com o formulário aberto.
+      const changes = this.notices.dataChangedCount();
       if (kind !== 'EXPENSE' || !categoryId || categoryId <= 0 || !month || !/^\d{4}-\d{2}$/.test(month)) {
         return;
       }
-      if (untracked(() => this.loadedMonth()) === month) {
-        return;
-      }
-      untracked(() => {
-        this.loadedMonth.set(month);
-        this.api.get(month).subscribe({
-          next: (summary) => {
-            if (this.loadedMonth() !== month) {
-              return;
-            }
-            const map = new Map<number, CategoryBudgetItem>();
-            for (const item of summary.items) {
-              map.set(item.categoryId, item);
-            }
-            this.itemsByCategory.set(map);
-          },
-          error: () => {
-            // Falha na consulta de orçamento não deve bloquear nem poluir o lançamento.
-          },
-        });
-      });
+      untracked(() => this.load(month, `${month}|${changes}`));
+    });
+  }
+
+  private load(month: Month, key: string): void {
+    if (this.requestedKey === key) {
+      return;
+    }
+    this.requestedKey = key;
+    this.api.get(month).subscribe({
+      next: (summary) => {
+        if (this.requestedKey !== key) {
+          return;
+        }
+        this.loaded.set({ month, items: new Map(summary.items.map((item) => [item.categoryId, item])) });
+      },
+      error: () => {
+        // Falha na consulta de orçamento não deve bloquear nem poluir o lançamento.
+        if (this.requestedKey === key) {
+          this.requestedKey = null;
+        }
+      },
     });
   }
 

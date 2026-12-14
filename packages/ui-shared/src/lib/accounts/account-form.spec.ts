@@ -233,16 +233,55 @@ describe('AccountForm', () => {
     });
   });
 
-  it('dinheiro não pede titular nem vínculo', () => {
+  const checked = (el: HTMLElement) => (el.querySelector('[data-field="holderType"] input:checked') as HTMLInputElement | null)?.id ?? null;
+
+  it.each(['CASH', 'STORE_CREDIT'] as const)('%s nova já vem como pessoa física e não pede vínculo', (kind) => {
     const { http, el, type, selectType, submit } = setup();
-    selectType('CASH');
-    expect(el.querySelector('#holder-PF')).toBeNull();
+    selectType(kind);
+    expect(checked(el)).toBe('holder-PF');
     expect(el.querySelector('[data-field="bankAccountId"]')).toBeNull();
     type('#name', 'Carteira');
     submit();
     const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
-    expect(post.request.body).toEqual({ name: 'Carteira', type: 'CASH' });
-    post.flush({ id: 9, name: 'Carteira', type: 'CASH', active: true, version: 0 }, { status: 201, statusText: 'Created' });
+    expect(post.request.body).toEqual({ name: 'Carteira', type: kind, holderType: 'PF' });
+    post.flush({ id: 9, name: 'Carteira', type: kind, active: true, version: 0 }, { status: 201, statusText: 'Created' });
+  });
+
+  it('a sugestão de titular não marca a conta bancária nem desfaz a escolha do usuário', () => {
+    const { el, selectType, holder } = setup();
+    selectType('CASH');
+    selectType('CHECKING');
+    expect(checked(el)).toBeNull();
+    holder('PJ');
+    selectType('CASH');
+    expect(checked(el)).toBe('holder-PJ');
+  });
+
+  it('cartão não mostra o titular nem o envia, mesmo depois de dinheiro', () => {
+    const { http, el, type, selectType, submit, pickBank } = setup();
+    selectType('CASH');
+    selectType('CREDIT_CARD');
+    expect(el.querySelector('[data-field="holderType"]')).toBeNull();
+    pickBank('Itaú');
+    type('#closingDay', '10');
+    type('#dueDay', '17');
+    submit();
+    const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
+    expect(post.request.body).not.toHaveProperty('holderType');
+    post.flush({ id: 7 }, { status: 201, statusText: 'Created' });
+  });
+
+  it.each([
+    ['PJ', 'PJ'],
+    [undefined, 'PF'],
+  ] as const)('editar dinheiro com titular %s marca e envia %s', (current, expected) => {
+    const wallet = { id: 9, name: 'Carteira', type: 'CASH', holderType: current, active: true, version: 2 } as Account;
+    const { http, el, submit } = setup((h) => h.account.set(wallet));
+    expect(checked(el)).toBe(`holder-${expected}`);
+    submit();
+    const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/9` });
+    expect(put.request.body.holderType).toBe(expected);
+    put.flush(wallet);
   });
 
   it('cartão sem conta bancária não é enviado e avisa', () => {
@@ -451,10 +490,9 @@ describe('AccountForm', () => {
     put.flush({ ...itau });
   });
 
-  it('crediário não pede titular, vínculo, dias nem saldo inicial ao criar ou editar', () => {
+  it('crediário tem titular, mas não pede vínculo, dias nem saldo inicial ao criar ou editar', () => {
     const { http, el, type, selectType, submit } = setup();
     selectType('STORE_CREDIT');
-    expect(el.querySelector('#holder-PF')).toBeNull();
     expect(el.querySelector('[data-field="bankAccountId"]')).toBeNull();
     expect(el.querySelector('#closingDay')).toBeNull();
     expect(el.querySelector('#dueDay')).toBeNull();
@@ -462,7 +500,7 @@ describe('AccountForm', () => {
     type('#name', 'Casas Bahia');
     submit();
     const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
-    expect(post.request.body).toEqual({ name: 'Casas Bahia', type: 'STORE_CREDIT' });
+    expect(post.request.body).toEqual({ name: 'Casas Bahia', type: 'STORE_CREDIT', holderType: 'PF' });
     post.flush({ id: 10, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 }, { status: 201, statusText: 'Created' });
     TestBed.resetTestingModule();
 
@@ -473,7 +511,7 @@ describe('AccountForm', () => {
     edited.type('#name', 'Crediário Loja');
     edited.submit();
     const put = edited.http.expectOne({ method: 'PUT', url: `${API}/accounts/10` });
-    expect(put.request.body).toEqual({ name: 'Crediário Loja', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 });
+    expect(put.request.body).toEqual({ name: 'Crediário Loja', type: 'STORE_CREDIT', holderType: 'PF', icon: 'shopping-bag', active: true, version: 0 });
     put.flush({ id: 10, name: 'Crediário Loja', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 1 });
   });
 

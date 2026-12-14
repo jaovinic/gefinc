@@ -57,7 +57,7 @@ class StoreCreditIT extends IntegrationTestBase {
         .andExpect(jsonPath("$.type").value("STORE_CREDIT"))
         .andExpect(jsonPath("$.icon").value("shopping-bag"))
         .andExpect(jsonPath("$.openingBalance").value("0.00"))
-        .andExpect(jsonPath("$.holderType").doesNotExist())
+        .andExpect(jsonPath("$.holderType").value("PF"))
         .andExpect(jsonPath("$.bankAccountId").doesNotExist())
         .andExpect(jsonPath("$.closingDay").doesNotExist())
         .andExpect(jsonPath("$.dueDay").doesNotExist());
@@ -73,15 +73,6 @@ class StoreCreditIT extends IntegrationTestBase {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.errors[?(@.field=='bankAccountId')]").isNotEmpty());
-
-    api.call(
-            ana,
-            HttpMethod.POST,
-            "/accounts",
-            Map.of("name", "Cred 2", "type", "STORE_CREDIT", "holderType", "PF"))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(matchesContract())
-        .andExpect(jsonPath("$.errors[?(@.field=='holderType')]").isNotEmpty());
 
     api.call(
             ana,

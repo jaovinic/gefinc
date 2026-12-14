@@ -489,7 +489,7 @@ export class AccountsPage implements OnInit {
         type: account.type,
         closingDay: account.closingDay,
         dueDay: account.dueDay,
-        ...(account.type === 'CHECKING' && account.holderType ? { holderType: account.holderType } : {}),
+        ...(account.type !== 'CREDIT_CARD' && account.holderType ? { holderType: account.holderType } : {}),
         ...(account.icon ? { icon: account.icon } : {}),
         ...(account.colorHex ? { colorHex: account.colorHex } : {}),
         ...(account.type === 'CREDIT_CARD' && account.bankAccountId ? { bankAccountId: account.bankAccountId } : {}),

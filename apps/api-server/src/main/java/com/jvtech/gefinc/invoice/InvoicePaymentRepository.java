@@ -46,4 +46,11 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
       "select p.accountId, sum(p.amount) from InvoicePayment p where p.userId = :userId"
           + " and p.paidAt <= :until group by p.accountId")
   List<Object[]> sumsPaidUntil(@Param("userId") long userId, @Param("until") LocalDate until);
+
+  /** Linhas {@code [accountId, paidAt, soma]} dos pagamentos de fatura feitos no período. */
+  @Query(
+      "select p.accountId, p.paidAt, sum(p.amount) from InvoicePayment p where p.userId = :userId"
+          + " and p.paidAt between :from and :to group by p.accountId, p.paidAt")
+  List<Object[]> sumsPaidBetween(
+      @Param("userId") long userId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

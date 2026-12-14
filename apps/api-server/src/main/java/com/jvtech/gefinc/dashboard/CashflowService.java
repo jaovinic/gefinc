@@ -27,14 +27,31 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Fluxo de caixa mensal e diário: mantém o saldo residual previsto de cada mês (receitas previstas
- * menos despesas previstas, independentemente do status — FR-028) e projeta o saldo acumulado
- * partindo do saldo real atual das contas incluídas no Saldo Geral, sem dupla contagem de itens já
- * liquidados até hoje.
+ * menos despesas previstas, independentemente do status — FR-028) e o saldo acumulado das contas
+ * incluídas no Saldo Geral, sem dupla contagem de itens já liquidados até hoje.
+ *
+ * <p>Regra do saldo acumulado, com M o mês atual, S o saldo real de hoje e V o líquido do que está
+ * em aberto em meses anteriores a M (sem limite para trás):
+ *
+ * <ul>
+ *   <li>M abre em S e fecha em S + V + pendente(M);
+ *   <li>um mês futuro F abre no fechamento de F-1 e soma o pendente(F);
+ *   <li>um mês passado P mostra o saldo realizado: abre no saldo real do fim de P-1 e fecha no do
+ *       fim de P.
+ * </ul>
+ *
+ * <p>Nenhum mês depende do mês inicial consultado. O fechamento de M-1 difere da abertura de M de
+ * propósito: M abre no saldo de hoje, que já inclui o que se movimentou no próprio M. O histórico é
+ * recalculado com as flags atuais das contas e o saldo inicial não tem data (ver {@link
+ * BalanceService}).
  */
 @Service
 public class CashflowService {
 
   static final int MAX_MONTHS = 24;
+
+  /** Limite inferior da busca do que ficou em aberto: na prática, desde sempre. */
+  private static final YearMonth FIRST_MONTH = YearMonth.of(1900, 1);
 
   public record Month(
       YearMonth month,
@@ -83,6 +100,10 @@ public class CashflowService {
       return new DailyMovement(income, expense.add(amount));
     }
 
+    DailyMovement add(DailyMovement other) {
+      return new DailyMovement(income.add(other.income), expense.add(other.expense));
+    }
+
     BigDecimal net() {
       return income.subtract(expense);
     }
@@ -124,13 +145,21 @@ public class CashflowService {
 
     YearMonth lastMonth = from.plusMonths(months - 1L);
     Map<String, BigDecimal> expectedSums = expectedByMonth(userId, from, lastMonth, scope);
+    Map<YearMonth, DailyMovement> pending =
+        lastMonth.isBefore(currentMonth)
+            ? Map.of()
+            : pendingByMonth(userId, FIRST_MONTH, lastMonth, today, scope);
 
-    YearMonth accumStart = from.isBefore(currentMonth) ? from : currentMonth;
-    Map<YearMonth, BigDecimal> pendingNetByMonth =
-        pendingNetByMonth(userId, accumStart, lastMonth, today, scope);
+    BalanceService.Realized realized = null;
+    if (from.isBefore(currentMonth)) {
+      YearMonth lastPast =
+          lastMonth.isBefore(currentMonth) ? lastMonth : currentMonth.minusMonths(1L);
+      realized =
+          balanceService.realized(userId, holderType, from.atDay(1), lastPast.atEndOfMonth());
+    }
 
     return accumulateMonths(
-        from, months, accumStart, currentBalance, expectedSums, pendingNetByMonth);
+        from, months, currentMonth, currentBalance, expectedSums, pending, realized);
   }
 
   @Transactional
@@ -142,40 +171,60 @@ public class CashflowService {
   public Daily dailyCashflow(long userId, YearMonth month, HolderType holderType) {
     LocalDate today = LocalDate.now(clock);
     YearMonth currentMonth = YearMonth.from(today);
-    BigDecimal currentBalance = balanceService.balances(userId, holderType).total();
-    AccountScope scope = accountScope(userId, holderType);
-
-    BigDecimal openingBalance = currentBalance;
-    if (month.isAfter(currentMonth)) {
-      Map<YearMonth, BigDecimal> intermediate =
-          pendingNetByMonth(userId, currentMonth, month.minusMonths(1L), today, scope);
-      YearMonth cursor = currentMonth;
-      while (cursor.isBefore(month)) {
-        openingBalance = openingBalance.add(intermediate.getOrDefault(cursor, BigDecimal.ZERO));
-        cursor = cursor.plusMonths(1L);
-      }
+    LocalDate lastDay = month.atEndOfMonth();
+    if (month.isBefore(currentMonth)) {
+      BalanceService.Realized realized =
+          balanceService.realized(userId, holderType, month.atDay(1), lastDay);
+      return buildDaily(month, month.atDay(1), lastDay, realized.openingBalance(), realized.days());
     }
 
+    BigDecimal openingBalance = balanceService.balances(userId, holderType).total();
+    AccountScope scope = accountScope(userId, holderType);
+    DailyMovement before =
+        pendingByMonth(userId, FIRST_MONTH, month.minusMonths(1L), today, scope).values().stream()
+            .reduce(DailyMovement.ZERO, DailyMovement::add);
+
     LocalDate firstDay = month.equals(currentMonth) ? today : month.atDay(1);
-    LocalDate lastDay = month.atEndOfMonth();
     Map<LocalDate, DailyMovement> movements =
         pendingMovementsByDay(userId, month, firstDay, lastDay, today, scope);
+    if (month.equals(currentMonth)) {
+      // O atrasado de meses anteriores entra na curva de hoje.
+      movements.merge(today, before, DailyMovement::add);
+    } else {
+      openingBalance = openingBalance.add(before.net());
+    }
 
     return buildDaily(month, firstDay, lastDay, openingBalance, movements);
   }
 
+  /**
+   * {@code pending} traz o que está em aberto por mês, inclusive os anteriores ao atual; {@code
+   * realized} é exigido quando {@code from} é um mês passado.
+   */
   static List<Month> accumulateMonths(
       YearMonth from,
       int months,
-      YearMonth accumStart,
-      BigDecimal startingBalance,
+      YearMonth currentMonth,
+      BigDecimal currentBalance,
       Map<String, BigDecimal> expectedSums,
-      Map<YearMonth, BigDecimal> pendingNetByMonth) {
-    BigDecimal running = startingBalance;
-    YearMonth cursor = accumStart;
-    while (cursor.isBefore(from)) {
-      running = running.add(pendingNetByMonth.getOrDefault(cursor, BigDecimal.ZERO));
-      cursor = cursor.plusMonths(1L);
+      Map<YearMonth, DailyMovement> pending,
+      BalanceService.Realized realized) {
+    Map<YearMonth, BigDecimal> realizedNet = new HashMap<>();
+    if (realized != null) {
+      realized
+          .days()
+          .forEach(
+              (date, mv) -> realizedNet.merge(YearMonth.from(date), mv.net(), BigDecimal::add));
+    }
+    BigDecimal past = realized != null ? realized.openingBalance() : BigDecimal.ZERO;
+
+    // Fechamento projetado do mês anterior ao primeiro pedido, contado sempre a partir do atual.
+    YearMonth firstProjected = from.isAfter(currentMonth) ? from : currentMonth;
+    BigDecimal projected = currentBalance;
+    for (Map.Entry<YearMonth, DailyMovement> e : pending.entrySet()) {
+      if (e.getKey().isBefore(firstProjected)) {
+        projected = projected.add(e.getValue().net());
+      }
     }
 
     List<Month> result = new ArrayList<>(months);
@@ -185,9 +234,18 @@ public class CashflowService {
           expectedSums.getOrDefault(month.atDay(1) + "|" + CategoryType.INCOME, BigDecimal.ZERO);
       BigDecimal expense =
           expectedSums.getOrDefault(month.atDay(1) + "|" + CategoryType.EXPENSE, BigDecimal.ZERO);
-      BigDecimal opening = running;
-      BigDecimal projectedEnd = opening.add(pendingNetByMonth.getOrDefault(month, BigDecimal.ZERO));
-      running = projectedEnd;
+      BigDecimal opening;
+      BigDecimal end;
+      if (month.isBefore(currentMonth)) {
+        opening = past;
+        end = past.add(realizedNet.getOrDefault(month, BigDecimal.ZERO));
+        past = end;
+      } else {
+        // O atual abre no saldo de hoje; o atrasado só aparece no fechamento dele.
+        opening = month.equals(currentMonth) ? currentBalance : projected;
+        projected = projected.add(pending.getOrDefault(month, DailyMovement.ZERO).net());
+        end = projected;
+      }
       result.add(
           new Month(
               month,
@@ -195,7 +253,7 @@ public class CashflowService {
               scale(expense),
               scale(income.subtract(expense)),
               scale(opening),
-              scale(projectedEnd)));
+              scale(end)));
     }
     return result;
   }
@@ -288,9 +346,10 @@ public class CashflowService {
     return sums;
   }
 
-  private Map<YearMonth, BigDecimal> pendingNetByMonth(
+  /** O que está em aberto (ainda fora do saldo real) em cada mês de referência. */
+  private Map<YearMonth, DailyMovement> pendingByMonth(
       long userId, YearMonth from, YearMonth to, LocalDate today, AccountScope scope) {
-    Map<YearMonth, BigDecimal> net = new HashMap<>();
+    Map<YearMonth, DailyMovement> pending = new HashMap<>();
     LocalDate first = from.atDay(1);
     LocalDate last = to.atDay(1);
 
@@ -326,8 +385,7 @@ public class CashflowService {
       if (!affectsBalance(accountId, accountType, kind, scope)) {
         continue;
       }
-      BigDecimal delta = kind == CategoryType.INCOME ? sum : sum.negate();
-      net.merge(month, delta, BigDecimal::add);
+      post(pending, month, kind == CategoryType.INCOME ? sum : sum.negate());
     }
 
     // 2. Faturas de cartão: restante ainda não abatido do saldo atual (evita dupla contagem de
@@ -364,7 +422,7 @@ public class CashflowService {
             invoicePaymentsUntilToday.getOrDefault(cardId + "|" + refMonth, BigDecimal.ZERO);
         BigDecimal remaining = total.subtract(paidIndividually).subtract(paidByInvoice);
         if (remaining.signum() > 0) {
-          net.merge(YearMonth.from(refMonth), remaining.negate(), BigDecimal::add);
+          post(pending, YearMonth.from(refMonth), remaining.negate());
         }
       }
     }
@@ -387,12 +445,21 @@ public class CashflowService {
         YearMonth month = YearMonth.from((LocalDate) r[0]);
         BigDecimal delta = transferNetDelta((Long) r[1], (Long) r[2], (BigDecimal) r[3], scope);
         if (delta.signum() != 0) {
-          net.merge(month, delta, BigDecimal::add);
+          post(pending, month, delta);
         }
       }
     }
 
-    return net;
+    return pending;
+  }
+
+  private static void post(
+      Map<YearMonth, DailyMovement> pending, YearMonth month, BigDecimal delta) {
+    DailyMovement movement =
+        delta.signum() >= 0
+            ? new DailyMovement(delta, BigDecimal.ZERO)
+            : new DailyMovement(BigDecimal.ZERO, delta.negate());
+    pending.merge(month, movement, DailyMovement::add);
   }
 
   private Map<LocalDate, DailyMovement> pendingMovementsByDay(

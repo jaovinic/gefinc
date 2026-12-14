@@ -67,7 +67,17 @@ function expectDangerTint(element: Element | null) {
 }
 
 describe('CashflowPage', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  // Fixa o "mês atual" (só o relógio: os temporizadores seguem reais).
+  beforeEach(() =>
+    jest.useFakeTimers({
+      now: new Date('2026-11-10T12:00:00'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask', 'setImmediate'],
+    }),
+  );
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    jest.useRealTimers();
+  });
 
   it('mostra saldo inicial, projetado acumulado, menor saldo e curva diária, destacando negativos', async () => {
     const { http } = configureHttpTesting();
@@ -169,5 +179,42 @@ describe('CashflowPage', () => {
     expect(cardNegatives[0].className).toContain('text-gefinc-danger');
     expect(cardNegatives[0].textContent).toContain('-R$ 4.200,00');
     expectDangerTint(cards[1].querySelector('span.rounded-full'));
+  });
+
+  describe('meses passados', () => {
+    const past = { ...SAMPLE_MONTHS[1], month: '2026-10', openingBalance: '100.00', projectedEndBalance: '-9900.00' };
+
+    function open(compact: boolean, months: unknown[], daily: unknown) {
+      TestBed.configureTestingModule({ providers: [{ provide: Viewport, useValue: { compact: signal(compact) } }] });
+      const { http } = configureHttpTesting();
+      const fixture = TestBed.createComponent(CashflowPage);
+      fixture.detectChanges();
+      http.expectOne((r) => r.url === `${API}/cashflow`).flush(months);
+      http.expectOne((r) => r.url === `${API}/cashflow/daily`).flush(daily);
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    it.each([
+      ['tabela', false, 'tbody tr'],
+      ['cartões', true, '[data-testid="cashflow-card"]'],
+    ])('em %s são marcados como realizados e não contam como projeção', (_, compact, rows) => {
+      const el = open(compact, [past, ...SAMPLE_MONTHS], SAMPLE_DAILY);
+
+      const marked = Array.from(el.querySelectorAll(rows)).map((row) => row.querySelector('[data-testid="cashflow-realized"]') !== null);
+      expect(marked).toEqual([true, false, false]);
+      // O pior saldo (out, realizado) fica de fora: o menor projetado é o de dez.
+      expect(el.querySelector('[data-testid="cashflow-lowest-monthly"]')?.textContent).toContain('-R$ 4.200,00');
+      expect(el.querySelector('[data-testid="cashflow-monthly-chart"] [role="status"]')?.textContent).toContain('1 mês negativo');
+      expect(el.querySelector('[data-testid="cashflow-daily-section"] h2')?.textContent).not.toContain('saldo realizado');
+    });
+
+    it('a curva de mês passado avisa que é o saldo realizado e só com passado não há projeção', () => {
+      const el = open(false, [past], { ...SAMPLE_DAILY, month: '2026-10' });
+
+      expect(el.querySelector('[data-testid="cashflow-daily-section"] h2')?.textContent).toContain('saldo realizado');
+      expect(el.querySelector('[data-testid="cashflow-lowest-monthly"]')).toBeNull();
+      expect(el.querySelector('[data-testid="cashflow-monthly-chart"] [role="status"]')).toBeNull();
+    });
   });
 });

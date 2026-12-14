@@ -168,6 +168,29 @@ describe('applyPending (lista de lançamentos com as operações ainda não envi
     expect(applyPending(empty(), [newIncome], ctx, { month: '2026-11', status: 'PAID' }).content).toHaveLength(0);
   });
 
+  describe('filtro por titular', () => {
+    const holders: Account[] = [
+      { id: 1, name: 'Itaú', type: 'CHECKING', holderType: 'PF', active: true, version: 0, openingBalance: '0.00' },
+      { id: 4, name: 'Caixa da loja', type: 'CASH', holderType: 'PJ', active: true, version: 0, openingBalance: '0.00' },
+      { id: 5, name: 'Cartão PJ', type: 'CREDIT_CARD', holderType: 'PJ', closingDay: 10, dueDay: 17, active: true, version: 0, openingBalance: '0.00' },
+      // Cópia local antiga: sem o campo.
+      { id: 6, name: 'Carteira', type: 'CASH', active: true, version: 0, openingBalance: '0.00' },
+    ];
+    const ops = [1, 4, 5, 6].map((accountId) =>
+      create({ ...base, accountId, recurrenceType: 'VARIABLE', totalAmount: '10.00', firstDueDate: '2026-11-12' }),
+    );
+    const accountsOf = (holderType?: 'PF' | 'PJ') =>
+      applyPending(empty(), ops, { ...ctx, accounts: holders }, { holderType })
+        .content.map((t) => t.accountId)
+        .sort();
+
+    it('mostra o lançamento local só no titular da conta, e sem o campo vale pessoa física', () => {
+      expect(accountsOf('PF')).toEqual([1, 6]);
+      expect(accountsOf('PJ')).toEqual([4, 5]);
+      expect(accountsOf()).toEqual([1, 4, 5, 6]);
+    });
+  });
+
   describe('receita criada sem conexão', () => {
     const incomeBody = { description: 'Salário', accountId: 1, categoryId: 20, recurrenceType: 'VARIABLE', totalAmount: '5000.00' };
 

@@ -747,6 +747,18 @@ describe('offlineInterceptor', () => {
       expect((await outside).totalElements).toBe(0);
     });
 
+    it('o titular da consulta filtra o lançamento novo (conta sem o campo vale pessoa física)', async () => {
+      ops.set([op]);
+      online.set(false);
+      cache.get.mockResolvedValue({ value: { content: [], page: 0, size: 25, totalElements: 0 }, syncedAt: new Date() });
+      const total = async (holderType: string) =>
+        (await new Promise<{ totalElements: number }>((resolve) => http.get<never>(`${API}/transactions?month=2026-11&holderType=${holderType}`).subscribe(resolve as never)))
+          .totalElements;
+
+      expect(await total('PF')).toBe(1);
+      expect(await total('PJ')).toBe(0);
+    });
+
     it('lançamento com payNow criado sem conexão aparece como pago', async () => {
       const today = todayIso();
       ops.set([{ ...op, body: { ...(op.body as object), firstDueDate: today, purchaseDate: today, payNow: true } }]);

@@ -27,15 +27,15 @@ class CashflowServiceTest {
             nov.atDay(1) + "|" + CategoryType.EXPENSE, new BigDecimal("4200.00"),
             dez.atDay(1) + "|" + CategoryType.EXPENSE, new BigDecimal("2500.00"),
             jan.atDay(1) + "|" + CategoryType.INCOME, new BigDecimal("5000.00"));
-    Map<YearMonth, BigDecimal> pendingNet =
+    Map<YearMonth, DailyMovement> pending =
         Map.of(
-            nov, new BigDecimal("300.00"), // parte do mês já liquidada no saldo atual
-            dez, new BigDecimal("-2500.00"),
-            jan, new BigDecimal("5000.00"));
+            nov, income("300.00"), // parte do mês já liquidada no saldo atual
+            dez, expense("2500.00"),
+            jan, income("5000.00"));
 
     List<Month> result =
         CashflowService.accumulateMonths(
-            nov, 3, nov, new BigDecimal("1000.00"), expected, pendingNet);
+            nov, 3, nov, new BigDecimal("1000.00"), expected, pending, null);
 
     assertThat(result).hasSize(3);
     assertThat(result.get(0).openingBalance()).isEqualByComparingTo("1000.00");
@@ -55,19 +55,48 @@ class CashflowServiceTest {
     YearMonth dez = YearMonth.of(2026, 12);
     YearMonth jan = YearMonth.of(2027, 1);
 
-    Map<YearMonth, BigDecimal> pendingNet =
-        Map.of(
-            nov, new BigDecimal("-400.00"),
-            dez, new BigDecimal("200.00"),
-            jan, new BigDecimal("-100.00"));
+    Map<YearMonth, DailyMovement> pending =
+        Map.of(nov, expense("400.00"), dez, income("200.00"), jan, expense("100.00"));
 
     List<Month> result =
         CashflowService.accumulateMonths(
-            jan, 1, nov, new BigDecimal("1000.00"), Map.of(), pendingNet);
+            jan, 1, nov, new BigDecimal("1000.00"), Map.of(), pending, null);
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).openingBalance()).isEqualByComparingTo("800.00");
     assertThat(result.get(0).projectedEndBalance()).isEqualByComparingTo("700.00");
+  }
+
+  @Test
+  void atrasadoEntraNoFechamentoDoMesAtualEPassadoMostraORealizado() {
+    YearMonth out = YearMonth.of(2026, 10);
+    YearMonth nov = YearMonth.of(2026, 11);
+    YearMonth dez = YearMonth.of(2026, 12);
+    Map<YearMonth, DailyMovement> pending = Map.of(out, expense("200.00"), nov, income("50.00"));
+    BalanceService.Realized realized =
+        new BalanceService.Realized(
+            new BigDecimal("700.00"), Map.of(LocalDate.of(2026, 10, 5), income("100.00")));
+
+    List<Month> result =
+        CashflowService.accumulateMonths(
+            out, 3, nov, new BigDecimal("1000.00"), Map.of(), pending, realized);
+
+    assertThat(result.get(0).openingBalance()).isEqualByComparingTo("700.00");
+    assertThat(result.get(0).projectedEndBalance()).isEqualByComparingTo("800.00");
+    assertThat(result.get(1).month()).isEqualTo(nov);
+    assertThat(result.get(1).openingBalance()).isEqualByComparingTo("1000.00");
+    assertThat(result.get(1).projectedEndBalance()).isEqualByComparingTo("850.00");
+    assertThat(result.get(2).month()).isEqualTo(dez);
+    assertThat(result.get(2).openingBalance()).isEqualByComparingTo("850.00");
+    assertThat(result.get(2).projectedEndBalance()).isEqualByComparingTo("850.00");
+  }
+
+  private static DailyMovement income(String amount) {
+    return new DailyMovement(new BigDecimal(amount), BigDecimal.ZERO);
+  }
+
+  private static DailyMovement expense(String amount) {
+    return new DailyMovement(BigDecimal.ZERO, new BigDecimal(amount));
   }
 
   @Test

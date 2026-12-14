@@ -47,4 +47,12 @@ public interface TransferRepository extends JpaRepository<AccountTransfer, Long>
       "select t.fromAccountId, sum(t.amount) from AccountTransfer t where t.userId = :userId"
           + " and t.transferDate <= :until group by t.fromAccountId")
   List<Object[]> sentUntil(@Param("userId") long userId, @Param("until") LocalDate until);
+
+  /** Linhas {@code [contaDeOrigem, contaDeDestino, data, soma]} das transferências do período. */
+  @Query(
+      "select t.fromAccountId, t.toAccountId, t.transferDate, sum(t.amount) from AccountTransfer t"
+          + " where t.userId = :userId and t.transferDate between :from and :to"
+          + " group by t.fromAccountId, t.toAccountId, t.transferDate")
+  List<Object[]> sumsBetween(
+      @Param("userId") long userId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

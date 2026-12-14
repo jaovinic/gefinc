@@ -2,6 +2,7 @@ import type {
   Account,
   Category,
   CategoryType,
+  HolderType,
   RecurrenceType,
   Transaction,
   TransactionPage,
@@ -31,6 +32,7 @@ export interface OverlayQuery {
   status?: TransactionStatus;
   recurrenceType?: RecurrenceType;
   q?: string;
+  holderType?: HolderType;
 }
 
 interface GroupBody {
@@ -277,6 +279,10 @@ function matches(tx: Transaction, query: OverlayQuery, ctx: OverlayContext): boo
     return false;
   }
   if (query.accountId && tx.accountId !== query.accountId) {
+    return false;
+  }
+  // Titular efetivo, como no servidor: o cartão já vem com o do banco; ausente vale pessoa física.
+  if (query.holderType && (ctx.accounts.find((a) => a.id === tx.accountId)?.holderType ?? 'PF') !== query.holderType) {
     return false;
   }
   if (query.categoryId && tx.categoryId !== query.categoryId) {

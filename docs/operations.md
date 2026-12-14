@@ -140,10 +140,55 @@ Security e SQL em DEBUG. Por isso:
 
 - **Migração V7:** acrescenta `holder_type`, `icon` e `bank_account_id` em `accounts`. As contas bancárias
   existentes viram **PF**; cartões existentes ficam **sem conta vinculada** (continuam funcionando, aparecem com o
-  aviso "vincule a uma conta bancária" e só exigem o vínculo quando forem editados). Dinheiro e cartões não têm
-  titular: o selo PF/PJ do cartão é o da conta vinculada. O teste `AccountMigrationV7IT` migra dados antigos até a V7.
+  aviso "vincule a uma conta bancária" e só exigem o vínculo quando forem editados). O teste
+  `AccountMigrationV7IT` migra dados antigos até a V7.
+- **Titular por tipo:** conta bancária, dinheiro e crediário têm titular próprio (desde a V25). Cartão não tem: vale
+  o da conta vinculada, e o cartão sem vínculo é tratado como **PF** (regra de código, sem gravar no banco). Assim a
+  soma das visões PF e PJ é igual a "Todos".
+- **Migração V25:** contas de dinheiro e crediário existentes viram **PF** (mesmo padrão da V7). O efeito é
+  **retroativo**: os lançamentos antigos delas passam a aparecer no filtro PF em saldos, painel, histórico, fluxo de
+  caixa e lista de lançamentos, inclusive em meses passados. Quem for de PJ precisa ser ajustado na tela de Contas.
+  O teste `AccountMigrationV25IT` cobre a migração.
+- **Rollback da V25:** a API anterior não envia o titular ao criar dinheiro ou crediário e grava titular vazio ao
+  editá-los, o que a nova restrição do banco recusa. Voltando só a API, essas contas não podem ser criadas nem
+  editadas. **Faça backup do banco antes de implantar**; para um retorno completo, restaure esse backup ou reverta a
+  V25 à mão, como abaixo.
+  - A reversão manual **perde as marcações PJ de dinheiro e crediário**: ao reimplantar, essas contas voltam como PF
+    e precisam ser remarcadas na tela de Contas. Faça um novo backup antes de rodá-la.
+  - Ordem: **pare a API**, rode o SQL e só então suba a versão anterior (volte também o web). A API anterior sobe
+    normalmente com o banco nesse estado.
+  - Não remova o `DELETE` em `flyway_schema_history`. Sem ele o Flyway não reaplica a V25 na reimplantação: o banco
+    fica com a restrição da V7, criar dinheiro ou crediário responde 409 `ACCOUNT_NAME_TAKEN` e as contas existentes
+    ficam sem titular.
+  - Vale enquanto a V25 for a última migração aplicada; com migrações posteriores, restaure o backup.
+
+  No self-host, acrescente `-f docker-compose.selfhost.yml` depois de `docker compose`.
+
+  ```bash
+  docker compose stop api-server
+  docker compose exec -T postgres pg_dump -U gefinc -d gefinc -Fc > ~/gefinc-antes-rollback-v25.dump
+  docker compose exec -T postgres psql -U gefinc -d gefinc -v ON_ERROR_STOP=1 <<'SQL'
+  BEGIN;
+  ALTER TABLE accounts DROP CONSTRAINT ck_accounts_holder;
+  UPDATE accounts SET holder_type = NULL WHERE type IN ('CASH', 'STORE_CREDIT');
+  ALTER TABLE accounts ADD CONSTRAINT ck_accounts_holder CHECK (
+      (type = 'CHECKING' AND holder_type IS NOT NULL)
+      OR (type <> 'CHECKING' AND holder_type IS NULL));
+  DELETE FROM flyway_schema_history WHERE version = '25';
+  COMMIT;
+  SQL
+  ```
+- **Ordem de implantação:** primeiro o backend (que aplica a V25), depois os clientes (web e mobile). A API antiga
+  recusa o titular em dinheiro e crediário, então um cliente novo contra ela falharia ao salvar essas contas. Apps
+  antigos (até a 1.3.0) seguem funcionando contra a API nova: não enviam o campo, e o valor atual é preservado.
 - **Compatibilidade:** os campos novos da API são aditivos; a cópia local de um app desatualizado (sem titular,
   ícone ou vínculo) é lida como PF, ícone padrão do tipo e cartão sem vínculo.
+- **Saldo acumulado do fluxo de caixa:** sendo M o mês atual, S o saldo real de hoje e V o líquido do que está em
+  aberto em meses anteriores a M (sem limite para trás): M abre em S e fecha em S + V + pendente(M); um mês futuro
+  abre no fechamento do anterior; um mês passado mostra o saldo realizado. Nenhum mês depende do mês inicial
+  consultado. O fechamento de M−1 difere da abertura de M de propósito (M abre no saldo de hoje). O histórico usa as
+  flags **atuais** das contas (titular, ativa, incluir no Saldo Geral) e o saldo inicial não tem data, então mudar
+  uma conta muda também os meses passados.
 - **Marca:** logo, favicons, manifesto, ícones do Android/iOS e telas de abertura saem de
   `packages/ui-shared/src/brand/gefinc-symbol.svg` por `npm run brand:generate` (Chromium do Playwright). Para trocar
   o logo, substitua os SVG e rode o comando; os arquivos gerados são versionados. O ícone de notificação dos lembretes

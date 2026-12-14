@@ -73,7 +73,10 @@ public class AccountService {
     assertNameFree(userId, name, null);
     try {
       Account account = new Account(userId, name, input.type(), input.closingDay(), input.dueDay());
-      account.changeProfile(input.holderType(), input.icon(), input.bankAccountId());
+      account.changeProfile(
+          holderOrDefault(input.type(), input.holderType(), HolderType.PF),
+          input.icon(),
+          input.bankAccountId());
       account.changeColor(normalizeColor(input.colorHex()));
       if (input.openingBalance() != null) {
         account.setOpeningBalance(input.openingBalance());
@@ -137,7 +140,11 @@ public class AccountService {
     account.rename(name);
     account.changeDays(input.closingDay(), input.dueDay());
     if (!onlyActiveChanged) {
-      account.changeProfile(input.holderType(), input.icon(), input.bankAccountId());
+      // Cliente antigo não envia o titular de dinheiro e crediário: mantém o atual.
+      account.changeProfile(
+          holderOrDefault(account.getType(), input.holderType(), account.getHolderType()),
+          input.icon(),
+          input.bankAccountId());
       account.changeColor(color);
     }
     if (input.openingBalance() != null) {
@@ -297,9 +304,19 @@ public class AccountService {
         .toList();
   }
 
+  /** Titular informado ou, se ausente, o padrão; cartão nunca tem titular próprio. */
+  private static HolderType holderOrDefault(
+      AccountType type, HolderType informed, HolderType fallback) {
+    if (informed != null) {
+      return informed;
+    }
+    return type.hasOwnHolder() ? fallback : null;
+  }
+
   /**
-   * Titular (só conta bancária), ícone e vínculo do cartão. A conta bancária vinculada precisa ser
-   * do mesmo usuário (senão 404), do tipo conta bancária e ativa quando o vínculo é novo.
+   * Titular (obrigatório na conta bancária, opcional em dinheiro e crediário, proibido no cartão) e
+   * vínculo do cartão. A conta bancária vinculada precisa ser do mesmo usuário (senão 404), do tipo
+   * conta bancária e ativa quando o vínculo é novo.
    */
   private void validateProfile(
       long userId,
@@ -317,8 +334,8 @@ public class AccountService {
         error = field(error, "bankAccountId", "Somente cartões de crédito têm conta vinculada.");
       }
     } else {
-      if (holderType != null) {
-        error = field(error, "holderType", "Somente contas bancárias têm tipo de titular.");
+      if (!type.hasOwnHolder() && holderType != null) {
+        error = field(error, "holderType", "O cartão herda o titular da conta bancária vinculada.");
       }
       if (type != AccountType.CREDIT_CARD && bankAccountId != null) {
         error = field(error, "bankAccountId", "Somente cartões de crédito têm conta vinculada.");
