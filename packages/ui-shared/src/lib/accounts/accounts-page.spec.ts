@@ -799,4 +799,48 @@ describe('AccountsPage', () => {
       expectList(false).flush([]);
     });
   });
+
+  describe('limite de crédito dos cartões', () => {
+    const cardWithLimit = {
+      ...nubank,
+      creditLimit: '2000.00',
+      usedLimit: '1650.00',
+      availableLimit: '350.00',
+    };
+
+    it('exibe a barra de limite na tabela desktop e no card compacto mobile', () => {
+      const desktop = setup(false);
+      desktop.expectList(false).flush([cardWithLimit, carteira]);
+      desktop.fixture.detectChanges();
+
+      const desktopBar = desktop.el.querySelector('[data-testid="credit-limit-bar"]') as HTMLElement;
+      expect(desktopBar).not.toBeNull();
+      expect(desktopBar.getAttribute('data-status')).toBe('WARNING');
+      expect(desktopBar.textContent).toContain('R$ 1.650,00');
+      expect(desktopBar.textContent).toContain('R$ 2.000,00');
+      expect(desktopBar.textContent).toContain('R$ 350,00');
+    });
+
+    it('exibe a barra de limite no card compacto mobile', () => {
+      const mobile = setup(true);
+      mobile.expectList(false).flush([cardWithLimit]);
+      mobile.fixture.detectChanges();
+
+      const mobileBar = mobile.el.querySelector('[data-testid="account-card"] [data-testid="credit-limit-bar"]') as HTMLElement;
+      expect(mobileBar).not.toBeNull();
+      expect(mobileBar.textContent).toContain('R$ 350,00');
+    });
+
+    it('preserva creditLimit no PUT ao inativar cartão', () => {
+      const { http, el, fixture, expectList } = setup();
+      expectList(false).flush([cardWithLimit]);
+      fixture.detectChanges();
+
+      chooseAction(fixture, el, 'Nubank', 'Inativar');
+      const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/1` });
+      expect(put.request.body).toMatchObject({ active: false, creditLimit: '2000.00' });
+      put.flush({ ...cardWithLimit, active: false, version: 1 });
+      expectList(false).flush([]);
+    });
+  });
 });

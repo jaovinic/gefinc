@@ -600,4 +600,43 @@ describe('AccountForm', () => {
       expect(el.querySelector('[data-field="includeInBalance"]')?.textContent).toContain('Não permitido para este tipo.');
     });
   });
+
+  describe('limite de crédito', () => {
+    it('aparece apenas em cartão de crédito e envia o valor informado no POST', () => {
+      const { http, el, type, selectType, pickBank, submit } = setup();
+      expect(el.querySelector('[data-field="creditLimit"]')).toBeNull();
+
+      selectType('CREDIT_CARD');
+      expect(el.querySelector('[data-field="creditLimit"]')).not.toBeNull();
+      pickBank('Itaú');
+      type('#name', 'Nubank');
+      type('#closingDay', '10');
+      type('#dueDay', '17');
+      type('[data-field="creditLimit"] input', '500000');
+      submit();
+
+      const post = http.expectOne({ method: 'POST', url: `${API}/accounts` });
+      expect(post.request.body).toMatchObject({ name: 'Nubank', type: 'CREDIT_CARD', creditLimit: '5000.00' });
+      post.flush({ ...legacyCard, bankAccountId: 1, creditLimit: '5000.00' }, { status: 201, statusText: 'Created' });
+    });
+
+    it('ao editar cartão com limite, esvaziar o campo envia creditLimit: null', () => {
+      const cardWithLimit = {
+        ...legacyCard,
+        bankAccountId: 1,
+        creditLimit: '5000.00',
+        usedLimit: '1000.00',
+        availableLimit: '4000.00',
+      } as Account;
+      const { http, el, type, submit } = setup((h) => h.account.set(cardWithLimit));
+      expect((el.querySelector('[data-field="creditLimit"] input') as HTMLInputElement).value).toBe('5.000,00');
+
+      type('[data-field="creditLimit"] input', '');
+      submit();
+
+      const put = http.expectOne({ method: 'PUT', url: `${API}/accounts/5` });
+      expect(put.request.body.creditLimit).toBeNull();
+      put.flush({ ...cardWithLimit, creditLimit: undefined, availableLimit: undefined });
+    });
+  });
 });

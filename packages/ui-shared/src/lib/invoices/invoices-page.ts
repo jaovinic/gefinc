@@ -5,6 +5,7 @@ import type { Invoice, InvoicePayment, InvoiceProjection, Transaction } from '@g
 import { DATA_FRESHNESS, InvoicesApi, NoticeService, PROJECTION_MONTHS, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
+import { CreditLimitBar } from '../accounts/credit-limit-bar';
 import { DateField } from '../date-field/date-field';
 import { Icon } from '../icons/icon';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -18,7 +19,7 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
 /** Faturas de cartão: itens, pagamento parcial ou total, desfazer e projeção dos próximos meses (FR-027, FR-034 a FR-039). */
 @Component({
   selector: 'gef-invoices-page',
-  imports: [AccountBadge, AccountPicker, ConfirmDialog, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet],
+  imports: [AccountBadge, AccountPicker, ConfirmDialog, CreditLimitBar, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet],
   template: `
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
@@ -68,6 +69,17 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
             <p class="financial-value text-title-lg font-bold">{{ br(inv.dueDate) }}</p>
           </div>
         </div>
+
+        @if (inv.creditLimit) {
+          <div class="gef-card p-4" data-testid="invoice-credit-limit">
+            <p class="mb-2 text-caption font-medium text-gefinc-muted">Limite do cartão</p>
+            <gef-credit-limit-bar
+              [creditLimit]="inv.creditLimit"
+              [usedLimit]="inv.usedLimit"
+              [availableLimit]="inv.availableLimit"
+            />
+          </div>
+        }
 
         @if (inv.items.length > 0 && inv.remaining !== '0.00') {
           <div class="flex gap-3 sm:justify-end">
@@ -433,6 +445,7 @@ export class InvoicesPage implements OnInit {
       next: (updated) => {
         this.acting.set(false);
         this.load();
+        this.reference.refresh();
         // O último pagamento da fatura é o que acabou de ser registrado; "Desfazer" o remove.
         const latest = [...(updated.payments ?? [])].sort((a, b) => b.id - a.id)[0];
         this.notices.toast(mode === 'settle' ? 'Fatura quitada.' : 'Pagamento da fatura registrado.', {
@@ -471,6 +484,7 @@ export class InvoicesPage implements OnInit {
         this.acting.set(false);
         this.confirmingUndo.set(null);
         this.load();
+        this.reference.refresh();
         this.notices.toast('Pagamento desfeito.');
       },
       error: (e: unknown) => {
@@ -486,6 +500,7 @@ export class InvoicesPage implements OnInit {
     this.api.undoPayment(paymentId).subscribe({
       next: () => {
         this.load();
+        this.reference.refresh();
         if (announce) {
           this.notices.toast('Pagamento desfeito.');
         }

@@ -4,6 +4,7 @@ import type { CategoryType, RecurrenceType, TransactionGroupInput } from '@gefin
 import { ReferenceData, TransactionsApi, messageFor, toProblem } from '../api';
 import { accountsFor, reconcileAccount } from '../accounts/account-rules';
 import { AccountPicker } from '../accounts/account-picker';
+import { CreditLimitHint } from '../accounts/credit-limit-hint';
 import { BudgetHint } from '../budgets/budget-hint';
 import { DateField } from '../date-field/date-field';
 import { AmountModeSwitch } from './amount-mode-switch';
@@ -39,7 +40,7 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4 gef-card gef-form-card" novalidate>
       <h2 class="text-title-md font-semibold">Novo lançamento</h2>
@@ -96,6 +97,11 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
             <p class="gef-field-error">{{ message }}</p>
           }
           <p class="mt-1 text-caption text-gefinc-warning" aria-live="polite" data-testid="account-notice">{{ accountNotice() }}</p>
+          <gef-credit-limit-hint
+            [kind]="kind()"
+            [account]="selectedAccount()"
+            [purchaseTotal]="creditLimitPurchaseTotal()"
+          />
         </div>
         <div>
           <gef-select
@@ -268,6 +274,9 @@ export class GroupForm implements OnInit {
     return effectiveTotal(this.amount(), count, this.amountMode());
   });
   protected readonly cardSelected = computed(() => this.selectedAccount()?.type === 'CREDIT_CARD');
+  protected readonly creditLimitPurchaseTotal = computed(() =>
+    this.recurrence() === 'INSTALLMENT' ? this.installmentTotal() : this.amount(),
+  );
   /** Aviso no campo de valor quando o total não cobre um centavo por parcela. */
   protected readonly amountError = computed(() => {
     const total = this.installmentTotal();

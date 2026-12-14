@@ -14,11 +14,12 @@ import { ACCOUNT_TYPE_LABELS, AccountForm, HOLDER_LABELS } from './account-form'
 import { canTransfer, holdsBalance, transferableAccounts } from './account-rules';
 import { Icon } from '../icons/icon';
 import { blockedAccountMessage } from './account-usage';
+import { CreditLimitBar } from './credit-limit-bar';
 
 /** Cadastro de contas bancárias, dinheiro e cartões de crédito (FR-011 a FR-013). */
 @Component({
   selector: 'gef-accounts-page',
-  imports: [AccountBadge, AccountForm, ActionMenu, BalanceValue, ConfirmDialog, EmptyView, ErrorView, Icon, LoadingView, NgTemplateOutlet, Sheet, TransferForm],
+  imports: [AccountBadge, AccountForm, ActionMenu, BalanceValue, ConfirmDialog, CreditLimitBar, EmptyView, ErrorView, Icon, LoadingView, NgTemplateOutlet, Sheet, TransferForm],
   template: `
     <section class="space-y-4">
       <header class="space-y-3">
@@ -123,6 +124,15 @@ import { blockedAccountMessage } from './account-usage';
                   <ng-container *ngTemplateOutlet="actionsTpl; context: { $implicit: account }" />
                 </div>
               </div>
+              @if (account.type === 'CREDIT_CARD' && account.creditLimit) {
+                <div class="mt-2 border-t border-gefinc-border pt-2">
+                  <gef-credit-limit-bar
+                    [creditLimit]="account.creditLimit"
+                    [usedLimit]="account.usedLimit"
+                    [availableLimit]="account.availableLimit"
+                  />
+                </div>
+              }
             </li>
           }
         </ul>
@@ -146,7 +156,15 @@ import { blockedAccountMessage } from './account-usage';
                   <td class="max-w-72 px-3 py-3"><gef-account-badge [account]="account" [showBank]="true" /></td>
                   <td class="whitespace-nowrap px-3 py-3">{{ labels[account.type] }}</td>
                   <td class="px-3 py-3 text-right" data-testid="account-balance">
-                    @if (!hasBalance(account)) {
+                    @if (account.type === 'CREDIT_CARD' && account.creditLimit) {
+                      <div class="ml-auto min-w-44 max-w-56 text-left">
+                        <gef-credit-limit-bar
+                          [creditLimit]="account.creditLimit"
+                          [usedLimit]="account.usedLimit"
+                          [availableLimit]="account.availableLimit"
+                        />
+                      </div>
+                    } @else if (!hasBalance(account)) {
                       <span class="text-gefinc-muted">—</span>
                     } @else if (balanceOf(account); as value) {
                       <gef-balance-value [value]="value" />
@@ -493,6 +511,7 @@ export class AccountsPage implements OnInit {
         ...(account.icon ? { icon: account.icon } : {}),
         ...(account.colorHex ? { colorHex: account.colorHex } : {}),
         ...(account.type === 'CREDIT_CARD' && account.bankAccountId ? { bankAccountId: account.bankAccountId } : {}),
+        ...(account.type === 'CREDIT_CARD' && account.creditLimit ? { creditLimit: account.creditLimit } : {}),
         active: !account.active,
         version: account.version,
       })

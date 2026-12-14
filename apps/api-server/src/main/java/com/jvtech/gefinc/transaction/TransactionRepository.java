@@ -149,6 +149,19 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
       @Param("from") LocalDate from,
       @Param("to") LocalDate to);
 
+  /**
+   * Linhas {@code [accountId, total, pagoIndividualmente]} de todas as ocorrências dos cartões
+   * informados, sem restrição de mês, para cálculo de limite comprometido.
+   */
+  @Query(
+      "select t.accountId, sum(t.amount),"
+          + " sum(case when t.status = com.jvtech.gefinc.transaction.TransactionStatus.PAID"
+          + " and t.settledByPaymentId is null then t.amount else 0 end)"
+          + " from Transaction t where t.userId = :userId and t.accountId in :accounts"
+          + " group by t.accountId")
+  List<Object[]> cardCommittedTotals(
+      @Param("userId") long userId, @Param("accounts") java.util.Collection<Long> accounts);
+
   /** Quita os itens pendentes da fatura, registrando qual pagamento os quitou. */
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(

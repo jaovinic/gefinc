@@ -41,6 +41,13 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
       @Param("from") LocalDate from,
       @Param("to") LocalDate to);
 
+  /** Linhas {@code [accountId, soma]} dos pagamentos de fatura dos cartões informados. */
+  @Query(
+      "select p.accountId, sum(p.amount) from InvoicePayment p"
+          + " where p.userId = :userId and p.accountId in :accounts group by p.accountId")
+  List<Object[]> sumsByAccounts(
+      @Param("userId") long userId, @Param("accounts") Collection<Long> accounts);
+
   /** Linhas {@code [accountId, soma]} dos pagamentos de fatura feitos até a data (inclusive). */
   @Query(
       "select p.accountId, sum(p.amount) from InvoicePayment p where p.userId = :userId"

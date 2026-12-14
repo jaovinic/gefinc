@@ -8,6 +8,7 @@ import {
   AmountModeSwitch,
   type AmountMode,
   BudgetHint,
+  CreditLimitHint,
   DateField,
   DraftService,
   Icon,
@@ -72,7 +73,7 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
  */
 @Component({
   selector: 'gef-new-entry-page',
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select],
   template: `
     <div class="gef-screen">
       <header class="gef-app-header">
@@ -135,6 +136,11 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
             <p class="gef-field-error">{{ message }}</p>
           }
           <p class="mt-1 text-caption text-gefinc-warning" aria-live="polite" data-testid="account-notice">{{ accountNotice() }}</p>
+          <gef-credit-limit-hint
+            [kind]="kind()"
+            [account]="selectedAccount()"
+            [purchaseTotal]="total()"
+          />
         </div>
         @if (showInstallments()) {
           <fieldset class="gef-card p-4 pt-2" data-testid="installment-group">
@@ -237,7 +243,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
   /** Com parcelas, o número digitado é o valor da parcela (padrão) ou o total da compra. */
   protected readonly amountMode = signal<AmountMode>('INSTALLMENT');
 
-  private readonly selectedAccount = computed(() => this.reference.account(this.accountId()));
+  protected readonly selectedAccount = computed(() => this.reference.account(this.accountId()));
   private readonly isCard = computed(() => this.selectedAccount()?.type === 'CREDIT_CARD');
   private readonly isStoreCredit = computed(() => this.selectedAccount()?.type === 'STORE_CREDIT');
   /** Escolha do usuário em "dar baixa hoje" (ligada por padrão); só vale enquanto `canPayNow()` for verdadeiro. */

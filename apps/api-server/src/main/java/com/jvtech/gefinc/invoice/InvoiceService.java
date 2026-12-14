@@ -39,6 +39,7 @@ public class InvoiceService {
   private final TransactionGroupRepository groups;
   private final InvoicePaymentRepository payments;
   private final InvoiceBalanceGuard guard;
+  private final CardLimitCalculator cardLimits;
   private final TransactionMapper mapper;
 
   InvoiceService(
@@ -47,12 +48,14 @@ public class InvoiceService {
       TransactionGroupRepository groups,
       InvoicePaymentRepository payments,
       InvoiceBalanceGuard guard,
+      CardLimitCalculator cardLimits,
       TransactionMapper mapper) {
     this.accounts = accounts;
     this.transactions = transactions;
     this.groups = groups;
     this.payments = payments;
     this.guard = guard;
+    this.cardLimits = cardLimits;
     this.mapper = mapper;
   }
 
@@ -83,6 +86,8 @@ public class InvoiceService {
         latestDue != null
             ? latestDue
             : month.atDay(Math.min(card.getDueDay(), month.lengthOfMonth()));
+    CardLimitCalculator.LimitSnapshot limit =
+        CardLimitCalculator.snapshot(card, cardLimits.usedLimit(userId, card.getId()));
     return new InvoiceResponse(
         card.getId(),
         month,
@@ -91,6 +96,9 @@ public class InvoiceService {
         amounts.paidIndividually(),
         amounts.paidByInvoicePayments(),
         amounts.remaining(),
+        limit.creditLimit(),
+        limit.usedLimit(),
+        limit.availableLimit(),
         mapper.toResponses(items, t -> groupsById.get(t.getGroupId())),
         payments
             .findByUserIdAndAccountIdAndInvoiceMonthOrderByIdAsc(userId, card.getId(), first)

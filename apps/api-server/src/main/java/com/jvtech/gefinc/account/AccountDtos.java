@@ -1,5 +1,7 @@
 package com.jvtech.gefinc.account;
 
+import com.jvtech.gefinc.invoice.CardLimitCalculator.LimitSnapshot;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -42,7 +44,10 @@ public final class AccountDtos {
       @Pattern(regexp = COLOR_REGEX, message = COLOR_MESSAGE) String colorHex,
       @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
           BigDecimal openingBalance,
-      Boolean includeInBalance) {
+      Boolean includeInBalance,
+      @DecimalMin(value = "0.01", message = "O limite deve ser maior que zero.")
+          @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
+          BigDecimal creditLimit) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -67,6 +72,9 @@ public final class AccountDtos {
       @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
           BigDecimal openingBalance,
       Boolean includeInBalance,
+      @DecimalMin(value = "0.01", message = "O limite deve ser maior que zero.")
+          @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
+          BigDecimal creditLimit,
       @NotNull(message = "Informe se a conta está ativa.") Boolean active,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
@@ -89,19 +97,29 @@ public final class AccountDtos {
       String colorHex,
       BigDecimal openingBalance,
       boolean includeInBalance,
+      BigDecimal creditLimit,
+      BigDecimal usedLimit,
+      BigDecimal availableLimit,
       boolean active,
       long version) {
+
+    /** Sem dados do usuário em logs: os valores nunca são impressos (FR-003). */
+    @Override
+    public String toString() {
+      return "AccountResponse[REDACTED]";
+    }
 
     /**
      * Resposta da conta. O ícone vem sempre preenchido (o escolhido ou o padrão do tipo) e o cartão
      * herda o titular da conta bancária vinculada, cujo nome também é devolvido; sem vínculo, o
      * cartão é pessoa física.
      */
-    static AccountResponse of(Account a, Account bank) {
+    static AccountResponse of(Account a, Account bank, LimitSnapshot limit) {
       HolderType holder =
           a.isCreditCard() ? AccountHolderResolver.cardHolder(bank) : a.getHolderType();
       AccountIcon icon =
           a.getIcon() != null ? a.getIcon() : AccountIcon.defaultFor(a.getType(), holder);
+      LimitSnapshot effective = limit == null ? LimitSnapshot.NONE : limit;
       return new AccountResponse(
           a.getId(),
           a.getName(),
@@ -115,6 +133,9 @@ public final class AccountDtos {
           a.getColorHex(),
           a.getOpeningBalance(),
           a.isIncludeInBalance(),
+          effective.creditLimit(),
+          effective.usedLimit(),
+          effective.availableLimit(),
           a.isActive(),
           a.getVersion());
     }

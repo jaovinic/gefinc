@@ -1027,3 +1027,43 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
       expect(el.textContent).toContain('Só é possível pagar na criação');
     });
 });
+
+describe('GroupForm - aviso de limite de crédito do cartão', () => {
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
+
+  it('mostra aviso de limite considerando o total da compra parcelada no cartão', async () => {
+    const ctx = configureHttpTesting();
+    const fixture = TestBed.createComponent(GroupForm);
+    fixture.detectChanges();
+    ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush([
+      { id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0 },
+      {
+        id: 2, name: 'Nubank', type: 'CREDIT_CARD', closingDay: 10, dueDay: 17, active: true, version: 0,
+        creditLimit: '1000.00', usedLimit: '600.00', availableLimit: '400.00',
+      },
+    ]);
+    ctx.http.expectOne((r) => r.url === `${API}/categories`).flush([
+      { id: 10, name: 'Compras', type: 'EXPENSE', active: true, version: 0 },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    chooseAccount(fixture, el, '2');
+    pickOption(fixture, 'Tipo', 'Parcelado');
+    type(el, 'gef-money-input input', '50000');
+    fixture.detectChanges();
+
+    const hint = el.querySelector('[data-testid="credit-limit-hint"]') as HTMLElement;
+    expect(hint).not.toBeNull();
+    expect(hint.getAttribute('data-status')).toBe('EXCEEDED');
+    expect(hint.textContent).toContain('ultrapassa o limite do cartão');
+  });
+});
