@@ -19,7 +19,7 @@ import { formatUsagePercent, projectBudgetAlert } from './budget-status';
       <div
         class="mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-caption"
         [class.border-gefinc-danger/50]="a.status === 'EXCEEDED'"
-        [class.bg-gefinc-danger-soft]="a.status === 'EXCEEDED'"
+        [class.bg-gefinc-danger/10]="a.status === 'EXCEEDED'"
         [class.text-gefinc-danger]="a.status === 'EXCEEDED'"
         [class.border-gefinc-warning/50]="a.status === 'WARNING'"
         [class.bg-gefinc-warning/10]="a.status === 'WARNING'"

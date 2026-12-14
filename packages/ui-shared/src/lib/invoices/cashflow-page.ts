@@ -43,8 +43,8 @@ import { Viewport } from '../viewport/viewport';
               <div
                 class="gef-card p-4"
                 data-testid="cashflow-lowest-monthly"
-                [class.border-gefinc-danger]="isNegativeValue(minMonth.projectedEndBalance)"
-                [class.bg-gefinc-danger-soft]="isNegativeValue(minMonth.projectedEndBalance)"
+                [class.border-gefinc-danger/50]="isNegativeValue(minMonth.projectedEndBalance)"
+                [class.bg-gefinc-danger/10]="isNegativeValue(minMonth.projectedEndBalance)"
               >
                 <p class="text-caption uppercase text-gefinc-muted">Menor saldo projetado</p>
                 <p
@@ -67,8 +67,8 @@ import { Viewport } from '../viewport/viewport';
               <div
                 class="gef-card p-4"
                 data-testid="cashflow-lowest-daily"
-                [class.border-gefinc-danger]="isNegativeValue(d.lowestBalance)"
-                [class.bg-gefinc-danger-soft]="isNegativeValue(d.lowestBalance)"
+                [class.border-gefinc-danger/50]="isNegativeValue(d.lowestBalance)"
+                [class.bg-gefinc-danger/10]="isNegativeValue(d.lowestBalance)"
               >
                 <p class="text-caption uppercase text-gefinc-muted">Menor saldo em {{ label(d.month) }}</p>
                 <p
@@ -93,7 +93,7 @@ import { Viewport } from '../viewport/viewport';
               @if (negativeMonthsCount() > 0) {
                 <span
                   role="status"
-                  class="inline-flex items-center rounded-full border border-gefinc-danger/40 bg-gefinc-danger-soft px-2.5 py-0.5 text-caption font-semibold text-gefinc-danger"
+                  class="inline-flex items-center rounded-full border border-gefinc-danger/40 bg-gefinc-danger/10 px-2.5 py-0.5 text-caption font-semibold text-gefinc-danger"
                 >
                   {{ negativeMonthsCount() }} {{ negativeMonthsCount() === 1 ? 'mês negativo' : 'meses negativos' }}
                 </span>
@@ -114,7 +114,7 @@ import { Viewport } from '../viewport/viewport';
               @if (negativeDaysCount() > 0) {
                 <span
                   role="status"
-                  class="inline-flex items-center rounded-full border border-gefinc-danger/40 bg-gefinc-danger-soft px-2.5 py-0.5 text-caption font-semibold text-gefinc-danger"
+                  class="inline-flex items-center rounded-full border border-gefinc-danger/40 bg-gefinc-danger/10 px-2.5 py-0.5 text-caption font-semibold text-gefinc-danger"
                 >
                   {{ negativeDaysCount() }} {{ negativeDaysCount() === 1 ? 'dia negativo' : 'dias negativos' }}
                 </span>
@@ -131,7 +131,7 @@ import { Viewport } from '../viewport/viewport';
                   <li
                     data-testid="cashflow-day-row"
                     class="flex flex-wrap items-center justify-between gap-2 py-2"
-                    [class.bg-gefinc-danger-soft]="isNegativeValue(day.projectedBalance)"
+                    [class.bg-gefinc-danger/10]="isNegativeValue(day.projectedBalance)"
                     [class.px-2]="isNegativeValue(day.projectedBalance)"
                     [class.rounded-lg]="isNegativeValue(day.projectedBalance)"
                   >
@@ -169,7 +169,7 @@ import { Viewport } from '../viewport/viewport';
                 <div class="flex items-center justify-between gap-2">
                   <p class="font-semibold">{{ label(row.month) }}</p>
                   @if (isNegativeValue(row.projectedEndBalance)) {
-                    <span class="rounded-full bg-gefinc-danger-soft px-2 py-0.5 text-micro font-bold uppercase text-gefinc-danger">
+                    <span class="rounded-full bg-gefinc-danger/10 px-2 py-0.5 text-micro font-bold uppercase text-gefinc-danger">
                       Negativo
                     </span>
                   }
@@ -224,7 +224,7 @@ import { Viewport } from '../viewport/viewport';
                 @for (row of rows(); track row.month) {
                   <tr
                     class="border-t border-gefinc-border"
-                    [class.bg-gefinc-danger-soft]="isNegativeValue(row.projectedEndBalance)"
+                    [class.bg-gefinc-danger/10]="isNegativeValue(row.projectedEndBalance)"
                   >
                     <td class="px-4 py-3 font-medium">
                       {{ label(row.month) }}

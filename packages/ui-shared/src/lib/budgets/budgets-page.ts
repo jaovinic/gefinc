@@ -101,7 +101,7 @@ function positiveAmount(control: AbstractControl): ValidationErrors | null {
                 [class.border-gefinc-warning/40]="s.status === 'WARNING'"
                 [class.text-gefinc-warning]="s.status === 'WARNING'"
                 [class.border-gefinc-danger/40]="s.status === 'EXCEEDED'"
-                [class.bg-gefinc-danger-soft]="s.status === 'EXCEEDED'"
+                [class.bg-gefinc-danger/10]="s.status === 'EXCEEDED'"
                 [class.text-gefinc-danger]="s.status === 'EXCEEDED'"
               >
                 {{ formatPct(s.usagePercent) }} · {{ statusLabel(s.status) }}
@@ -191,7 +191,7 @@ function positiveAmount(control: AbstractControl): ValidationErrors | null {
                       [class.border-gefinc-warning/40]="item.status === 'WARNING'"
                       [class.text-gefinc-warning]="item.status === 'WARNING'"
                       [class.border-gefinc-danger/40]="item.status === 'EXCEEDED'"
-                      [class.bg-gefinc-danger-soft]="item.status === 'EXCEEDED'"
+                      [class.bg-gefinc-danger/10]="item.status === 'EXCEEDED'"
                       [class.text-gefinc-danger]="item.status === 'EXCEEDED'"
                     >
                       {{ formatPct(item.usagePercent) }} · {{ statusLabel(item.status) }}
