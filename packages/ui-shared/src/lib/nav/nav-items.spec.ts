@@ -12,6 +12,7 @@ describe('NAV_ITEMS', () => {
       'Transferências',
       'Categorias',
       'Orçamentos',
+      'Metas',
       'Minha conta',
     ]);
   });
@@ -37,6 +38,8 @@ describe('NAV_ITEMS', () => {
     expect(byKey['transfers'].app).toBe('/transferencias');
     expect(byKey['budgets'].web).toBe('/budgets');
     expect(byKey['budgets'].app).toBe('/orcamentos');
+    expect(byKey['goals'].web).toBe('/goals');
+    expect(byKey['goals'].app).toBe('/metas');
     expect(byKey['settings'].web).toBe('/settings');
     expect(byKey['settings'].app).toBe('/minha-conta');
   });

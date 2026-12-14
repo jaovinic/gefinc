@@ -37,6 +37,17 @@ export type CategoryBudgetInput = Schemas['CategoryBudgetInput'];
 export type CategoryBudgetItem = Schemas['CategoryBudgetItem'];
 export type BudgetsSummary = Schemas['BudgetsSummary'];
 
+export type GoalStatus = Schemas['GoalStatus'];
+export type GoalPaceStatus = Schemas['GoalPaceStatus'];
+export type Goal = Schemas['Goal'];
+export type GoalsSummary = Schemas['GoalsSummary'];
+export type GoalInput = Schemas['GoalInput'];
+export type GoalPatch = Schemas['GoalPatch'];
+export type GoalContribution = Schemas['GoalContribution'];
+export type GoalContributionInput = Schemas['GoalContributionInput'];
+export type DashboardGoalItem = Schemas['DashboardGoalItem'];
+export type DashboardGoalsSummary = Schemas['DashboardGoalsSummary'];
+
 export type TransactionGroupInput = Schemas['TransactionGroupInput'];
 export type TransactionGroupUpdate = Schemas['TransactionGroupUpdate'];
 export type TransactionGroupDetail = Schemas['TransactionGroupDetail'];

@@ -3041,6 +3041,247 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista as metas financeiras do usuário com resumo consolidado das metas ativas
+         * @description Retorna os totais consolidados das metas com status `ACTIVE` e a lista de metas filtrada por
+         *     `status` (ou todas as metas do usuário quando `status` é omitido).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["GoalStatus"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Resumo e lista de metas financeiras */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoalsSummary"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        put?: never;
+        /**
+         * Cria uma meta financeira ou caixinha de reserva
+         * @description Cria a meta com status `ACTIVE`. Quando `initialAmount` é informado e maior que zero, registra
+         *     automaticamente um aporte inicial (`Saldo inicial`) na data atual. Se `linkedAccountId` for
+         *     informado, deve apontar para uma conta ativa do usuário que guarda saldo (`CHECKING` ou `CASH`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoalInput"];
+                };
+            };
+            responses: {
+                /** @description Meta criada */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Exclui uma meta financeira e todo o seu histórico de movimentações */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Meta excluída */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Atualiza parcialmente uma meta financeira (concorrência otimista por versão)
+         * @description Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), conta vinculada
+         *     (ou removê-la com `clearLinkedAccount`), ícone, cor (string vazia remove a cor personalizada)
+         *     e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Responde `409` (`STALE_VERSION`) se `version`
+         *     estiver desatualizada.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoalPatch"];
+                };
+            };
+            responses: {
+                /** @description Meta atualizada */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        trace?: never;
+    };
+    "/goals/{goalId}/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: number;
+            };
+            cookie?: never;
+        };
+        /** Lista o histórico de aportes e resgates de uma meta financeira */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Movimentações da meta em ordem decrescente de data */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoalContribution"][];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        /**
+         * Registra um aporte (amount > 0) ou resgate (amount < 0) na meta
+         * @description Apenas metas com status `ACTIVE` aceitam novas movimentações. Resgates não podem deixar o
+         *     saldo acumulado da meta negativo. Quando `transferAccountId` é informado, cria uma
+         *     transferência entre contas na mesma transação (`transferAccountId -> linkedAccountId` em
+         *     aportes; `linkedAccountId -> transferAccountId` em resgates) sem afetar receitas, despesas
+         *     ou categorias.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoalContributionInput"];
+                };
+            };
+            responses: {
+                /** @description Aporte ou resgate registrado */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoalContribution"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transaction-groups": {
         parameters: {
             query?: never;
@@ -5113,6 +5354,95 @@ export interface components {
             status: components["schemas"]["BudgetStatus"];
             items: components["schemas"]["CategoryBudgetItem"][];
         };
+        /** @enum {string} */
+        GoalStatus: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+        /** @enum {string} */
+        GoalPaceStatus: "AHEAD" | "ON_TRACK" | "BEHIND" | "OVERDUE" | "COMPLETED";
+        Goal: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            targetAmount: components["schemas"]["Money"];
+            currentAmount: components["schemas"]["Money"];
+            remainingAmount: components["schemas"]["Money"];
+            progressPercent: number;
+            /** Format: date */
+            targetDate?: string;
+            /** Format: int64 */
+            linkedAccountId?: number;
+            linkedAccountName?: string;
+            linkedAccountIncludeInBalance?: boolean;
+            icon: components["schemas"]["AccountIcon"];
+            colorHex?: string;
+            status: components["schemas"]["GoalStatus"];
+            monthsRemaining?: number;
+            suggestedMonthlyContribution?: components["schemas"]["Money"];
+            paceStatus?: components["schemas"]["GoalPaceStatus"];
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GoalsSummary: {
+            activeCount: number;
+            totalTarget: components["schemas"]["Money"];
+            totalSaved: components["schemas"]["Money"];
+            totalRemaining: components["schemas"]["Money"];
+            overallProgressPercent: number;
+            items: components["schemas"]["Goal"][];
+        };
+        GoalInput: {
+            name: string;
+            targetAmount: components["schemas"]["Money"];
+            initialAmount?: components["schemas"]["Money"];
+            /** Format: date */
+            targetDate?: string;
+            /** Format: int64 */
+            linkedAccountId?: number;
+            icon?: components["schemas"]["AccountIcon"];
+            colorHex?: string;
+        };
+        GoalPatch: {
+            /** Format: int64 */
+            version: number;
+            name?: string;
+            targetAmount?: components["schemas"]["Money"];
+            /** Format: date */
+            targetDate?: string;
+            clearTargetDate?: boolean;
+            /** Format: int64 */
+            linkedAccountId?: number;
+            clearLinkedAccount?: boolean;
+            icon?: components["schemas"]["AccountIcon"];
+            colorHex?: string;
+            status?: components["schemas"]["GoalStatus"];
+        };
+        GoalContribution: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            goalId: number;
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            contributionDate: string;
+            note?: string;
+            /** Format: int64 */
+            transferId?: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GoalContributionInput: {
+            /** @description Valor do aporte (> 0) ou resgate (< 0). Zero é recusado com 422. */
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            contributionDate: string;
+            note?: string;
+            /**
+             * Format: int64
+             * @description Conta de origem (aporte) ou destino (resgate) para gerar transferência atômica com a conta vinculada da meta.
+             */
+            transferAccountId?: number;
+        };
         TransactionGroupInput: {
             description: string;
             recurrenceType: components["schemas"]["RecurrenceType"];
@@ -5373,6 +5703,28 @@ export interface components {
             comparison?: components["schemas"]["DashboardComparison"];
             /** @description Comprometimento da renda mensal por despesas fixas e parceladas e taxa de poupança */
             incomeCommitment?: components["schemas"]["IncomeCommitment"];
+            /** @description Resumo consolidado das metas financeiras ativas. Campo aditivo: cópias locais antigas podem não trazê-lo. */
+            goalsSummary?: components["schemas"]["DashboardGoalsSummary"];
+        };
+        DashboardGoalItem: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            icon: components["schemas"]["AccountIcon"];
+            colorHex?: string;
+            targetAmount: components["schemas"]["Money"];
+            currentAmount: components["schemas"]["Money"];
+            progressPercent: number;
+            /** Format: date */
+            targetDate?: string;
+            paceStatus?: components["schemas"]["GoalPaceStatus"];
+        };
+        DashboardGoalsSummary: {
+            activeCount: number;
+            totalTarget: components["schemas"]["Money"];
+            totalSaved: components["schemas"]["Money"];
+            overallProgressPercent: number;
+            topGoals: components["schemas"]["DashboardGoalItem"][];
         };
         DashboardComparison: {
             previousMonthIncome: components["schemas"]["Money"];

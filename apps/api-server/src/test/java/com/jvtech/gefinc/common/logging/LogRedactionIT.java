@@ -39,6 +39,10 @@ class LogRedactionIT extends IntegrationTestBase {
   private static final String AMOUNT = "7654.32";
   private static final String TRANSFER_AMOUNT = "3210.98";
   private static final String TRANSFER_NOTE = "Reserva confidencial do mes";
+  private static final String GOAL_NAME = "Meta Secreta de Aposentadoria";
+  private static final String GOAL_TARGET = "54321.10";
+  private static final String GOAL_CONTRIBUTION = "1987.65";
+  private static final String GOAL_NOTE = "Bonus sigiloso anual";
 
   private ListAppender<ILoggingEvent> appender;
   private Logger root;
@@ -110,6 +114,38 @@ class LogRedactionIT extends IntegrationTestBase {
     api.call(user, HttpMethod.GET, "/transfers?month=2026-11", null);
     api.call(user, HttpMethod.GET, "/balances", null);
 
+    // metas e aportes: nome, valor-alvo, aporte e observação não podem aparecer nos logs
+    JsonNode goal =
+        api.json(
+            api.call(
+                user,
+                HttpMethod.POST,
+                "/goals",
+                Map.of(
+                    "name", GOAL_NAME,
+                    "targetAmount", GOAL_TARGET,
+                    "linkedAccountId", wallet)));
+    long goalId = goal.get("id").asLong();
+    api.call(
+        user,
+        HttpMethod.POST,
+        "/goals/" + goalId + "/contributions",
+        Map.of(
+            "amount", GOAL_CONTRIBUTION,
+            "contributionDate", "2026-11-10",
+            "note", GOAL_NOTE,
+            "transferAccountId", checking));
+    api.call(
+        user,
+        HttpMethod.POST,
+        "/goals/" + goalId + "/contributions",
+        Map.of(
+            "amount", "-99999.99",
+            "contributionDate", "2026-11-10",
+            "note", GOAL_NOTE));
+    api.call(user, HttpMethod.GET, "/goals", null);
+    api.call(user, HttpMethod.GET, "/dashboard?month=2026-11", null);
+
     // caminhos de erro: senha errada, e-mail duplicado, token inválido, recuperação de senha
     mockMvc.perform(
         post("/auth/login")
@@ -141,7 +177,11 @@ class LogRedactionIT extends IntegrationTestBase {
             "7654,32",
             TRANSFER_AMOUNT,
             "3210,98",
-            TRANSFER_NOTE);
+            TRANSFER_NOTE,
+            GOAL_NAME,
+            GOAL_TARGET,
+            GOAL_CONTRIBUTION,
+            GOAL_NOTE);
     List<String> leaks =
         appender.list.stream()
             // GreenMail é o servidor de e-mail falso dos testes, não código da aplicação.

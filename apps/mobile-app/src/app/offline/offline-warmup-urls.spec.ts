@@ -28,7 +28,7 @@ import { Type, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { API_BASE_URL, DashboardPage, SessionService } from '@gefinc/ui-shared';
-import { AccountsPage, BudgetsPage, CashflowPage, CategoriesPage, InvoicesPage, TransactionsPage, TransfersPage } from '@gefinc/ui-shared/pages';
+import { AccountsPage, BudgetsPage, CashflowPage, CategoriesPage, GoalsPage, InvoicesPage, TransactionsPage, TransfersPage } from '@gefinc/ui-shared/pages';
 import { currentMonth } from '@gefinc/utils';
 import { AppLockService } from '../lock/app-lock.service';
 import { NetworkStatus } from './network-status';
@@ -61,6 +61,9 @@ function replyFor(path: string): unknown {
   if (path.startsWith('/balances')) return { asOf: `${month}-01`, total: '0.00', accounts: [], unlinkedCardPayments: '0.00' };
   if (path.startsWith('/budgets')) {
     return { month, totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] };
+  }
+  if (path.startsWith('/goals')) {
+    return { activeCount: 0, totalTarget: '0.00', totalSaved: '0.00', totalRemaining: '0.00', overallProgressPercent: 0, items: [] };
   }
   if (path.startsWith('/transfers')) return { content: [], page: 0, size: 25, totalElements: 0 };
   if (path.startsWith('/transactions')) return { content: [], page: 0, size: 25, totalElements: 0 };
@@ -159,6 +162,7 @@ describe('aquecimento x telas: as URLs que a tela pede ao abrir são as que o aq
     ['Contas', AccountsPage],
     ['Categorias', CategoriesPage],
     ['Orçamentos', BudgetsPage],
+    ['Metas', GoalsPage],
     ['Transferências', TransfersPage],
   ];
 

@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import type { Balances, BudgetsSummary, Dashboard, DashboardHistoryPoint } from '@gefinc/core-models';
 import { BalancesApi, BudgetsApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { budgetProgressWidth, budgetStatusLabel } from '../budgets/budget-status';
+import { formatGoalPercent, goalPaceLabel, goalProgressWidth } from '../goals/goal-pace';
 import { BalancePanel } from '../balances/balance-panel';
 import { CardBars } from '../charts/card-bars';
 import { HistoryChart } from '../charts/history-chart';
@@ -347,6 +348,76 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
           }
         }
 
+        @if (data()?.goalsSummary; as gs) {
+          @if (gs.activeCount > 0) {
+            <div class="gef-card space-y-3 p-4" data-testid="dashboard-goals">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <h2 class="text-title-md font-semibold">Metas e Reservas</h2>
+                  <span
+                    class="inline-flex items-center rounded-full border border-gefinc-primary/40 px-2 py-0.5 text-caption font-semibold text-gefinc-primary"
+                  >
+                    {{ goalPercent(gs.overallProgressPercent) }}
+                  </span>
+                </div>
+                <a class="text-caption font-semibold text-gefinc-primary hover:underline" [routerLink]="paths.goals ?? '/goals'">
+                  Ver metas
+                </a>
+              </div>
+
+              <div class="flex flex-wrap items-baseline justify-between gap-2 text-caption text-gefinc-muted">
+                <span>
+                  Acumulado: <strong class="financial-value text-gefinc-text">{{ money(gs.totalSaved) }}</strong> de
+                  <span class="financial-value">{{ money(gs.totalTarget) }}</span>
+                </span>
+                <span>{{ gs.activeCount }} {{ gs.activeCount === 1 ? 'meta ativa' : 'metas ativas' }}</span>
+              </div>
+
+              <ul class="space-y-2.5">
+                @for (goal of gs.topGoals; track goal.id) {
+                  <li class="space-y-1" [attr.data-dashboard-goal]="goal.id">
+                    <div class="flex items-center justify-between gap-2 text-caption">
+                      <span class="flex min-w-0 items-center gap-2">
+                        <gef-icon
+                          [name]="goal.icon"
+                          [size]="14"
+                          [style.color]="goal.colorHex ?? null"
+                          [class.text-gefinc-primary]="!goal.colorHex"
+                        />
+                        <span class="truncate font-medium">{{ goal.name }}</span>
+                        @if (goal.paceStatus; as pace) {
+                          <span
+                            class="shrink-0 text-[11px] font-semibold"
+                            [class.text-gefinc-primary]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
+                            [class.text-gefinc-warning]="pace === 'BEHIND'"
+                            [class.text-gefinc-danger]="pace === 'OVERDUE'"
+                          >
+                            · {{ goalPace(pace) }}
+                          </span>
+                        }
+                      </span>
+                      <span class="shrink-0 financial-value">
+                        {{ money(goal.currentAmount) }} / {{ money(goal.targetAmount) }}
+                        <span class="ml-1 font-semibold text-gefinc-primary">
+                          ({{ goalPercent(goal.progressPercent) }})
+                        </span>
+                      </span>
+                    </div>
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-gefinc-border/60" aria-hidden="true">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        [style.width.%]="goalBarWidth(goal.progressPercent)"
+                        [style.background]="goal.colorHex ?? null"
+                        [class.bg-gefinc-primary-fill]="!goal.colorHex"
+                      ></div>
+                    </div>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+
         @if (hasHistoryData()) {
           <div class="gef-card space-y-3 p-4" data-testid="dashboard-history">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -567,6 +638,16 @@ export class DashboardPage {
   protected budgetBarWidth(pct: number): number {
     return budgetProgressWidth(pct);
   }
+
+  protected goalBarWidth(pct: number): number {
+    return goalProgressWidth(pct);
+  }
+
+  protected goalPercent(pct: number): string {
+    return formatGoalPercent(pct);
+  }
+
+  protected goalPace = goalPaceLabel;
 
   protected loadHistory(): void {
     this.api.history(this.historyMonths(), this.month(), this.holderView.effective()).subscribe({

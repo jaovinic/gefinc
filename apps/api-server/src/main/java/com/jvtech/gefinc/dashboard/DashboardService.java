@@ -10,6 +10,8 @@ import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
+import com.jvtech.gefinc.goal.GoalDtos.DashboardGoalsSummary;
+import com.jvtech.gefinc.goal.GoalService;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.IncomeSettlement;
@@ -138,7 +140,8 @@ public class DashboardService {
       List<CategoryAmount> byIncomeCategory,
       InterHolderTransfers interHolderTransfers,
       Comparison comparison,
-      IncomeCommitment incomeCommitment) {
+      IncomeCommitment incomeCommitment,
+      DashboardGoalsSummary goalsSummary) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -155,6 +158,7 @@ public class DashboardService {
   private final InvoiceBalanceGuard guard;
   private final Clock clock;
   private final IncomeSettlement incomeSettlement;
+  private final GoalService goalService;
 
   DashboardService(
       AccountRepository accounts,
@@ -163,7 +167,8 @@ public class DashboardService {
       InvoicePaymentRepository payments,
       InvoiceBalanceGuard guard,
       Clock clock,
-      IncomeSettlement incomeSettlement) {
+      IncomeSettlement incomeSettlement,
+      GoalService goalService) {
     this.accounts = accounts;
     this.categories = categories;
     this.transactions = transactions;
@@ -171,6 +176,7 @@ public class DashboardService {
     this.guard = guard;
     this.clock = clock;
     this.incomeSettlement = incomeSettlement;
+    this.goalService = goalService;
   }
 
   @Transactional
@@ -314,7 +320,8 @@ public class DashboardService {
         categoryAmounts(byIncomeCategory, categoriesById),
         interHolder,
         comparison,
-        commitment);
+        commitment,
+        goalService.dashboardSummary(userId));
   }
 
   @Transactional(readOnly = true)

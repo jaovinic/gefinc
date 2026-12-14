@@ -42,7 +42,7 @@ export class MorePage {
   protected readonly logout = inject(LogoutAction);
   /** Áreas fora da ilha de navegação, na ordem em que aparecem; Configurações só existe no app. */
   protected readonly items: { app: string; label: string; icon: string }[] = [
-    ...['accounts', 'cashflow', 'transfers', 'categories', 'budgets', 'settings'].flatMap((key) => NAV_ITEMS.filter((i) => i.key === key)),
+    ...['accounts', 'cashflow', 'transfers', 'categories', 'budgets', 'goals', 'settings'].flatMap((key) => NAV_ITEMS.filter((i) => i.key === key)),
     { app: '/configuracoes', label: 'Configurações', icon: 'settings' },
   ];
   /** Só no navegador web: o app nativo (Android/iOS) nunca exibe troca para versão desktop. */

@@ -9,3 +9,4 @@ export * from './lib/invoices/invoices-page';
 export * from './lib/invoices/cashflow-page';
 export * from './lib/transfers/transfers-page';
 export * from './lib/budgets/budgets-page';
+export * from './lib/goals/goals-page';

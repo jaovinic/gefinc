@@ -260,6 +260,7 @@ describe('shell do app móvel', () => {
       ['Transferências', '/transferencias'],
       ['Categorias', '/categorias'],
       ['Orçamentos', '/orcamentos'],
+      ['Metas', '/metas'],
       ['Minha conta', '/minha-conta'],
       ['Configurações', '/configuracoes'],
       ['Versão Desktop', 'http://localhost:4200/?view=desktop'],
