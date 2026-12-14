@@ -7,6 +7,7 @@ import {
   AccountPicker,
   AmountModeSwitch,
   type AmountMode,
+  BudgetHint,
   DateField,
   DraftService,
   Icon,
@@ -71,7 +72,7 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
  */
 @Component({
   selector: 'gef-new-entry-page',
-  imports: [AccountPicker, AmountModeSwitch, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select],
   template: `
     <div class="gef-screen">
       <header class="gef-app-header">
@@ -115,6 +116,12 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
             emptyMessage="Nenhuma categoria disponível."
             formControlName="categoryId"
             [options]="categoryOptions()"
+          />
+          <gef-budget-hint
+            [kind]="kind()"
+            [categoryId]="categoryId()"
+            [month]="budgetMonth()"
+            [pendingAmount]="budgetPendingAmount()"
           />
         </div>
         <div>
@@ -223,6 +230,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
   protected readonly kind = signal<CategoryType>(this.route.snapshot.queryParamMap.get('tipo') === 'receita' ? 'INCOME' : 'EXPENSE');
   protected readonly isIncome = computed(() => this.kind() === 'INCOME');
   private readonly accountId = signal(0);
+  protected readonly categoryId = signal(0);
   protected readonly date = signal(todayIso());
   private readonly amount = signal<string | null>(null);
   private readonly count = signal(1);
@@ -293,6 +301,24 @@ export class NewEntryPage implements OnInit, OnDestroy {
   );
   protected readonly categories = computed(() => this.reference.categories().filter((c) => c.type === this.kind()));
   protected readonly categoryOptions = computed<SelectOption[]>(() => this.categories().map((c) => ({ value: c.id, label: c.name })));
+  protected readonly budgetMonth = computed(() => {
+    const account = this.selectedAccount();
+    const date = this.date();
+    if (account?.type === 'CREDIT_CARD' && account.closingDay && account.dueDay && date) {
+      try {
+        return invoiceDueDate(date, account.closingDay, account.dueDay).slice(0, 7);
+      } catch {
+        return date.slice(0, 7);
+      }
+    }
+    return date && date.length >= 7 ? date.slice(0, 7) : null;
+  });
+  protected readonly budgetPendingAmount = computed(() => {
+    if (this.parcelado()) {
+      return this.plan()[0]?.amount ?? (this.amountMode() === 'INSTALLMENT' ? this.amount() : null);
+    }
+    return this.amount();
+  });
 
   /** Dica sob a data, por natureza: quando o valor entra na conta ou quando vence. */
   protected readonly hint = computed(() => {
@@ -337,6 +363,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
         this.kind.set(draft.kind);
         this.form.patchValue({ ...draft, installments: draft.installments ?? 1 }, { emitEvent: false });
         this.accountId.set(Number(draft.accountId));
+        this.categoryId.set(Number(draft.categoryId));
         this.date.set(draft.date);
         this.amount.set(draft.amount);
         this.amountMode.set(draft.amountMode ?? 'INSTALLMENT');
@@ -348,12 +375,14 @@ export class NewEntryPage implements OnInit, OnDestroy {
       const { accountId, categoryId } = this.defaults.resolve(this.reference.accounts(), this.reference.categories(), quickKind(this.kind()));
       this.form.patchValue({ accountId, categoryId }, { emitEvent: false });
       this.accountId.set(accountId);
+      this.categoryId.set(categoryId);
     });
     this.form.controls.accountId.valueChanges.subscribe((v) => {
       this.accountId.set(Number(v));
       this.accountNotice.set('');
       this.resetInstallmentsIfNotApplicable();
     });
+    this.form.controls.categoryId.valueChanges.subscribe((v) => this.categoryId.set(Number(v)));
     this.form.controls.amount.valueChanges.subscribe((v) => this.amount.set(v));
     this.form.controls.installments.valueChanges.subscribe((v) => this.count.set(Number(v)));
     this.form.controls.date.valueChanges.subscribe((v) => this.date.set(v));

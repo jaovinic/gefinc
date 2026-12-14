@@ -5,6 +5,7 @@ import type { Account } from '@gefinc/core-models';
 import {
   AccountsApi,
   BalancesApi,
+  BudgetsApi,
   CASHFLOW_MONTHS,
   CategoriesApi,
   DASHBOARD_HISTORY_MONTHS,
@@ -47,6 +48,7 @@ export class OfflineWarmup {
   private readonly accountsApi = inject(AccountsApi);
   private readonly categoriesApi = inject(CategoriesApi);
   private readonly balancesApi = inject(BalancesApi);
+  private readonly budgetsApi = inject(BudgetsApi);
   private readonly dashboardApi = inject(DashboardApi);
   private readonly transactionsApi = inject(TransactionsApi);
   private readonly transfersApi = inject(TransfersApi);
@@ -143,6 +145,7 @@ export class OfflineWarmup {
       await read(() => this.balancesApi.get());
       await read(() => this.dashboardApi.dashboard(month));
       await read(() => this.dashboardApi.history(DASHBOARD_HISTORY_MONTHS, month));
+      await read(() => this.budgetsApi.get(month));
       await read(() => this.transactionsApi.list({ month, page: 0, size: TRANSACTIONS_PAGE_SIZE }));
       await read(() => this.transfersApi.list({ month, page: 0, size: TRANSFERS_PAGE_SIZE }));
       await read(() => this.invoicesApi.cashflow(month, CASHFLOW_MONTHS));

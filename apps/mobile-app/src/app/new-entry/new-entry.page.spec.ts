@@ -61,7 +61,13 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
     store.clear();
     sessionStorage.clear();
   });
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('o cabeçalho tem o botão de fechar e o título "Novo lançamento" em uma só linha', async () => {
     const { el } = await setup();
@@ -467,7 +473,13 @@ describe('NewEntryPage - parcelamento no cartão', () => {
     store.clear();
     sessionStorage.clear();
   });
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('o campo Parcelas só aparece em despesa no cartão, com À vista e de 2x a 24x', async () => {
     const { el, fixture } = await setup();

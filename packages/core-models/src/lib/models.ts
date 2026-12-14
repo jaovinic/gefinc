@@ -31,6 +31,12 @@ export type Category = Schemas['Category'];
 export type CategoryUsage = Schemas['CategoryUsage'];
 export type CategoryInput = Schemas['CategoryInput'];
 
+export type BudgetStatus = Schemas['BudgetStatus'];
+export type BudgetScope = Schemas['BudgetScope'];
+export type CategoryBudgetInput = Schemas['CategoryBudgetInput'];
+export type CategoryBudgetItem = Schemas['CategoryBudgetItem'];
+export type BudgetsSummary = Schemas['BudgetsSummary'];
+
 export type TransactionGroupInput = Schemas['TransactionGroupInput'];
 export type TransactionGroupUpdate = Schemas['TransactionGroupUpdate'];
 export type TransactionGroupDetail = Schemas['TransactionGroupDetail'];

@@ -11,6 +11,7 @@ describe('NAV_ITEMS', () => {
       'Contas e cartões',
       'Transferências',
       'Categorias',
+      'Orçamentos',
       'Minha conta',
     ]);
   });
@@ -34,6 +35,8 @@ describe('NAV_ITEMS', () => {
     expect(byKey['transactions'].app).toBe('/lancamentos');
     expect(byKey['transfers'].web).toBe('/transfers');
     expect(byKey['transfers'].app).toBe('/transferencias');
+    expect(byKey['budgets'].web).toBe('/budgets');
+    expect(byKey['budgets'].app).toBe('/orcamentos');
     expect(byKey['settings'].web).toBe('/settings');
     expect(byKey['settings'].app).toBe('/minha-conta');
   });

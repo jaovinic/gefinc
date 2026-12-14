@@ -18,6 +18,7 @@ tags:
   - name: Auth
   - name: Accounts
   - name: Categories
+  - name: Budgets
   - name: Transaction Groups
   - name: Transactions
   - name: Invoices
@@ -1357,6 +1358,78 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CategoryUsage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # -------------------------------------------------------------- Budgets
+  /budgets:
+    get:
+      tags: [Budgets]
+      summary: Resumo e acompanhamento dos orçamentos mensais por categoria
+      description: |
+        Retorna os tetos de gasto ativos no mês informado (sobrescrita mensal tem prioridade sobre o
+        orçamento recorrente padrão), o total gasto em despesas naquele mês e o estado de cada categoria
+        (`OK` < 80%, `WARNING` 80%–99%, `EXCEEDED` >= 100%).
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '200':
+          description: Resumo e lista de orçamentos do mês
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetsSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /budgets/{categoryId}:
+    parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Budgets]
+      summary: Define ou atualiza o orçamento mensal de uma categoria de despesa
+      description: |
+        Quando `referenceMonth` é nulo ou omitido, grava o orçamento recorrente padrão da categoria.
+        Quando informado (`YYYY-MM`), grava uma sobrescrita pontual para aquele mês. Apenas categorias
+        do tipo `EXPENSE` pertencentes ao usuário aceitam orçamento.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: 'Mês de referência para o cálculo de gasto retornado (padrão: referenceMonth ou mês atual).'
+          schema: { $ref: '#/components/schemas/Month' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryBudgetInput' }
+      responses:
+        '200':
+          description: Orçamento salvo com o consumo calculado para o mês
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryBudgetItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Budgets]
+      summary: Remove o orçamento padrão ou o ajuste de um mês específico
+      description: |
+        Sem `month`, remove o orçamento recorrente padrão da categoria. Com `month=YYYY-MM`, remove
+        apenas a sobrescrita daquele mês (voltando a valer o padrão, se existir).
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '204': { description: Removido }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   # --------------------------------------------------- Transaction groups
@@ -2942,6 +3015,78 @@ components:
         name: { type: string, minLength: 1, maxLength: 60 }
         type: { $ref: '#/components/schemas/CategoryType' }
         colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+
+    BudgetStatus:
+      type: string
+      enum: [OK, WARNING, EXCEEDED]
+    BudgetScope:
+      type: string
+      enum: [DEFAULT, MONTHLY]
+    CategoryBudgetInput:
+      type: object
+      required: [limitAmount]
+      properties:
+        limitAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Limite mensal de gasto (maior que zero)
+        referenceMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+          description: Mês específico (`YYYY-MM`) para override pontual, ou `null` para orçamento padrão recorrente
+    CategoryBudgetItem:
+      type: object
+      required:
+        - categoryId
+        - categoryName
+        - colorHex
+        - limitAmount
+        - spentAmount
+        - remainingAmount
+        - usagePercent
+        - status
+        - scope
+        - hasDefault
+      properties:
+        categoryId: { type: integer, format: int64 }
+        categoryName: { type: string }
+        colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        limitAmount: { $ref: '#/components/schemas/Money' }
+        spentAmount: { $ref: '#/components/schemas/Money' }
+        remainingAmount: { $ref: '#/components/schemas/Money' }
+        usagePercent: { type: number }
+        status: { $ref: '#/components/schemas/BudgetStatus' }
+        scope: { $ref: '#/components/schemas/BudgetScope' }
+        hasDefault: { type: boolean }
+        defaultLimitAmount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        referenceMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+    BudgetsSummary:
+      type: object
+      required:
+        - month
+        - totalBudgeted
+        - totalSpent
+        - totalRemaining
+        - usagePercent
+        - status
+        - items
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        totalBudgeted: { $ref: '#/components/schemas/Money' }
+        totalSpent: { $ref: '#/components/schemas/Money' }
+        totalRemaining: { $ref: '#/components/schemas/Money' }
+        usagePercent: { type: number }
+        status: { $ref: '#/components/schemas/BudgetStatus' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CategoryBudgetItem' }
 
     TransactionGroupInput:
       type: object
