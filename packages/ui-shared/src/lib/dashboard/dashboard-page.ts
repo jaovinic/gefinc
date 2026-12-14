@@ -1,10 +1,11 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { Balances, Dashboard } from '@gefinc/core-models';
-import { BalancesApi, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import type { Balances, Dashboard, DashboardHistoryPoint } from '@gefinc/core-models';
+import { BalancesApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { BalancePanel } from '../balances/balance-panel';
 import { CardBars } from '../charts/card-bars';
+import { HistoryChart } from '../charts/history-chart';
 import { HolderSwitch } from '../holder-switch/holder-switch';
 import { Icon } from '../icons/icon';
 import { CategoryDonut } from '../charts/category-donut';
@@ -12,6 +13,7 @@ import { ChartSlice } from '../charts/chart-slice';
 import { APP_PATHS } from '../layout/app-paths';
 import { MonthPicker } from '../month-picker/month-picker';
 import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
+import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, fromCents, toCents } from '@gefinc/utils';
 
 const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
@@ -19,7 +21,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
 /** Painel: saldo das contas (global, até hoje) e, por data de vencimento do mês, indicadores, gastos e receitas por categoria e distribuição por cartão e crediário (FR-029, FR-030). */
 @Component({
   selector: 'gef-dashboard-page',
-  imports: [BalancePanel, HolderSwitch, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
+  imports: [BalancePanel, HistoryChart, HolderSwitch, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
   template: `
     <section class="space-y-6">
       <header class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -59,10 +61,30 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
               <div class="gef-card border-gefinc-primary/50 bg-gefinc-primary/10 p-3 sm:p-4" data-indicator="total-income">
                 <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-primary" name="arrow-up" [size]="16" />Receitas do mês</p>
                 <p class="financial-value text-title-md font-extrabold text-gefinc-primary sm:text-title-lg">{{ money(d.totalIncome) }}</p>
+                @if (d.comparison?.incomeDeltaPercent != null) {
+                  <p
+                    class="mt-1 text-caption font-semibold"
+                    data-testid="income-delta"
+                    [class.text-gefinc-primary]="d.comparison!.incomeDeltaPercent! >= 0"
+                    [class.text-gefinc-danger]="d.comparison!.incomeDeltaPercent! < 0"
+                  >
+                    {{ formatDelta(d.comparison!.incomeDeltaPercent!) }} vs mês anterior
+                  </p>
+                }
               </div>
               <div class="gef-card border-gefinc-danger/50 bg-gefinc-danger/10 p-3 sm:p-4" data-indicator="total-month">
                 <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-danger" name="arrow-down" [size]="16" />Despesas do mês</p>
                 <p class="financial-value text-title-md font-extrabold text-gefinc-danger sm:text-title-lg">{{ money(d.totalMonth) }}</p>
+                @if (d.comparison?.expenseDeltaPercent != null) {
+                  <p
+                    class="mt-1 text-caption font-semibold"
+                    data-testid="expense-delta"
+                    [class.text-gefinc-danger]="d.comparison!.expenseDeltaPercent! > 0"
+                    [class.text-gefinc-primary]="d.comparison!.expenseDeltaPercent! <= 0"
+                  >
+                    {{ formatDelta(d.comparison!.expenseDeltaPercent!) }} vs mês anterior
+                  </p>
+                }
               </div>
             </div>
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -112,6 +134,72 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                   </div>
                 </dl>
               </div>
+            }
+
+            @if (d.incomeCommitment; as ic) {
+              @if (ic.committedAmount !== '0.00' || d.totalIncome !== '0.00') {
+                <div class="gef-card space-y-3 p-4" data-testid="income-commitment">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-body-base font-semibold">Comprometimento de renda</h3>
+                    @if (ic.commitmentRatio !== undefined && ic.commitmentRatio !== null) {
+                      <span
+                        data-testid="commitment-badge"
+                        class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-caption font-semibold"
+                        [class.border-gefinc-primary/40]="commitmentHealth(ic.commitmentRatio) === 'healthy'"
+                        [class.text-gefinc-primary]="commitmentHealth(ic.commitmentRatio) === 'healthy'"
+                        [class.border-gefinc-warning/40]="commitmentHealth(ic.commitmentRatio) === 'warning'"
+                        [class.text-gefinc-warning]="commitmentHealth(ic.commitmentRatio) === 'warning'"
+                        [class.border-gefinc-danger/40]="commitmentHealth(ic.commitmentRatio) === 'danger'"
+                        [class.bg-gefinc-danger-soft]="commitmentHealth(ic.commitmentRatio) === 'danger'"
+                        [class.text-gefinc-danger]="commitmentHealth(ic.commitmentRatio) === 'danger'"
+                      >
+                        {{ formatPercent(ic.commitmentRatio) }} · {{ commitmentLabel(ic.commitmentRatio) }}
+                      </span>
+                    }
+                  </div>
+                  @if (ic.commitmentRatio !== undefined && ic.commitmentRatio !== null) {
+                    <div class="h-2 w-full overflow-hidden rounded-full bg-gefinc-border" aria-hidden="true">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        [style.width.%]="clampPercent(ic.commitmentRatio)"
+                        [class.bg-gefinc-primary]="commitmentHealth(ic.commitmentRatio) === 'healthy'"
+                        [class.bg-gefinc-warning]="commitmentHealth(ic.commitmentRatio) === 'warning'"
+                        [class.bg-gefinc-danger]="commitmentHealth(ic.commitmentRatio) === 'danger'"
+                      ></div>
+                    </div>
+                  }
+                  <dl class="grid grid-cols-2 gap-3 text-body-base sm:grid-cols-4">
+                    <div>
+                      <dt class="text-caption text-gefinc-muted">Fixas</dt>
+                      <dd class="financial-value font-semibold">{{ money(ic.fixedAmount) }}</dd>
+                    </div>
+                    <div>
+                      <dt class="text-caption text-gefinc-muted">Parceladas</dt>
+                      <dd class="financial-value font-semibold">{{ money(ic.installmentAmount) }}</dd>
+                    </div>
+                    <div>
+                      <dt class="text-caption text-gefinc-muted">Margem livre</dt>
+                      <dd
+                        class="financial-value font-semibold"
+                        [class.text-gefinc-primary]="!ic.freeMargin.startsWith('-') && ic.freeMargin !== '0.00'"
+                        [class.text-gefinc-danger]="ic.freeMargin.startsWith('-')"
+                      >
+                        {{ money(ic.freeMargin) }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt class="text-caption text-gefinc-muted">Taxa de poupança</dt>
+                      <dd
+                        class="financial-value font-semibold"
+                        [class.text-gefinc-primary]="(ic.savingsRate ?? 0) > 0"
+                        [class.text-gefinc-danger]="(ic.savingsRate ?? 0) < 0"
+                      >
+                        {{ ic.savingsRate !== undefined && ic.savingsRate !== null ? formatPercent(ic.savingsRate) : '—' }}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              }
             }
 
 
@@ -176,6 +264,42 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
               </div>
           }
         }
+
+        @if (hasHistoryData()) {
+          <div class="gef-card space-y-3 p-4" data-testid="dashboard-history">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-title-md font-semibold">Evolução histórica</h2>
+              <div
+                role="radiogroup"
+                aria-label="Período do histórico"
+                class="inline-flex items-center rounded-xl border border-gefinc-border bg-gefinc-surface p-0.5 text-caption font-semibold"
+              >
+                @for (n of [6, 12]; track n) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="historyMonths() === n"
+                    [attr.data-history-months]="n"
+                    (click)="historyMonths.set(n)"
+                    class="min-h-7 rounded-lg px-2.5 py-0.5 transition-colors"
+                    [class.bg-gefinc-primary-fill]="historyMonths() === n"
+                    [class.text-gefinc-on-accent]="historyMonths() === n"
+                    [class.text-gefinc-muted]="historyMonths() !== n"
+                  >
+                    {{ n }} meses
+                  </button>
+                }
+              </div>
+            </div>
+            @defer (on viewport) {
+              <gef-history-chart [points]="history()" [compact]="viewport.compact()" />
+            } @placeholder {
+              <div class="h-48 rounded-lg bg-gefinc-border/70" data-testid="chart-placeholder" aria-hidden="true"></div>
+            } @error {
+              <gef-error message="Não foi possível carregar o gráfico." (retry)="reloadPage()" />
+            }
+          </div>
+        }
       </section>
     </section>
   `,
@@ -186,11 +310,17 @@ export class DashboardPage {
   private readonly notices = inject(NoticeService);
   private readonly reference = inject(ReferenceData);
   protected readonly holderView = inject(HolderViewService);
+  protected readonly viewport = inject(Viewport);
   private readonly freshness = inject(DATA_FRESHNESS);
   private readonly document = inject(DOCUMENT);
   protected readonly paths = inject(APP_PATHS);
 
   protected readonly month = signal(currentMonth());
+  protected readonly historyMonths = signal(DASHBOARD_HISTORY_MONTHS);
+  protected readonly history = signal<DashboardHistoryPoint[]>([]);
+  protected readonly hasHistoryData = computed(() =>
+    this.history().some((p) => p.income !== '0.00' || p.expense !== '0.00'),
+  );
   protected readonly data = signal<Dashboard | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
@@ -256,12 +386,19 @@ export class DashboardPage {
       this.holderView.effective();
       untracked(() => this.load());
     });
+    effect(() => {
+      this.month();
+      this.historyMonths();
+      this.holderView.effective();
+      untracked(() => this.loadHistory());
+    });
     // Operações pendentes enviadas (app móvel): recarrega o painel e o saldo com os valores atuais.
     effect(() => {
       if (this.notices.dataChangedCount() > 0) {
         untracked(() => {
           this.load();
           this.loadBalances();
+          this.loadHistory();
         });
       }
     });
@@ -325,6 +462,38 @@ export class DashboardPage {
   /** Receitas do mês que ainda não foram recebidas. */
   protected toReceive(d: Dashboard): string {
     return fromCents(toCents(d.totalIncome) - toCents(d.totalReceived));
+  }
+
+  protected loadHistory(): void {
+    this.api.history(this.historyMonths(), this.month(), this.holderView.effective()).subscribe({
+      next: (points) => this.history.set(points),
+      error: () => this.history.set([]),
+    });
+  }
+
+  protected formatDelta(value: number): string {
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toFixed(1).replace('.', ',')}%`;
+  }
+
+  protected formatPercent(value: number): string {
+    return `${value.toFixed(1).replace('.', ',')}%`;
+  }
+
+  protected clampPercent(value: number): number {
+    return Math.max(0, Math.min(100, value));
+  }
+
+  protected commitmentHealth(ratio: number): 'healthy' | 'warning' | 'danger' {
+    if (ratio <= 50) return 'healthy';
+    if (ratio <= 70) return 'warning';
+    return 'danger';
+  }
+
+  protected commitmentLabel(ratio: number): string {
+    if (ratio <= 50) return 'Saudável';
+    if (ratio <= 70) return 'Atenção';
+    return 'Alto';
   }
 
   protected money(value: string): string {

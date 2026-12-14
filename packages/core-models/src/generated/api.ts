@@ -4039,6 +4039,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evolução histórica mensal de receitas, despesas, resultado e taxa de poupança */
+        get: {
+            parameters: {
+                query?: {
+                    months?: number;
+                    /** @description Mês final da série (padrão é o mês atual) */
+                    until?: components["schemas"]["Month"];
+                    /** @description Filtra a série histórica pelo titular efetivo das contas (`PF` ou `PJ`) */
+                    holderType?: components["schemas"]["HolderType"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Série histórica mensal */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardHistoryPoint"][];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/balances": {
         parameters: {
             query?: never;
@@ -5132,6 +5176,57 @@ export interface components {
             }[];
             /** @description Resumo das transferências entre contas PF e PJ no mês (presente apenas quando `holderType` é informado) */
             interHolderTransfers?: components["schemas"]["InterHolderTransfers"];
+            /** @description Comparativo de receitas e despesas com o mês anterior e média dos últimos 3 meses */
+            comparison?: components["schemas"]["DashboardComparison"];
+            /** @description Comprometimento da renda mensal por despesas fixas e parceladas e taxa de poupança */
+            incomeCommitment?: components["schemas"]["IncomeCommitment"];
+        };
+        DashboardComparison: {
+            previousMonthIncome: components["schemas"]["Money"];
+            previousMonthExpense: components["schemas"]["Money"];
+            /**
+             * Format: double
+             * @description Variação percentual das receitas frente ao mês anterior (ausente quando o mês anterior é zero)
+             */
+            incomeDeltaPercent?: number | null;
+            /**
+             * Format: double
+             * @description Variação percentual das despesas frente ao mês anterior (ausente quando o mês anterior é zero)
+             */
+            expenseDeltaPercent?: number | null;
+            threeMonthAvgIncome: components["schemas"]["Money"];
+            threeMonthAvgExpense: components["schemas"]["Money"];
+        };
+        IncomeCommitment: {
+            fixedAmount: components["schemas"]["Money"];
+            installmentAmount: components["schemas"]["Money"];
+            variableAmount: components["schemas"]["Money"];
+            /** @description fixedAmount + installmentAmount */
+            committedAmount: components["schemas"]["Money"];
+            /** @description totalIncome − committedAmount (pode ser negativo) */
+            freeMargin: components["schemas"]["Money"];
+            /**
+             * Format: double
+             * @description Percentual da receita comprometido com fixos + parcelados (ausente quando receita é zero)
+             */
+            commitmentRatio?: number | null;
+            /**
+             * Format: double
+             * @description Taxa de poupança percentual ((receita − despesa) / receita * 100; ausente quando receita é zero)
+             */
+            savingsRate?: number | null;
+        };
+        DashboardHistoryPoint: {
+            month: components["schemas"]["Month"];
+            income: components["schemas"]["Money"];
+            expense: components["schemas"]["Money"];
+            /** @description income − expense (pode ser negativo) */
+            net: components["schemas"]["Money"];
+            /**
+             * Format: double
+             * @description Taxa de poupança percentual no mês (ausente quando receita é zero)
+             */
+            savingsRate?: number | null;
         };
         InterHolderTransfers: {
             /** @description Total transferido no mês de contas do outro titular para o titular filtrado (ex. pró-labore recebido na PF ou aporte na PJ) */

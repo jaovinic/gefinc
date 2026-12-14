@@ -7,6 +7,7 @@ import {
   BalancesApi,
   CASHFLOW_MONTHS,
   CategoriesApi,
+  DASHBOARD_HISTORY_MONTHS,
   DashboardApi,
   InvoicesApi,
   PROJECTION_MONTHS,
@@ -141,6 +142,7 @@ export class OfflineWarmup {
       await read(() => this.categoriesApi.list());
       await read(() => this.balancesApi.get());
       await read(() => this.dashboardApi.dashboard(month));
+      await read(() => this.dashboardApi.history(DASHBOARD_HISTORY_MONTHS, month));
       await read(() => this.transactionsApi.list({ month, page: 0, size: TRANSACTIONS_PAGE_SIZE }));
       await read(() => this.transfersApi.list({ month, page: 0, size: TRANSFERS_PAGE_SIZE }));
       await read(() => this.invoicesApi.cashflow(month, CASHFLOW_MONTHS));

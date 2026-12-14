@@ -17,6 +17,7 @@ jest.mock('chart.js', () => {
     CategoryScale: {},
     LinearScale: {},
     Tooltip: {},
+    Legend: {},
   };
 });
 

@@ -1935,6 +1935,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Dashboard' }
 
+  /dashboard/history:
+    get:
+      tags: [Dashboard]
+      summary: Evolução histórica mensal de receitas, despesas, resultado e taxa de poupança
+      parameters:
+        - name: months
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 24, default: 6 }
+        - name: until
+          in: query
+          description: Mês final da série (padrão é o mês atual)
+          schema: { $ref: '#/components/schemas/Month' }
+        - name: holderType
+          in: query
+          description: Filtra a série histórica pelo titular efetivo das contas (`PF` ou `PJ`)
+          schema: { $ref: '#/components/schemas/HolderType' }
+      responses:
+        '200':
+          description: Série histórica mensal
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DashboardHistoryPoint' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /balances:
     get:
       tags: [Dashboard]
@@ -3225,6 +3252,73 @@ components:
           allOf:
             - $ref: '#/components/schemas/InterHolderTransfers'
           description: Resumo das transferências entre contas PF e PJ no mês (presente apenas quando `holderType` é informado)
+        comparison:
+          allOf:
+            - $ref: '#/components/schemas/DashboardComparison'
+          description: Comparativo de receitas e despesas com o mês anterior e média dos últimos 3 meses
+        incomeCommitment:
+          allOf:
+            - $ref: '#/components/schemas/IncomeCommitment'
+          description: Comprometimento da renda mensal por despesas fixas e parceladas e taxa de poupança
+    DashboardComparison:
+      type: object
+      required: [previousMonthIncome, previousMonthExpense, threeMonthAvgIncome, threeMonthAvgExpense]
+      properties:
+        previousMonthIncome: { $ref: '#/components/schemas/Money' }
+        previousMonthExpense: { $ref: '#/components/schemas/Money' }
+        incomeDeltaPercent:
+          type: number
+          format: double
+          nullable: true
+          description: Variação percentual das receitas frente ao mês anterior (ausente quando o mês anterior é zero)
+        expenseDeltaPercent:
+          type: number
+          format: double
+          nullable: true
+          description: Variação percentual das despesas frente ao mês anterior (ausente quando o mês anterior é zero)
+        threeMonthAvgIncome: { $ref: '#/components/schemas/Money' }
+        threeMonthAvgExpense: { $ref: '#/components/schemas/Money' }
+    IncomeCommitment:
+      type: object
+      required: [fixedAmount, installmentAmount, variableAmount, committedAmount, freeMargin]
+      properties:
+        fixedAmount: { $ref: '#/components/schemas/Money' }
+        installmentAmount: { $ref: '#/components/schemas/Money' }
+        variableAmount: { $ref: '#/components/schemas/Money' }
+        committedAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: fixedAmount + installmentAmount
+        freeMargin:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: totalIncome − committedAmount (pode ser negativo)
+        commitmentRatio:
+          type: number
+          format: double
+          nullable: true
+          description: Percentual da receita comprometido com fixos + parcelados (ausente quando receita é zero)
+        savingsRate:
+          type: number
+          format: double
+          nullable: true
+          description: Taxa de poupança percentual ((receita − despesa) / receita * 100; ausente quando receita é zero)
+    DashboardHistoryPoint:
+      type: object
+      required: [month, income, expense, net]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        income: { $ref: '#/components/schemas/Money' }
+        expense: { $ref: '#/components/schemas/Money' }
+        net:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: income − expense (pode ser negativo)
+        savingsRate:
+          type: number
+          format: double
+          nullable: true
+          description: Taxa de poupança percentual no mês (ausente quando receita é zero)
     InterHolderTransfers:
       type: object
       required: [inflow, outflow, net]

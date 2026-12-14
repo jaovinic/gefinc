@@ -8,14 +8,18 @@ import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
+import com.jvtech.gefinc.common.error.ApiException;
+import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.IncomeSettlement;
+import com.jvtech.gefinc.transaction.RecurrenceType;
 import com.jvtech.gefinc.transaction.TransactionRepository;
 import com.jvtech.gefinc.transaction.TransactionStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -72,6 +76,46 @@ public class DashboardService {
     }
   }
 
+  static final int MAX_HISTORY_MONTHS = 24;
+
+  public record Comparison(
+      BigDecimal previousMonthIncome,
+      BigDecimal previousMonthExpense,
+      Double incomeDeltaPercent,
+      Double expenseDeltaPercent,
+      BigDecimal threeMonthAvgIncome,
+      BigDecimal threeMonthAvgExpense) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "Comparison[REDACTED]";
+    }
+  }
+
+  public record IncomeCommitment(
+      BigDecimal fixedAmount,
+      BigDecimal installmentAmount,
+      BigDecimal variableAmount,
+      BigDecimal committedAmount,
+      BigDecimal freeMargin,
+      Double commitmentRatio,
+      Double savingsRate) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "IncomeCommitment[REDACTED]";
+    }
+  }
+
+  public record HistoryPoint(
+      YearMonth month, BigDecimal income, BigDecimal expense, BigDecimal net, Double savingsRate) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "HistoryPoint[REDACTED]";
+    }
+  }
+
   public record InterHolderTransfers(BigDecimal inflow, BigDecimal outflow, BigDecimal net) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
@@ -92,7 +136,9 @@ public class DashboardService {
       List<CardAmount> byCard,
       List<StoreCreditAmount> byStoreCredit,
       List<CategoryAmount> byIncomeCategory,
-      InterHolderTransfers interHolderTransfers) {
+      InterHolderTransfers interHolderTransfers,
+      Comparison comparison,
+      IncomeCommitment incomeCommitment) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -228,6 +274,10 @@ public class DashboardService {
 
     InterHolderTransfers interHolder =
         holderType == null ? null : interHolderTransfers(userId, month, holderType, accountsById);
+    Comparison comparison =
+        buildComparison(userId, month, totalIncome, totalMonth, holderType, accountsById);
+    IncomeCommitment commitment =
+        buildIncomeCommitment(userId, first, totalIncome, totalMonth, holderType, accountsById);
 
     List<CategoryAmount> categoryList = categoryAmounts(byCategory, categoriesById);
     List<CardAmount> cardList =
@@ -262,7 +312,190 @@ public class DashboardService {
         cardList,
         storeCreditList,
         categoryAmounts(byIncomeCategory, categoriesById),
-        interHolder);
+        interHolder,
+        comparison,
+        commitment);
+  }
+
+  @Transactional(readOnly = true)
+  public List<HistoryPoint> history(
+      long userId, int months, YearMonth until, HolderType holderType) {
+    if (months < 1 || months > MAX_HISTORY_MONTHS) {
+      throw new ApiException(
+          ErrorCode.BAD_REQUEST,
+          "A quantidade de meses deve estar entre 1 e " + MAX_HISTORY_MONTHS + ".");
+    }
+    YearMonth end = until != null ? until : YearMonth.now(clock);
+    YearMonth start = end.minusMonths(months - 1L);
+    Map<Long, Account> accountsById =
+        accounts.findAllOfUser(userId).stream()
+            .collect(Collectors.toMap(Account::getId, Function.identity()));
+    Map<YearMonth, BigDecimal[]> totals =
+        monthlyTotals(userId, start, end, holderType, accountsById);
+
+    List<HistoryPoint> points = new ArrayList<>(months);
+    for (int i = 0; i < months; i++) {
+      YearMonth m = start.plusMonths(i);
+      BigDecimal[] pair = totals.get(m);
+      BigDecimal income = pair != null ? pair[0] : BigDecimal.ZERO;
+      BigDecimal expense = pair != null ? pair[1] : BigDecimal.ZERO;
+      BigDecimal net = income.subtract(expense);
+      points.add(
+          new HistoryPoint(
+              m, scale(income), scale(expense), scale(net), ratioPercent(net, income)));
+    }
+    return points;
+  }
+
+  static Double deltaPercent(BigDecimal current, BigDecimal previous) {
+    if (previous == null || previous.signum() <= 0) {
+      return null;
+    }
+    return current
+        .subtract(previous)
+        .multiply(BigDecimal.valueOf(100))
+        .divide(previous, 1, RoundingMode.HALF_UP)
+        .doubleValue();
+  }
+
+  static Double ratioPercent(BigDecimal part, BigDecimal total) {
+    if (total == null || total.signum() <= 0) {
+      return null;
+    }
+    return part.multiply(BigDecimal.valueOf(100))
+        .divide(total, 1, RoundingMode.HALF_UP)
+        .doubleValue();
+  }
+
+  private Comparison buildComparison(
+      long userId,
+      YearMonth month,
+      BigDecimal currentIncome,
+      BigDecimal currentExpense,
+      HolderType holderType,
+      Map<Long, Account> accountsById) {
+    YearMonth prev3 = month.minusMonths(3);
+    YearMonth prev1 = month.minusMonths(1);
+    Map<YearMonth, BigDecimal[]> totals =
+        monthlyTotals(userId, prev3, prev1, holderType, accountsById);
+    BigDecimal[] prevPair = totals.get(prev1);
+    BigDecimal prevIncome = prevPair != null ? prevPair[0] : BigDecimal.ZERO;
+    BigDecimal prevExpense = prevPair != null ? prevPair[1] : BigDecimal.ZERO;
+
+    BigDecimal sumIncome = BigDecimal.ZERO;
+    BigDecimal sumExpense = BigDecimal.ZERO;
+    for (int i = 1; i <= 3; i++) {
+      BigDecimal[] pair = totals.get(month.minusMonths(i));
+      if (pair != null) {
+        sumIncome = sumIncome.add(pair[0]);
+        sumExpense = sumExpense.add(pair[1]);
+      }
+    }
+    BigDecimal avgIncome = sumIncome.divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
+    BigDecimal avgExpense = sumExpense.divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
+    return new Comparison(
+        scale(prevIncome),
+        scale(prevExpense),
+        deltaPercent(currentIncome, prevIncome),
+        deltaPercent(currentExpense, prevExpense),
+        avgIncome,
+        avgExpense);
+  }
+
+  private IncomeCommitment buildIncomeCommitment(
+      long userId,
+      LocalDate month,
+      BigDecimal totalIncome,
+      BigDecimal totalExpense,
+      HolderType holderType,
+      Map<Long, Account> accountsById) {
+    List<Object[]> rows =
+        em.createQuery(
+                "select t.accountId, g.recurrenceType, sum(t.amount)"
+                    + " from Transaction t, TransactionGroup g, Category c"
+                    + " where g.id = t.groupId and g.userId = t.userId"
+                    + " and c.id = t.categoryId and c.userId = t.userId"
+                    + " and c.type = :expense and t.userId = :userId and t.referenceMonth = :month"
+                    + " group by t.accountId, g.recurrenceType",
+                Object[].class)
+            .setParameter("expense", CategoryType.EXPENSE)
+            .setParameter("userId", userId)
+            .setParameter("month", month)
+            .getResultList();
+    BigDecimal fixed = BigDecimal.ZERO;
+    BigDecimal installment = BigDecimal.ZERO;
+    BigDecimal variable = BigDecimal.ZERO;
+    for (Object[] r : rows) {
+      Account account = accountsById.get((Long) r[0]);
+      if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
+        continue;
+      }
+      RecurrenceType type = (RecurrenceType) r[1];
+      BigDecimal sum = (BigDecimal) r[2];
+      if (type == RecurrenceType.FIXED) {
+        fixed = fixed.add(sum);
+      } else if (type == RecurrenceType.INSTALLMENT) {
+        installment = installment.add(sum);
+      } else {
+        variable = variable.add(sum);
+      }
+    }
+    BigDecimal committed = fixed.add(installment);
+    BigDecimal freeMargin = totalIncome.subtract(committed);
+    BigDecimal net = totalIncome.subtract(totalExpense);
+    return new IncomeCommitment(
+        scale(fixed),
+        scale(installment),
+        scale(variable),
+        scale(committed),
+        scale(freeMargin),
+        ratioPercent(committed, totalIncome),
+        ratioPercent(net, totalIncome));
+  }
+
+  /**
+   * Totais de receitas e despesas por mês em uma única consulta agregada (evita N+1). Cada entrada
+   * no mapa é {@code [income, expense]}.
+   */
+  private Map<YearMonth, BigDecimal[]> monthlyTotals(
+      long userId,
+      YearMonth from,
+      YearMonth to,
+      HolderType holderType,
+      Map<Long, Account> accountsById) {
+    List<Object[]> rows =
+        em.createQuery(
+                "select t.referenceMonth, t.accountId, c.type, sum(t.amount)"
+                    + " from Transaction t, Category c"
+                    + " where c.id = t.categoryId and c.userId = t.userId"
+                    + " and t.userId = :userId and t.referenceMonth between :from and :to"
+                    + " group by t.referenceMonth, t.accountId, c.type",
+                Object[].class)
+            .setParameter("userId", userId)
+            .setParameter("from", from.atDay(1))
+            .setParameter("to", to.atDay(1))
+            .getResultList();
+    Map<YearMonth, BigDecimal[]> totals = new HashMap<>();
+    for (Object[] r : rows) {
+      YearMonth ym = YearMonth.from((LocalDate) r[0]);
+      Account account = accountsById.get((Long) r[1]);
+      if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
+        continue;
+      }
+      CategoryType kind = (CategoryType) r[2];
+      if (kind == CategoryType.INCOME && (account == null || !account.holdsBalance())) {
+        continue;
+      }
+      BigDecimal sum = (BigDecimal) r[3];
+      BigDecimal[] pair =
+          totals.computeIfAbsent(ym, k -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
+      if (kind == CategoryType.INCOME) {
+        pair[0] = pair[0].add(sum);
+      } else {
+        pair[1] = pair[1].add(sum);
+      }
+    }
+    return totals;
   }
 
   /** Resumo de transferências entre contas PF e PJ no mês para o titular selecionado. */
