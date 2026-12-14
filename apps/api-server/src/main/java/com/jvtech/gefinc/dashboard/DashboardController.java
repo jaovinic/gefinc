@@ -4,6 +4,7 @@ import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.common.security.CurrentUser;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,6 +32,14 @@ public class DashboardController {
   public DashboardService.Dashboard dashboard(
       @RequestParam YearMonth month, @RequestParam(required = false) HolderType holderType) {
     return service.dashboard(CurrentUser.id(), month, holderType);
+  }
+
+  @GetMapping("/dashboard/history")
+  public List<DashboardService.HistoryPoint> history(
+      @RequestParam(defaultValue = "6") int months,
+      @RequestParam(required = false) YearMonth until,
+      @RequestParam(required = false) HolderType holderType) {
+    return service.history(CurrentUser.id(), months, until, holderType);
   }
 
   @GetMapping("/due-summary")

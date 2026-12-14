@@ -17,6 +17,7 @@ jest.mock('chart.js', () => {
     CategoryScale: {},
     LinearScale: {},
     Tooltip: {},
+    Legend: {},
   };
 });
 jest.mock('@capacitor/app', () => ({ App: { addListener: jest.fn(async () => ({ remove: jest.fn() })) } }));
@@ -53,6 +54,7 @@ const invoice = { accountId: 2, month, dueDate: `${month}-17`, total: '0.00', pa
 function replyFor(path: string): unknown {
   if (path.startsWith('/accounts?')) return accounts;
   if (path.startsWith('/accounts/')) return invoice;
+  if (path.startsWith('/dashboard/history')) return [];
   if (path.startsWith('/dashboard')) {
     return { month, totalMonth: '0.00', totalToDue: '0.00', totalPaid: '0.00', overdueTotal: '0.00', totalIncome: '0.00', totalReceived: '0.00', byCategory: [], byCard: [] };
   }

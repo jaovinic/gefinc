@@ -23,6 +23,7 @@ jest.mock('chart.js', () => {
     LinearScale: {},
     Filler: {},
     Tooltip: {},
+    Legend: {},
   };
 });
 
@@ -119,6 +120,7 @@ describe('HolderSwitch & visão PF/PJ', () => {
     http.expectOne(`${API}/accounts?includeInactive=true`).flush([PF_ACCOUNT, PJ_ACCOUNT]);
     http.expectOne(`${API}/categories`).flush([]);
     http.expectOne(`${API}/balances`).flush({ asOf: '2026-11-10', total: '6000.00', accounts: [], unlinkedCardPayments: '0.00' });
+    http.match((r) => r.url === `${API}/dashboard/history`).forEach((r) => r.flush([]));
     http
       .expectOne((r) => r.url === `${API}/dashboard` && !r.params.has('holderType'))
       .flush({
@@ -143,6 +145,9 @@ describe('HolderSwitch & visão PF/PJ', () => {
     http
       .expectOne((r) => r.url === `${API}/balances` && r.params.get('holderType') === 'PJ')
       .flush({ asOf: '2026-11-10', total: '3000.00', accounts: [], unlinkedCardPayments: '0.00' });
+    http
+      .expectOne((r) => r.url === `${API}/dashboard/history` && r.params.get('holderType') === 'PJ')
+      .flush([]);
     http
       .expectOne((r) => r.url === `${API}/dashboard` && r.params.get('holderType') === 'PJ')
       .flush({

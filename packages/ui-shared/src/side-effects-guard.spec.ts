@@ -12,7 +12,8 @@ const PACKAGE_ROOT = join(__dirname, '..');
 const SRC_ROOT = __dirname;
 const DONUT = join('lib', 'charts', 'category-donut.ts');
 const CASHFLOW_CHART = join('lib', 'charts', 'cashflow-chart.ts');
-const CHART_MODULES = [DONUT, CASHFLOW_CHART];
+const HISTORY_CHART = join('lib', 'charts', 'history-chart.ts');
+const CHART_MODULES = [DONUT, CASHFLOW_CHART, HISTORY_CHART];
 
 const MESSAGE = 'efeito colateral em ui-shared: liste o arquivo em sideEffects do package.json ou remova';
 const CHART_MESSAGE =

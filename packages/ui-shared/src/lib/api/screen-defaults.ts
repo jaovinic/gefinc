@@ -14,3 +14,6 @@ export const PROJECTION_MONTHS = 12;
 
 /** Transferências por página na tela de transferências. */
 export const TRANSFERS_PAGE_SIZE = 25;
+
+/** Meses da série histórica exibida por padrão no painel. */
+export const DASHBOARD_HISTORY_MONTHS = 6;

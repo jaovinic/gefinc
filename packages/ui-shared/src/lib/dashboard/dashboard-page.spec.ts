@@ -8,7 +8,20 @@ jest.mock('chart.js', () => {
     update = jest.fn();
     destroy = jest.fn();
   }
-  return { Chart, DoughnutController: {}, ArcElement: {}, BarController: {}, BarElement: {}, CategoryScale: {}, LinearScale: {}, Tooltip: {} };
+  return {
+    Chart,
+    DoughnutController: {},
+    ArcElement: {},
+    BarController: {},
+    BarElement: {},
+    LineController: {},
+    LineElement: {},
+    PointElement: {},
+    CategoryScale: {},
+    LinearScale: {},
+    Tooltip: {},
+    Legend: {},
+  };
 });
 
 import { HttpTestingController } from '@angular/common/http/testing';
@@ -98,7 +111,11 @@ describe('DashboardPage', () => {
   }
 
   beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http.match((r) => r.url === `${API}/dashboard/history`).forEach((r) => r.flush([]));
+    http.verify();
+  });
 
   it('mostra os quatro indicadores em reais', async () => {
     const { el } = await setup(full);
