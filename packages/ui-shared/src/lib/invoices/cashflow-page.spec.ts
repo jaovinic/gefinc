@@ -60,6 +60,12 @@ const SAMPLE_DAILY = {
   ],
 };
 
+/** Fundo de perigo translúcido; o token "-soft" é cor de texto e apagaria o conteúdo. */
+function expectDangerTint(element: Element | null) {
+  expect(element?.classList).toContain('bg-gefinc-danger/10');
+  expect(element?.className).not.toContain('-soft');
+}
+
 describe('CashflowPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
@@ -98,6 +104,32 @@ describe('CashflowPage', () => {
     const tableNegatives = el.querySelectorAll('table [data-negative="true"]');
     expect(tableNegatives).toHaveLength(1);
     expect(tableNegatives[0].className).toContain('text-gefinc-danger');
+
+    expectDangerTint(el.querySelector('[data-testid="cashflow-lowest-monthly"]'));
+    expectDangerTint(el.querySelector('[data-testid="cashflow-lowest-daily"]'));
+    expectDangerTint(el.querySelector('[data-testid="cashflow-monthly-chart"] [role="status"]'));
+    expectDangerTint(el.querySelector('[data-testid="cashflow-daily-section"] [role="status"]'));
+    expectDangerTint(dayRows[0]);
+    expectDangerTint(tableNegatives[0].closest('tr'));
+  });
+
+  it('sem saldo negativo os cartões ficam na superfície padrão e não há selo', async () => {
+    const { http } = configureHttpTesting();
+    const fixture = TestBed.createComponent(CashflowPage);
+    fixture.detectChanges();
+    http.expectOne((r) => r.url === `${API}/cashflow`).flush([SAMPLE_MONTHS[0]]);
+    http
+      .expectOne((r) => r.url === `${API}/cashflow/daily`)
+      .flush({ ...SAMPLE_DAILY, lowestBalance: '1000.00', days: [SAMPLE_DAILY.days[2]] });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    for (const id of ['cashflow-lowest-monthly', 'cashflow-lowest-daily']) {
+      const card = el.querySelector(`[data-testid="${id}"]`);
+      expect(card).not.toBeNull();
+      expect(card?.className).not.toContain('gefinc-danger');
+    }
+    expect(el.querySelector('[role="status"]')).toBeNull();
   });
 
   it('erro ao carregar mostra nova tentativa', async () => {
@@ -136,5 +168,6 @@ describe('CashflowPage', () => {
     expect(cardNegatives).toHaveLength(1);
     expect(cardNegatives[0].className).toContain('text-gefinc-danger');
     expect(cardNegatives[0].textContent).toContain('-R$ 4.200,00');
+    expectDangerTint(cards[1].querySelector('span.rounded-full'));
   });
 });

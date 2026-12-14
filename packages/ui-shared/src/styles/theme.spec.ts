@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8');
@@ -47,6 +47,21 @@ describe('theme.css - foco neutro nos campos de digitação', () => {
   it('a escolha de natureza tem tom por natureza', () => {
     expect(css).toContain(".gef-segment[data-kind='EXPENSE']:has(input:checked)");
     expect(css).toContain(".gef-segment[data-kind='INCOME']:has(input:checked)");
+  });
+});
+
+describe('theme.css - tokens "-soft" são cor de texto, nunca de fundo', () => {
+  const root = join(__dirname, '../../../..');
+  const sources = ['packages/ui-shared/src', 'apps/web-app/src', 'apps/mobile-app/src', 'apps/landing/src'];
+
+  it('nenhum template usa bg-gefinc-*-soft', () => {
+    const offenders = sources.flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter((file) => /\.(ts|html)$/.test(file) && !file.endsWith('.spec.ts'))
+        .filter((file) => /bg-gefinc-[a-z-]+-soft/.test(readFileSync(join(root, dir, file), 'utf8')))
+        .map((file) => `${dir}/${file}`),
+    );
+    expect(offenders).toEqual([]);
   });
 });
 
@@ -226,6 +241,19 @@ describe('theme.css - contraste WCAG AA (4,5:1) nos dois temas', () => {
         const ratio = contrast(fg, tint);
         if (ratio < 4.5) {
           throw new Error(`${name} a ${alpha}: ${ratio.toFixed(2)}`);
+        }
+      }
+    });
+
+    it('cartões, selos e linhas negativas: texto legível sobre o perigo a 10% no fundo e no vidro', () => {
+      const danger = value(scope, '--color-gefinc-danger');
+      for (const [base, background] of [['fundo', bg], ['vidro', glass]] as const) {
+        const tint = over([danger[0], danger[1], danger[2], 0.1], background);
+        for (const name of ['text', 'muted', 'primary', 'danger']) {
+          const ratio = contrast(value(scope, `--color-gefinc-${name}`), tint);
+          if (ratio < 4.5) {
+            throw new Error(`${name} sobre danger a 0.1 no ${base}: ${ratio.toFixed(2)}`);
+          }
         }
       }
     });

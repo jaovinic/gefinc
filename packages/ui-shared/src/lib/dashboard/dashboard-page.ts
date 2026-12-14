@@ -155,7 +155,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                         [class.border-gefinc-warning/40]="commitmentHealth(ic.commitmentRatio) === 'warning'"
                         [class.text-gefinc-warning]="commitmentHealth(ic.commitmentRatio) === 'warning'"
                         [class.border-gefinc-danger/40]="commitmentHealth(ic.commitmentRatio) === 'danger'"
-                        [class.bg-gefinc-danger-soft]="commitmentHealth(ic.commitmentRatio) === 'danger'"
+                        [class.bg-gefinc-danger/10]="commitmentHealth(ic.commitmentRatio) === 'danger'"
                         [class.text-gefinc-danger]="commitmentHealth(ic.commitmentRatio) === 'danger'"
                       >
                         {{ formatPercent(ic.commitmentRatio) }} · {{ commitmentLabel(ic.commitmentRatio) }}
@@ -284,7 +284,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                     [class.border-gefinc-warning/40]="bud.status === 'WARNING'"
                     [class.text-gefinc-warning]="bud.status === 'WARNING'"
                     [class.border-gefinc-danger/40]="bud.status === 'EXCEEDED'"
-                    [class.bg-gefinc-danger-soft]="bud.status === 'EXCEEDED'"
+                    [class.bg-gefinc-danger/10]="bud.status === 'EXCEEDED'"
                     [class.text-gefinc-danger]="bud.status === 'EXCEEDED'"
                   >
                     {{ formatPercent(bud.usagePercent) }} · {{ budgetLabel(bud.status) }}

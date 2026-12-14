@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
-import { createAccount, register, uniqueEmail, chooseOption } from './support';
+import { API, apiLogin, createAccount, register, todayIso, uniqueEmail, chooseOption } from './support';
 
 const rgb = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`;
 const THEME_KEY = 'gefinc.ui.theme';
@@ -152,6 +152,42 @@ test.describe('tema claro e escuro (web)', () => {
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible();
       await expect(page.getByText(/Carregando/)).toHaveCount(0);
       for (const v of await violations(page)) problems.push(`${path}: ${v}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('saldo projetado negativo e orçamento estourado passam no axe nos dois temas', async ({ page, request }) => {
+    const email = uniqueEmail();
+    await register(page, email);
+    const headers = { Authorization: `Bearer ${await apiLogin(request, email)}` };
+    const post = async (path: string, data: unknown) => {
+      const response = await request.post(`${API}${path}`, { headers, data });
+      expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+      return response.json();
+    };
+    const account = await post('/accounts', { name: 'Itaú', type: 'CHECKING', holderType: 'PF', openingBalance: '100.00' });
+    const categories = (await (await request.get(`${API}/categories`, { headers })).json()) as { id: number; name: string }[];
+    const categoryId = (name: string) => categories.find((c) => c.name === name)?.id;
+    const entry = { recurrenceType: 'VARIABLE', accountId: account.id, purchaseDate: todayIso(), firstDueDate: todayIso() };
+    await post('/transaction-groups', { ...entry, description: 'Salário', totalAmount: '500.00', categoryId: categoryId('Salário') });
+    await post('/transaction-groups', { ...entry, description: 'Mercado', totalAmount: '1000.00', categoryId: categoryId('Alimentação') });
+    const budget = await request.put(`${API}/budgets/${categoryId('Alimentação')}`, { headers, data: { limitAmount: '100.00' } });
+    expect(budget.ok(), `orçamento: ${budget.status()}`).toBe(true);
+
+    const problems: string[] = [];
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [path, marker] of [
+        ['/cashflow', page.getByTestId('cashflow-lowest-monthly')],
+        ['/budgets', page.locator('[data-status="EXCEEDED"]').first()],
+        ['/', page.locator('[data-status="EXCEEDED"]').first()],
+      ] as const) {
+        await page.goto(path);
+        await expect(marker).toBeVisible();
+        await expect(page.getByText(/Carregando/)).toHaveCount(0);
+        expect(await theme(page)).toBe(scheme);
+        for (const v of await violations(page)) problems.push(`${scheme} ${path}: ${v}`);
+      }
     }
     expect(problems).toEqual([]);
   });
