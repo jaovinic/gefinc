@@ -956,4 +956,36 @@ describe('NewEntryPage - parcelamento no cartão', () => {
       expect(el.querySelector('[data-testid="account-notice"]')?.textContent).toContain('Crediário não recebe receita');
     });
   });
+
+  describe('aviso de limite de crédito no cartão', () => {
+    it('exibe aviso contextual quando o total da compra parcelada ultrapassa o limite disponível', async () => {
+      const ctx = configureMobileTesting([
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}), data: {} } } },
+      ]);
+      const fixture = TestBed.createComponent(NewEntryPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush([
+        { id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0 },
+        {
+          id: 2, name: 'Nubank', type: 'CREDIT_CARD', closingDay: 10, dueDay: 17, active: true, version: 0,
+          creditLimit: '1000.00', usedLimit: '600.00', availableLimit: '400.00',
+        },
+      ]);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      chooseAccount(fixture, el, 2);
+      pickOption(fixture, 'Parcelas', '5x');
+      type(el, 'gef-money-input input', '10000');
+      fixture.detectChanges();
+
+      const hint = el.querySelector('[data-testid="credit-limit-hint"]') as HTMLElement;
+      expect(hint).not.toBeNull();
+      expect(hint.getAttribute('data-status')).toBe('EXCEEDED');
+      expect(hint.textContent).toContain('ultrapassa o limite do cartão');
+    });
+  });
 });

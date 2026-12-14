@@ -7,6 +7,8 @@ import com.jvtech.gefinc.account.AccountDtos.AccountUsage;
 import com.jvtech.gefinc.account.AccountDtos.LinkedCard;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
+import com.jvtech.gefinc.invoice.CardLimitCalculator;
+import com.jvtech.gefinc.invoice.CardLimitCalculator.LimitSnapshot;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.TransactionGroupRepository;
 import com.jvtech.gefinc.transaction.TransactionRepository;
@@ -34,6 +36,7 @@ public class AccountService {
   private final TransactionGroupRepository groups;
   private final InvoicePaymentRepository payments;
   private final TransferRepository transfers;
+  private final CardLimitCalculator cardLimits;
   private final ApplicationEventPublisher events;
 
   public AccountService(
@@ -42,12 +45,14 @@ public class AccountService {
       TransactionGroupRepository groups,
       InvoicePaymentRepository payments,
       TransferRepository transfers,
+      CardLimitCalculator cardLimits,
       ApplicationEventPublisher events) {
     this.accounts = accounts;
     this.transactions = transactions;
     this.groups = groups;
     this.payments = payments;
     this.transfers = transfers;
+    this.cardLimits = cardLimits;
     this.events = events;
   }
 
@@ -69,6 +74,7 @@ public class AccountService {
     validateDays(input.type(), input.closingDay(), input.dueDay());
     validateOpeningBalance(input.type(), input.openingBalance());
     validateIncludeInBalance(input.type(), input.includeInBalance());
+    validateCreditLimit(input.type(), input.creditLimit());
     validateProfile(userId, input.type(), input.holderType(), input.bankAccountId(), true, null);
     assertNameFree(userId, name, null);
     try {
@@ -84,6 +90,7 @@ public class AccountService {
       if (input.includeInBalance() != null) {
         account.setIncludeInBalance(input.includeInBalance());
       }
+      account.setCreditLimit(input.creditLimit());
       return accounts.saveAndFlush(account);
     } catch (DataIntegrityViolationException e) {
       throw nameTaken();
@@ -106,13 +113,12 @@ public class AccountService {
     validateDays(account.getType(), input.closingDay(), input.dueDay());
     validateOpeningBalance(account.getType(), input.openingBalance());
     validateIncludeInBalance(account.getType(), input.includeInBalance());
+    validateCreditLimit(account.getType(), input.creditLimit());
     // Cor ausente mantém a atual; "" remove; qualquer outro valor (#RRGGBB) substitui.
     String color =
         input.colorHex() == null ? account.getColorHex() : normalizeColor(input.colorHex());
-    boolean onlyActiveChanged =
+    boolean cardFieldsUnchanged =
         account.isCreditCard()
-            && account.getBankAccountId() == null
-            && input.bankAccountId() == null
             && name.equals(account.getName())
             && Objects.equals(account.getClosingDay(), input.closingDay())
             && Objects.equals(account.getDueDay(), input.dueDay())
@@ -122,6 +128,17 @@ public class AccountService {
             && (input.icon() == null
                 || input.icon() == AccountIcon.defaultFor(account.getType(), null)
                 || input.icon() == account.getIcon());
+    boolean onlyActiveChanged =
+        cardFieldsUnchanged
+            && account.getBankAccountId() == null
+            && input.bankAccountId() == null
+            && (input.creditLimit() == null
+                || sameAmount(account.getCreditLimit(), input.creditLimit()));
+    boolean onlyActiveToggled =
+        cardFieldsUnchanged
+            && Objects.equals(account.getBankAccountId(), input.bankAccountId())
+            && input.active() != account.isActive()
+            && input.creditLimit() == null;
     // Cartão anterior ao vínculo: só ativar/inativar dispensa informar a conta bancária.
     validateProfile(
         userId,
@@ -146,6 +163,9 @@ public class AccountService {
           input.icon(),
           input.bankAccountId());
       account.changeColor(color);
+      if (!onlyActiveToggled) {
+        account.setCreditLimit(input.creditLimit());
+      }
     }
     if (input.openingBalance() != null) {
       account.setOpeningBalance(input.openingBalance());
@@ -287,7 +307,11 @@ public class AccountService {
         account.getBankAccountId() == null
             ? null
             : accounts.findByIdAndUserId(account.getBankAccountId(), userId).orElse(null);
-    return AccountResponse.of(account, bank);
+    LimitSnapshot limit =
+        account.isCreditCard()
+            ? CardLimitCalculator.snapshot(account, cardLimits.usedLimit(userId, account.getId()))
+            : LimitSnapshot.NONE;
+    return AccountResponse.of(account, bank, limit);
   }
 
   /** Respostas de várias contas, resolvendo as contas bancárias dos cartões de uma só vez. */
@@ -296,11 +320,17 @@ public class AccountService {
     Map<Long, Account> byId =
         accounts.findAllOfUser(userId).stream()
             .collect(Collectors.toMap(Account::getId, Function.identity()));
+    List<Long> cardIds = list.stream().filter(Account::isCreditCard).map(Account::getId).toList();
+    Map<Long, BigDecimal> usedByCard = cardLimits.usedLimits(userId, cardIds);
     return list.stream()
         .map(
             a ->
                 AccountResponse.of(
-                    a, a.getBankAccountId() == null ? null : byId.get(a.getBankAccountId())))
+                    a,
+                    a.getBankAccountId() == null ? null : byId.get(a.getBankAccountId()),
+                    a.isCreditCard()
+                        ? CardLimitCalculator.snapshot(a, usedByCard.get(a.getId()))
+                        : LimitSnapshot.NONE))
         .toList();
   }
 
@@ -414,6 +444,23 @@ public class AccountService {
               : "Crediário não entra no Saldo Geral.";
       throw field(null, "includeInBalance", message);
     }
+  }
+
+  /** Limite de crédito opcional: aceito apenas em cartões de crédito e sempre maior que zero. */
+  private void validateCreditLimit(AccountType type, BigDecimal creditLimit) {
+    if (creditLimit == null) {
+      return;
+    }
+    if (type != AccountType.CREDIT_CARD) {
+      throw field(null, "creditLimit", "Somente cartões de crédito têm limite de crédito.");
+    }
+    if (creditLimit.signum() <= 0) {
+      throw field(null, "creditLimit", "O limite deve ser maior que zero.");
+    }
+  }
+
+  private static boolean sameAmount(BigDecimal a, BigDecimal b) {
+    return a == null ? b == null : (b != null && a.compareTo(b) == 0);
   }
 
   private static ApiException field(ApiException error, String field, String message) {

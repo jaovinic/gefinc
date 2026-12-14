@@ -60,6 +60,9 @@ public class Account {
   @Column(name = "include_in_balance", nullable = false)
   private boolean includeInBalance = true;
 
+  @Column(name = "credit_limit", precision = 19, scale = 2)
+  private BigDecimal creditLimit;
+
   @Column(nullable = false)
   private boolean active = true;
 
@@ -123,6 +126,10 @@ public class Account {
     return includeInBalance;
   }
 
+  public BigDecimal getCreditLimit() {
+    return creditLimit;
+  }
+
   public boolean isActive() {
     return active;
   }
@@ -169,6 +176,10 @@ public class Account {
 
   public void setIncludeInBalance(boolean includeInBalance) {
     this.includeInBalance = includeInBalance;
+  }
+
+  public void setCreditLimit(BigDecimal creditLimit) {
+    this.creditLimit = creditLimit == null ? null : creditLimit.setScale(2);
   }
 
   public void setActive(boolean active) {

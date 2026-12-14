@@ -47,6 +47,13 @@ describe('InvoicesPage', () => {
   const reload = (http: HttpTestingController, inv: object = invoice()) => {
     http.expectOne((r) => r.url === `${API}/accounts/2/invoices/${month}`).flush(inv);
     http.expectOne((r) => r.url === `${API}/invoices/projection`).flush(projection);
+    http.match((r) => r.url === `${API}/accounts`).forEach((r) =>
+      r.flush([
+        { id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0 },
+        { id: 2, name: 'Nubank', type: 'CREDIT_CARD', closingDay: 10, dueDay: 17, active: true, version: 0 },
+      ]),
+    );
+    http.match((r) => r.url === `${API}/categories`).forEach((r) => r.flush(CATEGORIES));
   };
 
   beforeEach(() => {
@@ -278,6 +285,18 @@ describe('InvoicesPage', () => {
       expect(undo).not.toBeNull();
       expect(undo.className).toContain('gef-btn-sm');
     });
+
+    it('exibe o card de limite do cartão quando a fatura traz creditLimit', async () => {
+      const { el } = await setup(
+        invoice({ creditLimit: '2000.00', usedLimit: '1200.00', availableLimit: '800.00' }),
+      );
+      const card = el.querySelector('[data-testid="invoice-credit-limit"]') as HTMLElement;
+      expect(card).not.toBeNull();
+      expect(card.textContent).toContain('Limite do cartão');
+      expect(card.textContent).toContain('R$ 1.200,00');
+      expect(card.textContent).toContain('R$ 2.000,00');
+      expect(card.textContent).toContain('R$ 800,00');
+    });
   });
 });
 
@@ -316,5 +335,6 @@ describe('InvoicesPage - toque duplo', () => {
     ctx.http.expectOne({ method: 'POST', url: `${API}/accounts/2/invoices/${month}/payments/settle` }).flush(invoice({ remaining: '0.00' }));
     ctx.http.expectOne((r) => r.url === `${API}/accounts/2/invoices/${month}`).flush(invoice({ remaining: '0.00' }));
     ctx.http.expectOne((r) => r.url === `${API}/invoices/projection`).flush(projection);
+    ctx.flushReference();
   });
 });

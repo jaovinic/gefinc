@@ -644,6 +644,94 @@ class AccountApiIT extends IntegrationTestBase {
   }
 
   @Test
+  void cadastraEditaERemoveLimiteDeCreditoEmCartao() throws Exception {
+    Map<String, Object> card = body("Nubank", "CREDIT_CARD", 10, 17);
+    card.put("creditLimit", "5000.00");
+    JsonNode created =
+        objectMapper.readTree(
+            create(card)
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.creditLimit").value("5000.00"))
+                .andExpect(jsonPath("$.usedLimit").value("0.00"))
+                .andExpect(jsonPath("$.availableLimit").value("5000.00"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+    long id = created.get("id").asLong();
+    mockMvc
+        .perform(get("/accounts/" + id).header(HttpHeaders.AUTHORIZATION, ana.bearer()))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.creditLimit").value("5000.00"))
+        .andExpect(jsonPath("$.usedLimit").value("0.00"))
+        .andExpect(jsonPath("$.availableLimit").value("5000.00"));
+
+    // Inativar sem enviar creditLimit (cliente legado) preserva o limite.
+    JsonNode deactivated =
+        objectMapper.readTree(
+            update(id, updateBody(created, Map.of("active", false)))
+                .andExpect(status().isOk())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.creditLimit").value("5000.00"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+    // Reativar e alterar limite.
+    JsonNode updated =
+        objectMapper.readTree(
+            update(id, updateBody(deactivated, Map.of("active", true, "creditLimit", "8000.50")))
+                .andExpect(status().isOk())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.creditLimit").value("8000.50"))
+                .andExpect(jsonPath("$.availableLimit").value("8000.50"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+    // Remover limite enviando null.
+    Map<String, Object> clearLimit = updateBody(updated, Map.of());
+    clearLimit.put("creditLimit", null);
+    update(id, clearLimit)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.creditLimit").doesNotExist())
+        .andExpect(jsonPath("$.usedLimit").value("0.00"))
+        .andExpect(jsonPath("$.availableLimit").doesNotExist());
+  }
+
+  @Test
+  void recusaLimiteDeCreditoForaDeCartaoOuNaoPositivo() throws Exception {
+    for (String type : new String[] {"CHECKING", "CASH", "STORE_CREDIT"}) {
+      Map<String, Object> acc = body("Conta " + type, type, null, null);
+      acc.put("creditLimit", "1000.00");
+      create(acc)
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.errors[?(@.field=='creditLimit')]").exists());
+
+      acc.remove("creditLimit");
+      JsonNode created = createOk(acc);
+      update(created.get("id").asLong(), updateBody(created, Map.of("creditLimit", "1000.00")))
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.errors[?(@.field=='creditLimit')]").exists());
+    }
+
+    for (String invalid : new String[] {"0.00", "-10.00"}) {
+      Map<String, Object> card = body("Cartão " + invalid, "CREDIT_CARD", 10, 17);
+      card.put("creditLimit", invalid);
+      create(card)
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.errors[?(@.field=='creditLimit')]").exists());
+    }
+  }
+
+  @Test
   void exigeAutenticacao() throws Exception {
     mockMvc.perform(get("/accounts")).andExpect(status().isUnauthorized());
     mockMvc

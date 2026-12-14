@@ -46,6 +46,10 @@ function profile(group: AbstractControl): ValidationErrors | null {
         errors[field] = true;
       }
     }
+    const creditLimit = group.get('creditLimit')?.value as string | null;
+    if (creditLimit && (!isValidMoney(creditLimit) || toCents(creditLimit) <= 0n)) {
+      errors['creditLimit'] = true;
+    }
   }
   return Object.keys(errors).length > 0 ? errors : null;
 }
@@ -141,6 +145,15 @@ function openingToField(opening: string | undefined): { amount: string | null; s
             <gef-number-input inputId="dueDay" [maxLength]="2" formControlName="dueDay" />
             @if (submitted() && form.errors?.['dueDay']) {
               <p class="gef-field-error">Informe um dia entre 1 e 31.</p>
+            }
+          </div>
+          <div class="sm:col-span-2" data-field="creditLimit">
+            <gef-money-input label="Limite de crédito (opcional)" formControlName="creditLimit" />
+            @if (submitted() && form.errors?.['creditLimit']) {
+              <p class="gef-field-error">O limite deve ser maior que zero.</p>
+            }
+            @if (serverErrors()['creditLimit']; as message) {
+              <p class="gef-field-error">{{ message }}</p>
             }
           </div>
         }
@@ -256,6 +269,7 @@ export class AccountForm {
       bankAccountId: this.fb.control<number | null>(null),
       closingDay: this.fb.control<number | null>(null),
       dueDay: this.fb.control<number | null>(null),
+      creditLimit: this.fb.control<string | null>(null),
     },
     { validators: profile },
   );
@@ -295,6 +309,7 @@ export class AccountForm {
         bankAccountId: account?.bankAccountId ?? null,
         closingDay: account?.closingDay ?? null,
         dueDay: account?.dueDay ?? null,
+        creditLimit: account?.creditLimit ?? null,
       });
       // O tipo não muda depois do cadastro.
       if (account) {
@@ -369,6 +384,20 @@ export class AccountForm {
     return accountColor(this.account()?.colorHex) ? { colorHex: '' } : {};
   }
 
+  /**
+   * Limite de crédito opcional do cartão. Em `PUT`, esvaziar o campo de um cartão que tinha limite
+   * envia `null` explicitamente para removê-lo; nos demais tipos o campo nunca é enviado.
+   */
+  private creditLimitPart(raw: { type: AccountType; creditLimit: string | null }): { creditLimit?: string | null } {
+    if (raw.type !== 'CREDIT_CARD') {
+      return {};
+    }
+    if (raw.creditLimit) {
+      return { creditLimit: raw.creditLimit };
+    }
+    return this.account()?.creditLimit ? { creditLimit: null } : {};
+  }
+
   protected submit(): void {
     if (this.busy()) {
       return;
@@ -390,6 +419,7 @@ export class AccountForm {
       ...this.colorPart(raw.colorHex),
       ...this.openingPart(raw),
       ...this.includeInBalancePart(raw),
+      ...this.creditLimitPart(raw),
     };
     const account = this.account();
     this.error.set(null);

@@ -4989,6 +4989,12 @@ export interface components {
             openingBalance: components["schemas"]["Money"];
             /** @description Se o saldo da conta entra no Saldo Geral (`GET /balances`). Sempre `true` em cartão de crédito e crediário. */
             includeInBalance: boolean;
+            /** @description Limite de crédito opcional do cartão (`CREDIT_CARD`). Ausente quando não informado ou nos demais tipos. */
+            creditLimit?: components["schemas"]["Money"];
+            /** @description Limite comprometido do cartão (soma de todas as parcelas e compras pendentes, descontados pagamentos de fatura e itens pagos individualmente, nunca negativo). Presente apenas em `CREDIT_CARD`. */
+            usedLimit?: components["schemas"]["Money"];
+            /** @description Limite disponível (`creditLimit - usedLimit`, podendo ser negativo quando excedido). Presente apenas em `CREDIT_CARD` com `creditLimit` definido. */
+            availableLimit?: components["schemas"]["Money"];
             active: boolean;
             /** Format: int64 */
             version: number;
@@ -5009,6 +5015,8 @@ export interface components {
             openingBalance?: components["schemas"]["Money"];
             /** @description Incluir no Saldo Geral. Opcional: ausente vale `true`. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`. */
             includeInBalance?: boolean;
+            /** @description Limite de crédito opcional do cartão (`CREDIT_CARD`). Deve ser maior que zero quando informado; recusado com `422` em outros tipos de conta. */
+            creditLimit?: string | null;
         };
         /** @description O tipo não pode ser alterado depois do cadastro; os demais campos seguem as regras de AccountInput. Cartão anterior ao vínculo (sem `bankAccountId`) precisa informá-lo ao ser editado, exceto quando só `active` muda. */
         AccountUpdate: {
@@ -5027,6 +5035,8 @@ export interface components {
             openingBalance?: components["schemas"]["Money"];
             /** @description Incluir no Saldo Geral. Opcional: ausente mantém o valor atual. Valor `false` em CREDIT_CARD ou STORE_CREDIT responde `422` com erro no campo `includeInBalance`. */
             includeInBalance?: boolean;
+            /** @description Limite de crédito opcional do cartão (`CREDIT_CARD`). Enviar `null` remove o limite configurado (exceto quando apenas `active` muda em cliente legado). Deve ser maior que zero quando informado; recusado com `422` em outros tipos de conta. */
+            creditLimit?: string | null;
             active: boolean;
             /** Format: int64 */
             version: number;
@@ -5280,6 +5290,12 @@ export interface components {
             paidByInvoicePayments: components["schemas"]["Money"];
             /** @description total − paidIndividually − paidByInvoicePayments (nunca negativo) */
             remaining: components["schemas"]["Money"];
+            /** @description Limite de crédito configurado no cartão. Ausente quando o cartão não possui limite cadastrado. */
+            creditLimit?: components["schemas"]["Money"];
+            /** @description Limite total comprometido no cartão considerando todos os meses (faturas abertas e parcelas futuras). */
+            usedLimit?: components["schemas"]["Money"];
+            /** @description Limite disponível (`creditLimit - usedLimit`, podendo ser negativo). Ausente quando `creditLimit` não está configurado. */
+            availableLimit?: components["schemas"]["Money"];
             items: components["schemas"]["Transaction"][];
             payments: components["schemas"]["InvoicePayment"][];
         };

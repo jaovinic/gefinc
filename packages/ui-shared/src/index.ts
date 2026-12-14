@@ -30,6 +30,8 @@ export * from './lib/color-swatch/color-swatch';
 export * from './lib/color-swatch/mark-color';
 export * from './lib/layout/toast-host';
 export * from './lib/accounts/account-rules';
+export * from './lib/accounts/credit-limit';
+export * from './lib/accounts/credit-limit-hint';
 export * from './lib/transactions/kind-switch';
 export * from './lib/balances/balance-panel';
 export * from './lib/balances/balance-value';

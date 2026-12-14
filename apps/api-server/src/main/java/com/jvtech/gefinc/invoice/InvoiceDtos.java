@@ -51,6 +51,9 @@ public final class InvoiceDtos {
       BigDecimal paidIndividually,
       BigDecimal paidByInvoicePayments,
       BigDecimal remaining,
+      BigDecimal creditLimit,
+      BigDecimal usedLimit,
+      BigDecimal availableLimit,
       List<TransactionResponse> items,
       List<PaymentResponse> payments) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
