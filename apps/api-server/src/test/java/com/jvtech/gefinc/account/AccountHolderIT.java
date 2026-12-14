@@ -15,6 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -68,16 +70,65 @@ class AccountHolderIT extends IntegrationTestBase {
   }
 
   @Test
-  void dinheiroECartaoNaoTemTipoDeTitular() throws Exception {
-    create(body("Carteira", "CASH", "PF", null))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.errors[?(@.field=='holderType')]").exists());
+  void cartaoNaoTemTipoDeTitularProprio() throws Exception {
     Map<String, Object> card = body("Nubank", "CREDIT_CARD", "PJ", null);
     card.put("closingDay", 10);
     card.put("dueDay", 17);
     create(card)
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[?(@.field=='holderType')]").exists());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"CASH", "STORE_CREDIT"})
+  void dinheiroECrediarioSemTitularSaoPessoaFisica(String type) throws Exception {
+    create(body("Sem campo", type, null, null))
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.holderType").value("PF"));
+    create(body("Empresa", type, "PJ", null))
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.holderType").value("PJ"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"CASH", "STORE_CREDIT"})
+  void edicaoSemTitularPreservaOAtualEComTitularAltera(String type) throws Exception {
+    long id = createOk(body("Caixa", type, "PJ", null)).get("id").asLong();
+
+    // Cliente antigo: não envia o campo (ou envia nulo), inclusive ao inativar e reativar.
+    edit(id, type, 0, false, null).andExpect(jsonPath("$.holderType").value("PJ"));
+    Map<String, Object> explicitNull = update(type, 1, true, null);
+    explicitNull.put("holderType", null);
+    send(id, explicitNull).andExpect(jsonPath("$.holderType").value("PJ"));
+
+    edit(id, type, 2, true, "PF")
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.holderType").value("PF"));
+    edit(id, type, 3, false, null).andExpect(jsonPath("$.holderType").value("PF"));
+  }
+
+  private Map<String, Object> update(String type, long version, boolean active, String holderType) {
+    Map<String, Object> update = body("Caixa", type, holderType, null);
+    update.put("active", active);
+    update.put("version", version);
+    return update;
+  }
+
+  private ResultActions edit(long id, String type, long version, boolean active, String holderType)
+      throws Exception {
+    return send(id, update(type, version, active, holderType));
+  }
+
+  private ResultActions send(long id, Map<String, Object> update) throws Exception {
+    return mockMvc
+        .perform(
+            put("/accounts/" + id)
+                .header(HttpHeaders.AUTHORIZATION, ana.bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(update)))
+        .andExpect(status().isOk());
   }
 
   @Test

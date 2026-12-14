@@ -110,7 +110,12 @@ import { Viewport } from '../viewport/viewport';
         @if (daily(); as d) {
           <div class="gef-card space-y-3 p-4" data-testid="cashflow-daily-section">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="text-title-sm font-semibold">Curva diária — {{ label(d.month) }}</h2>
+              <h2 class="text-title-sm font-semibold">
+                Curva diária — {{ label(d.month) }}
+                @if (isPast(d.month)) {
+                  <span class="font-normal text-gefinc-muted">(saldo realizado)</span>
+                }
+              </h2>
               @if (negativeDaysCount() > 0) {
                 <span
                   role="status"
@@ -123,7 +128,7 @@ import { Viewport } from '../viewport/viewport';
             <gef-cashflow-chart
               [points]="dailyChartPoints()"
               [compact]="viewport.compact()"
-              [ariaLabel]="'Curva diária do saldo projetado em ' + label(d.month)"
+              [ariaLabel]="'Curva diária do saldo ' + (isPast(d.month) ? 'realizado' : 'projetado') + ' em ' + label(d.month)"
             />
             @if (dailyHighlights().length > 0) {
               <ul class="divide-y divide-gefinc-border text-body-base" aria-label="Dias com movimentação ou saldo negativo">
@@ -167,7 +172,17 @@ import { Viewport } from '../viewport/viewport';
                 [class.border-gefinc-danger]="isNegativeValue(row.projectedEndBalance)"
               >
                 <div class="flex items-center justify-between gap-2">
-                  <p class="font-semibold">{{ label(row.month) }}</p>
+                  <p class="font-semibold">
+                    {{ label(row.month) }}
+                    @if (isPast(row.month)) {
+                      <span
+                        data-testid="cashflow-realized"
+                        class="ml-2 rounded-full border border-gefinc-border px-2 py-0.5 text-micro font-bold uppercase text-gefinc-muted"
+                      >
+                        Realizado
+                      </span>
+                    }
+                  </p>
                   @if (isNegativeValue(row.projectedEndBalance)) {
                     <span class="rounded-full bg-gefinc-danger/10 px-2 py-0.5 text-micro font-bold uppercase text-gefinc-danger">
                       Negativo
@@ -228,6 +243,14 @@ import { Viewport } from '../viewport/viewport';
                   >
                     <td class="px-4 py-3 font-medium">
                       {{ label(row.month) }}
+                      @if (isPast(row.month)) {
+                        <span
+                          data-testid="cashflow-realized"
+                          class="ml-2 rounded-full border border-gefinc-border px-2 py-0.5 text-micro font-bold uppercase text-gefinc-muted"
+                        >
+                          Realizado
+                        </span>
+                      }
                       @if (isNegativeValue(row.projectedEndBalance)) {
                         <span class="ml-2 rounded-full border border-gefinc-danger/40 px-2 py-0.5 text-micro font-bold uppercase text-gefinc-danger">
                           Negativo
@@ -279,8 +302,11 @@ export class CashflowPage {
     (this.daily()?.days ?? []).map((d) => ({ label: this.shortDate(d.date), value: Number(d.projectedBalance) })),
   );
 
+  /** Só o mês atual e os futuros são projeção: meses passados mostram o saldo realizado. */
+  private readonly projectedRows = computed(() => this.rows().filter((r) => !this.isPast(r.month)));
+
   protected readonly lowestMonthly = computed<CashflowMonth | null>(() => {
-    const list = this.rows();
+    const list = this.projectedRows();
     if (list.length === 0) {
       return null;
     }
@@ -291,7 +317,7 @@ export class CashflowPage {
   });
 
   protected readonly negativeMonthsCount = computed(
-    () => this.rows().filter((r) => this.isNegativeValue(r.projectedEndBalance)).length,
+    () => this.projectedRows().filter((r) => this.isNegativeValue(r.projectedEndBalance)).length,
   );
 
   protected readonly negativeDaysCount = computed(
@@ -353,6 +379,10 @@ export class CashflowPage {
   protected shortDate(isoDate: string): string {
     const [, m, d] = isoDate.split('-');
     return `${d}/${m}`;
+  }
+
+  protected isPast(month: string): boolean {
+    return month < currentMonth();
   }
 
   protected isNegative(row: CashflowMonth): boolean {

@@ -6,6 +6,7 @@ import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.account.AccountType;
 import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
+import com.jvtech.gefinc.dashboard.CashflowService.DailyMovement;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.IncomeSettlement;
 import com.jvtech.gefinc.transaction.TransactionStatus;
@@ -19,6 +20,8 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +36,10 @@ import org.springframework.transaction.annotation.Transactional;
  * voltam com o saldo real e as flags {@code active} e {@code includeInBalance}, mas o total soma
  * apenas as contas ativas incluídas no Saldo Geral: conta inativa ou fora do Saldo Geral não entra
  * no total, mesmo com saldo.
+ *
+ * <p>O histórico ({@link #realized}) recalcula o passado com as flags atuais de cada conta
+ * (titular, {@code active} e {@code includeInBalance}), que não têm histórico; o saldo inicial não
+ * tem data e vale desde sempre.
  */
 @Service
 public class BalanceService {
@@ -61,6 +68,15 @@ public class BalanceService {
     @Override
     public String toString() {
       return "Balances[REDACTED]";
+    }
+  }
+
+  /** Saldo no início do período e o que entrou e saiu em cada dia com movimento. */
+  record Realized(BigDecimal openingBalance, Map<LocalDate, DailyMovement> days) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "Realized[REDACTED]";
     }
   }
 
@@ -93,7 +109,53 @@ public class BalanceService {
   @Transactional
   public Balances balances(long userId, HolderType holderType) {
     incomeSettlement.settleDue(userId);
-    LocalDate today = LocalDate.now(clock);
+    return balancesAsOf(userId, holderType, LocalDate.now(clock));
+  }
+
+  /**
+   * Saldo geral no fim do dia anterior a {@code first} e, por dia de {@code first} a {@code last}
+   * (inclusive, no máximo hoje), o que entrou e saiu dele. Só as contas do total atual contam;
+   * transferência entre duas delas não é entrada nem saída. O número de consultas não depende do
+   * tamanho do período.
+   */
+  @Transactional
+  Realized realized(long userId, HolderType holderType, LocalDate first, LocalDate last) {
+    incomeSettlement.settleDue(userId);
+    Balances start = balancesAsOf(userId, holderType, first.minusDays(1));
+    Set<Long> included =
+        start.accounts().stream()
+            .filter(a -> a.active() && a.includeInBalance())
+            .map(AccountBalance::accountId)
+            .collect(Collectors.toSet());
+    Map<Long, Account> byId = new HashMap<>();
+    accounts.findAllOfUser(userId).forEach(a -> byId.put(a.getId(), a));
+    Map<LocalDate, DailyMovement> days = new HashMap<>();
+
+    for (Object[] row : paidRowsByDay(userId, first, last)) {
+      Account account = byId.get((Long) row[0]);
+      Long target = debitedAccount(account, (Long) row[1]);
+      if (target != null && included.contains(target)) {
+        post(days, (LocalDate) row[4], signed(account, (CategoryType) row[2], (BigDecimal) row[3]));
+      }
+    }
+    for (Object[] row : payments.sumsPaidBetween(userId, first, last)) {
+      Long bank = byId.get((Long) row[0]).getBankAccountId();
+      if (bank != null && included.contains(bank)) {
+        post(days, (LocalDate) row[1], ((BigDecimal) row[2]).negate());
+      }
+    }
+    for (Object[] row : transfers.sumsBetween(userId, first, last)) {
+      boolean fromIncluded = included.contains((Long) row[0]);
+      boolean toIncluded = included.contains((Long) row[1]);
+      if (fromIncluded != toIncluded) {
+        BigDecimal amount = (BigDecimal) row[3];
+        post(days, (LocalDate) row[2], toIncluded ? amount : amount.negate());
+      }
+    }
+    return new Realized(start.total(), days);
+  }
+
+  private Balances balancesAsOf(long userId, HolderType holderType, LocalDate asOf) {
     List<Account> all = accounts.findAllOfUser(userId);
     Map<Long, Account> byId = new HashMap<>();
     all.forEach(a -> byId.put(a.getId(), a));
@@ -106,35 +168,30 @@ public class BalanceService {
     }
     BigDecimal unlinked = BigDecimal.ZERO;
 
-    for (Object[] row : paidRows(userId, today)) {
+    for (Object[] row : paidRows(userId, asOf)) {
       Account account = byId.get((Long) row[0]);
-      Long paidFromAccountId = (Long) row[1];
-      CategoryType kind = (CategoryType) row[2];
-      BigDecimal sum = (BigDecimal) row[3];
+      BigDecimal delta = signed(account, (CategoryType) row[2], (BigDecimal) row[3]);
+      if (delta.signum() == 0) {
+        continue;
+      }
       if (account.isCreditCard()) {
-        if (kind == CategoryType.EXPENSE) {
-          unlinked = debitCard(balance, account, sum, unlinked, holderType, byId);
+        unlinked = debitCard(balance, account, delta.negate(), unlinked, holderType, byId);
+      } else {
+        Long target = debitedAccount(account, (Long) row[1]);
+        if (target != null) {
+          balance.computeIfPresent(target, (id, current) -> current.add(delta));
         }
-      } else if (account.isStoreCredit()) {
-        if (kind == CategoryType.EXPENSE
-            && paidFromAccountId != null
-            && balance.containsKey(paidFromAccountId)) {
-          balance.merge(paidFromAccountId, sum.negate(), BigDecimal::add);
-        }
-      } else if (account.holdsBalance()) {
-        balance.merge(
-            account.getId(), kind == CategoryType.INCOME ? sum : sum.negate(), BigDecimal::add);
       }
     }
     // Só contas que não são cartão têm saldo; transferência nunca envolve cartão (guarda do mapa).
-    for (Object[] row : transfers.receivedUntil(userId, today)) {
+    for (Object[] row : transfers.receivedUntil(userId, asOf)) {
       balance.computeIfPresent((Long) row[0], (id, current) -> current.add((BigDecimal) row[1]));
     }
-    for (Object[] row : transfers.sentUntil(userId, today)) {
+    for (Object[] row : transfers.sentUntil(userId, asOf)) {
       balance.computeIfPresent(
           (Long) row[0], (id, current) -> current.subtract((BigDecimal) row[1]));
     }
-    for (Object[] row : payments.sumsPaidUntil(userId, today)) {
+    for (Object[] row : payments.sumsPaidUntil(userId, asOf)) {
       Account card = byId.get((Long) row[0]);
       unlinked = debitCard(balance, card, (BigDecimal) row[1], unlinked, holderType, byId);
     }
@@ -159,7 +216,34 @@ public class BalanceService {
             .filter(a -> a.active() && a.includeInBalance())
             .map(AccountBalance::balance)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new Balances(today, scale(total), list, scale(unlinked));
+    return new Balances(asOf, scale(total), list, scale(unlinked));
+  }
+
+  /**
+   * Conta cujo saldo o item pago movimenta: o cartão debita a conta vinculada, o crediário a conta
+   * pagadora e os demais a própria conta. {@code null} quando nenhuma.
+   */
+  private static Long debitedAccount(Account account, Long paidFromAccountId) {
+    if (account.isCreditCard()) {
+      return account.getBankAccountId();
+    }
+    return account.isStoreCredit() ? paidFromAccountId : account.getId();
+  }
+
+  /** Valor com sinal; zero para o que não movimenta saldo (receita em cartão ou crediário). */
+  private static BigDecimal signed(Account account, CategoryType kind, BigDecimal sum) {
+    if (kind == CategoryType.INCOME) {
+      return account.holdsBalance() ? sum : BigDecimal.ZERO;
+    }
+    return sum.negate();
+  }
+
+  private static void post(Map<LocalDate, DailyMovement> days, LocalDate date, BigDecimal delta) {
+    DailyMovement movement =
+        delta.signum() >= 0
+            ? new DailyMovement(delta, BigDecimal.ZERO)
+            : new DailyMovement(BigDecimal.ZERO, delta.negate());
+    days.merge(date, movement, DailyMovement::add);
   }
 
   /** Debita a conta vinculada ao cartão; sem vínculo (ou com vínculo ausente) vai para a parte. */
@@ -196,6 +280,22 @@ public class BalanceService {
         .setParameter("userId", userId)
         .setParameter("paid", TransactionStatus.PAID)
         .setParameter("today", today)
+        .getResultList();
+  }
+
+  /** Como {@link #paidRows}, mas só do período e com a data de pagamento na última posição. */
+  private List<Object[]> paidRowsByDay(long userId, LocalDate first, LocalDate last) {
+    return em.createQuery(
+            "select t.accountId, t.paidFromAccountId, c.type, sum(t.amount), t.paymentDate"
+                + " from Transaction t, Category c where c.id = t.categoryId and c.userId = t.userId"
+                + " and t.userId = :userId and t.status = :paid and t.settledByPaymentId is null"
+                + " and t.paymentDate between :first and :last"
+                + " group by t.accountId, t.paidFromAccountId, c.type, t.paymentDate",
+            Object[].class)
+        .setParameter("userId", userId)
+        .setParameter("paid", TransactionStatus.PAID)
+        .setParameter("first", first)
+        .setParameter("last", last)
         .getResultList();
   }
 

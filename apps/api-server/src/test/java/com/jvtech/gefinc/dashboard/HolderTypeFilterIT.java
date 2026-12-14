@@ -1,15 +1,20 @@
 package com.jvtech.gefinc.dashboard;
 
 import static com.jvtech.gefinc.support.ContractAssertions.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.jvtech.gefinc.support.IntegrationTestBase;
 import com.jvtech.gefinc.support.TestApi;
 import com.jvtech.gefinc.support.TestUsers;
 import com.jvtech.gefinc.support.TestUsers.TestUser;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -179,5 +184,178 @@ class HolderTypeFilterIT extends IntegrationTestBase {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.totalElements").value(3));
+  }
+
+  @Test
+  void pfMaisPjEIgualATodosComDinheiroCrediarioECartaoSemVinculo() throws Exception {
+    long cashPf = cash("Carteira", "PF", "100.00");
+    long cashPj = cash("Caixa da loja", "PJ", "200.00");
+    long crediarioPj =
+        api.postAccount(
+                ana, Map.of("name", "Fornecedor", "type", "STORE_CREDIT", "holderType", "PJ"))
+            .get("id")
+            .asLong();
+    long reservaPj =
+        api.postAccount(
+                ana,
+                Map.of(
+                    "name", "Reserva PJ",
+                    "type", "CHECKING",
+                    "holderType", "PJ",
+                    "includeInBalance", false))
+            .get("id")
+            .asLong();
+    long orphan = api.cardOn(ana, "Cartão antigo", 10, 17, checkingPj).get("id").asLong();
+
+    // Atrasados de meses anteriores e movimentos realizados.
+    api.createGroup(
+        ana, api.variableBody("Frete", "80.00", cashPj, food, "2026-09-01", "2026-09-10"));
+    api.createGroup(
+        ana, api.variableBody("Luz", "90.00", checkingPf, food, "2026-10-01", "2026-10-05"));
+    api.createGroup(
+        ana, api.variableBody("Bônus", "500.00", cashPf, salary, "2026-10-01", "2026-10-05"));
+    pay(api.variableBody("Feira", "40.00", cashPf, food, "2026-10-01", "2026-10-08"), null);
+    // Crediário PJ pago por conta PF, e outro item do crediário ainda em aberto.
+    pay(
+        api.variableBody("Estoque", "120.00", crediarioPj, food, "2026-10-01", "2026-10-20"),
+        checkingPf);
+    api.createGroup(
+        ana, api.variableBody("Reposição", "60.00", crediarioPj, food, "2026-11-01", "2026-11-25"));
+    // Cartão anterior ao vínculo: fatura de setembro paga em parte, e uma compra em novembro.
+    api.createGroup(ana, api.variableBody("Passagem", "100.00", orphan, food, "2026-09-02", null));
+    api.payInvoice(ana, orphan, "2026-09", "30.00", "2026-10-01").andExpect(status().isCreated());
+    api.createGroup(ana, api.variableBody("Hotel", "55.00", orphan, food, "2026-11-02", null));
+    jdbc.update("update accounts set bank_account_id = null where id = ?", orphan);
+    // Cartões vinculados.
+    api.createGroup(ana, api.variableBody("Mercado", "300.00", cardPf, food, "2026-11-02", null));
+    api.createGroup(ana, api.variableBody("Anúncios", "400.00", cardPj, food, "2026-11-03", null));
+    api.payInvoice(ana, cardPj, "2026-11", "150.00", "2026-11-08").andExpect(status().isCreated());
+    // Transferências entre titulares, realizadas e futuras.
+    api.transfer(ana, checkingPj, checkingPf, "2500.00", "2026-10-07");
+    api.transfer(ana, checkingPf, checkingPj, "500.00", "2026-11-09");
+    api.transfer(ana, cashPf, cashPj, "20.00", "2026-10-15");
+    api.transfer(ana, checkingPj, checkingPf, "70.00", "2026-11-20");
+    api.transfer(ana, checkingPj, reservaPj, "33.00", "2026-11-22");
+
+    api.call(ana, HttpMethod.GET, "/accounts/" + orphan, null)
+        .andExpect(jsonPath("$.holderType").value("PF"));
+
+    // Saldos.
+    assertAdditive("/balances", "total", "unlinkedCardPayments");
+    assertThat(api.get(ana, "/balances?holderType=PF").get("unlinkedCardPayments").asText())
+        .isEqualTo("30.00");
+    assertPartition(
+        ids(api.get(ana, "/balances").get("accounts"), "accountId"),
+        ids(api.get(ana, "/balances?holderType=PF").get("accounts"), "accountId"),
+        ids(api.get(ana, "/balances?holderType=PJ").get("accounts"), "accountId"));
+
+    // Painel e histórico.
+    for (String month : new String[] {"2026-09", "2026-10", "2026-11", "2026-12"}) {
+      assertAdditive(
+          "/dashboard?month=" + month,
+          "totalMonth",
+          "totalToDue",
+          "totalPaid",
+          "overdueTotal",
+          "totalIncome",
+          "totalReceived");
+    }
+    assertAdditiveRows("/dashboard/history?months=6&until=2026-11", "income", "expense", "net");
+
+    // Fluxo mensal (passado, atual e futuro) e curva diária dos três tipos de mês.
+    assertAdditiveRows(
+        "/cashflow?from=2026-09&months=6",
+        "expectedIncome",
+        "expectedExpense",
+        "residual",
+        "openingBalance",
+        "projectedEndBalance");
+    for (String month : new String[] {"2026-10", "2026-11", "2027-01"}) {
+      String url = "/cashflow/daily?month=" + month;
+      assertAdditive(url, "openingBalance");
+      JsonNode all = api.get(ana, url).get("days");
+      JsonNode pf = api.get(ana, url + "&holderType=PF").get("days");
+      JsonNode pj = api.get(ana, url + "&holderType=PJ").get("days");
+      assertThat(pf).hasSameSizeAs(all);
+      assertThat(pj).hasSameSizeAs(all);
+      for (int i = 0; i < all.size(); i++) {
+        assertSum(all.get(i), pf.get(i), pj.get(i), "projectedBalance");
+      }
+    }
+
+    // Lançamentos: PF e PJ não se sobrepõem e juntos dão todos.
+    assertPartition(
+        ids(api.get(ana, "/transactions?size=100").get("content"), "id"),
+        ids(api.get(ana, "/transactions?size=100&holderType=PF").get("content"), "id"),
+        ids(api.get(ana, "/transactions?size=100&holderType=PJ").get("content"), "id"));
+  }
+
+  private long cash(String name, String holderType, String opening) throws Exception {
+    return api.postAccount(
+            ana,
+            Map.of(
+                "name", name,
+                "type", "CASH",
+                "holderType", holderType,
+                "openingBalance", opening))
+        .get("id")
+        .asLong();
+  }
+
+  private void pay(Map<String, Object> group, Long paidFromAccountId) throws Exception {
+    JsonNode transaction = api.createGroup(ana, group).get("transactions").get(0);
+    Map<String, Object> body = new HashMap<>();
+    body.put("paymentDate", transaction.get("dueDate").asText());
+    body.put("paidFromAccountId", paidFromAccountId);
+    api.call(ana, HttpMethod.POST, "/transactions/" + transaction.get("id").asLong() + "/pay", body)
+        .andExpect(status().isOk());
+  }
+
+  private void assertAdditive(String url, String... fields) throws Exception {
+    String separator = url.contains("?") ? "&" : "?";
+    JsonNode all = api.get(ana, url);
+    JsonNode pf = api.get(ana, url + separator + "holderType=PF");
+    JsonNode pj = api.get(ana, url + separator + "holderType=PJ");
+    for (String field : fields) {
+      assertSum(all, pf, pj, field);
+    }
+  }
+
+  private void assertAdditiveRows(String url, String... fields) throws Exception {
+    JsonNode all = api.get(ana, url);
+    JsonNode pf = api.get(ana, url + "&holderType=PF");
+    JsonNode pj = api.get(ana, url + "&holderType=PJ");
+    assertThat(all.size()).isPositive();
+    assertThat(pf).hasSameSizeAs(all);
+    assertThat(pj).hasSameSizeAs(all);
+    for (int i = 0; i < all.size(); i++) {
+      for (String field : fields) {
+        assertSum(all.get(i), pf.get(i), pj.get(i), field);
+      }
+    }
+  }
+
+  private static void assertSum(JsonNode all, JsonNode pf, JsonNode pj, String field) {
+    assertThat(decimal(pf, field).add(decimal(pj, field)))
+        .as("%s: PF + PJ = Todos", field)
+        .isEqualByComparingTo(decimal(all, field));
+  }
+
+  private static BigDecimal decimal(JsonNode node, String field) {
+    return new BigDecimal(node.get(field).asText());
+  }
+
+  private static List<Long> ids(JsonNode items, String field) {
+    List<Long> ids = new ArrayList<>();
+    items.forEach(item -> ids.add(item.get(field).asLong()));
+    return ids;
+  }
+
+  private static void assertPartition(List<Long> all, List<Long> pf, List<Long> pj) {
+    assertThat(pf).isNotEmpty().doesNotContainAnyElementsOf(pj);
+    assertThat(pj).isNotEmpty();
+    List<Long> union = new ArrayList<>(pf);
+    union.addAll(pj);
+    assertThat(union).containsExactlyInAnyOrderElementsOf(all);
   }
 }

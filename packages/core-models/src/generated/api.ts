@@ -4272,7 +4272,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Saldo residual e saldo projetado acumulado por mês (FR-029) */
+        /**
+         * Saldo residual e saldo projetado acumulado por mês (FR-029)
+         * @description Com M o mês atual, S o saldo real de hoje e V o líquido do que está em aberto em meses
+         *     anteriores a M (sem limite para trás): M abre em S e fecha em S + V + pendente(M); um mês
+         *     futuro abre no fechamento do anterior e soma o pendente dele; um mês passado mostra o saldo
+         *     realizado (abre no saldo real do fim do mês anterior e fecha no do próprio mês). Nenhum mês
+         *     depende de `from`. O fechamento de M−1 difere da abertura de M de propósito: M abre no saldo
+         *     de hoje. O histórico é recalculado com as flags atuais das contas (titular, ativa, Saldo
+         *     Geral) e o saldo inicial não tem data.
+         */
         get: {
             parameters: {
                 query: {
@@ -4313,7 +4322,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Projeção diária do saldo acumulado no mês selecionado */
+        /**
+         * Projeção diária do saldo acumulado no mês selecionado
+         * @description No mês corrente a curva vai de hoje ao fim do mês, abre no saldo real e soma os atrasados de
+         *     meses anteriores no dia de hoje; em mês futuro abre no fechamento projetado do anterior; em
+         *     mês passado cobre o mês inteiro com os movimentos realizados.
+         */
         get: {
             parameters: {
                 query: {
@@ -4327,7 +4341,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Curva diária de saldo projetado no mês */
+                /** @description Curva diária de saldo no mês (projetado; realizado em mês passado) */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4404,7 +4418,7 @@ export interface components {
         /** @enum {string} */
         AccountType: "CHECKING" | "CASH" | "CREDIT_CARD" | "STORE_CREDIT";
         /**
-         * @description Titularidade da conta bancária: pessoa física ou jurídica (classificação, sem separar dados).
+         * @description Titularidade da conta: pessoa física ou jurídica (classificação, sem separar dados).
          * @enum {string}
          */
         HolderType: "PF" | "PJ";
@@ -4958,7 +4972,7 @@ export interface components {
             type: components["schemas"]["AccountType"];
             closingDay?: number;
             dueDay?: number;
-            /** @description Em conta bancária, o titular; em cartão, o titular herdado da conta vinculada (ausente se o cartão não tem vínculo). */
+            /** @description Sempre presente. Em conta bancária, dinheiro e crediário, o titular da própria conta; em cartão, o herdado da conta vinculada (`PF` se o cartão não tem vínculo). */
             holderType?: components["schemas"]["HolderType"];
             /** @description Sempre presente: o escolhido ou o padrão do tipo. */
             icon?: components["schemas"]["AccountIcon"];
@@ -4979,7 +4993,7 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description `closingDay` e `dueDay` são obrigatórios para CREDIT_CARD e proibidos nos demais tipos. `holderType` é obrigatório em CHECKING e proibido nos demais. `bankAccountId` (conta bancária ativa do mesmo usuário) é obrigatório em CREDIT_CARD e proibido nos demais; conta de outro usuário responde 404 e conta inativa, 422 ACCOUNT_INACTIVE. `icon` ausente usa o padrão do tipo. */
+        /** @description `closingDay` e `dueDay` são obrigatórios para CREDIT_CARD e proibidos nos demais tipos. `holderType` é obrigatório em CHECKING, opcional em CASH e STORE_CREDIT (ausente ou `null` vale `PF`) e proibido em CREDIT_CARD. `bankAccountId` (conta bancária ativa do mesmo usuário) é obrigatório em CREDIT_CARD e proibido nos demais; conta de outro usuário responde 404 e conta inativa, 422 ACCOUNT_INACTIVE. `icon` ausente usa o padrão do tipo. */
         AccountInput: {
             name: string;
             type: components["schemas"]["AccountType"];
@@ -5002,6 +5016,7 @@ export interface components {
             type: components["schemas"]["AccountType"];
             closingDay?: number;
             dueDay?: number;
+            /** @description Obrigatório em CHECKING e proibido em CREDIT_CARD. Em CASH e STORE_CREDIT, ausente ou `null` mantém o titular atual (assim um cliente antigo não o apaga). */
             holderType?: components["schemas"]["HolderType"];
             icon?: components["schemas"]["AccountIcon"];
             /** Format: int64 */
@@ -5421,7 +5436,7 @@ export interface components {
             /** @description Soma dos saldos das contas com `active=true` e `includeInBalance=true`. Contas inativas ou fora do Saldo Geral aparecem em `accounts` com o saldo real, mas não entram no total. */
             total: components["schemas"]["Money"];
             accounts: components["schemas"]["AccountBalance"][];
-            /** @description Saídas de cartões sem conta vinculada, que não debitam nenhuma conta */
+            /** @description Saídas de cartões sem conta vinculada, que não debitam nenhuma conta (no filtro por titular, contam como `PF`) */
             unlinkedCardPayments: components["schemas"]["Money"];
         };
         CashflowMonth: {
@@ -5430,9 +5445,9 @@ export interface components {
             expectedExpense: components["schemas"]["Money"];
             /** @description expectedIncome − expectedExpense (pode ser negativo) */
             residual: components["schemas"]["Money"];
-            /** @description Saldo projetado no início do mês (no mês corrente, parte do saldo real atual das contas incluídas) */
+            /** @description Saldo no início do mês. No mês corrente, o saldo real de hoje; em mês futuro, o fechamento projetado do anterior; em mês passado, o saldo realizado no fim do anterior. */
             openingBalance: components["schemas"]["Money"];
-            /** @description Saldo projetado acumulado ao final do mês (sem dupla contagem de itens já liquidados) */
+            /** @description Saldo ao final do mês. Em mês passado, o realizado; no corrente e nos futuros, o projetado, com os atrasados de meses anteriores (sem dupla contagem de itens já liquidados). */
             projectedEndBalance: components["schemas"]["Money"];
         };
         CashflowDay: {
@@ -5440,18 +5455,18 @@ export interface components {
             date: string;
             income: components["schemas"]["Money"];
             expense: components["schemas"]["Money"];
-            /** @description Saldo projetado acumulado ao final do dia (pode ser negativo) */
+            /** @description Saldo acumulado ao final do dia, pode ser negativo (projetado; realizado em mês passado) */
             projectedBalance: components["schemas"]["Money"];
         };
         CashflowDaily: {
             month: components["schemas"]["Month"];
-            /** @description Saldo projetado no início do período exibido */
+            /** @description Saldo no início do período exibido (realizado no fim do mês anterior, quando o mês é passado) */
             openingBalance: components["schemas"]["Money"];
-            /** @description Menor saldo projetado no mês */
+            /** @description Menor saldo do mês (projetado; realizado em mês passado) */
             lowestBalance: components["schemas"]["Money"];
             /**
              * Format: date
-             * @description Data do menor saldo projetado no mês
+             * @description Data do menor saldo do mês
              */
             lowestBalanceDate: string;
             days: components["schemas"]["CashflowDay"][];

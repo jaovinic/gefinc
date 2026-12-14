@@ -73,7 +73,12 @@ class TransactionSearch {
               + " and (a.holderType = :holderType"
               + " or (a.type = :creditCard and a.bankAccountId in"
               + " (select b.id from Account b where b.userId = :userId"
-              + " and b.holderType = :holderType))))");
+              + " and b.holderType = :holderType))");
+      // Cartão sem conta vinculada é pessoa física (mesma regra do AccountHolderResolver).
+      if (filter.holderType() == HolderType.PF) {
+        where.append(" or (a.type = :creditCard and a.bankAccountId is null)");
+      }
+      where.append("))");
       params.add(new Object[] {"holderType", filter.holderType()});
       params.add(new Object[] {"creditCard", AccountType.CREDIT_CARD});
     }

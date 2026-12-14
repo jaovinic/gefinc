@@ -1,7 +1,7 @@
 import { HttpErrorResponse, HttpEvent, HttpInterceptorFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { ADMIN_ERROR_CODES } from '@gefinc/core-models';
-import type { CategoryType, RecurrenceType, TransactionPage, TransactionStatus } from '@gefinc/core-models';
+import type { CategoryType, HolderType, RecurrenceType, TransactionPage, TransactionStatus } from '@gefinc/core-models';
 import { API_BASE_URL, NoticeService, ReferenceData } from '@gefinc/ui-shared';
 import { formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { EMPTY, Observable, catchError, filter, from, of, switchMap, tap, throwError, timer } from 'rxjs';
@@ -98,6 +98,7 @@ function queryOf(req: HttpRequest<unknown>): OverlayQuery {
     status: (params.get('status') as TransactionStatus | null) ?? undefined,
     recurrenceType: (params.get('recurrenceType') as RecurrenceType | null) ?? undefined,
     q: params.get('q') ?? undefined,
+    holderType: (params.get('holderType') as HolderType | null) ?? undefined,
   };
 }
 

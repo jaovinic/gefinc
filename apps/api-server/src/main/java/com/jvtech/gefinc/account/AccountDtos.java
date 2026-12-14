@@ -94,10 +94,12 @@ public final class AccountDtos {
 
     /**
      * Resposta da conta. O ícone vem sempre preenchido (o escolhido ou o padrão do tipo) e o cartão
-     * herda o titular da conta bancária vinculada, cujo nome também é devolvido.
+     * herda o titular da conta bancária vinculada, cujo nome também é devolvido; sem vínculo, o
+     * cartão é pessoa física.
      */
     static AccountResponse of(Account a, Account bank) {
-      HolderType holder = bank != null ? bank.getHolderType() : a.getHolderType();
+      HolderType holder =
+          a.isCreditCard() ? AccountHolderResolver.cardHolder(bank) : a.getHolderType();
       AccountIcon icon =
           a.getIcon() != null ? a.getIcon() : AccountIcon.defaultFor(a.getType(), holder);
       return new AccountResponse(

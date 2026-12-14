@@ -113,7 +113,7 @@ public final class TestApi {
           "name", "type", "closingDay", "dueDay", "holderType", "icon", "bankAccountId"
         }) {
       boolean inheritedHolder =
-          field.equals("holderType") && !"CHECKING".equals(account.get("type").asText());
+          field.equals("holderType") && "CREDIT_CARD".equals(account.get("type").asText());
       if (account.has(field) && !inheritedHolder) {
         body.put(field, mapper.convertValue(account.get(field), Object.class));
       }

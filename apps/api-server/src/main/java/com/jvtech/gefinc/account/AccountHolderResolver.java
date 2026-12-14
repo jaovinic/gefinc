@@ -3,9 +3,10 @@ package com.jvtech.gefinc.account;
 import java.util.Map;
 
 /**
- * Resolve o titular efetivo ({@link HolderType}) de uma conta: usa o próprio {@code holderType}
- * quando definido e, para cartões de crédito sem titular próprio, herda o titular da conta bancária
- * vinculada ({@code bankAccountId}).
+ * Resolve o titular efetivo ({@link HolderType}) de uma conta: cartão de crédito herda o titular da
+ * conta bancária vinculada e, sem vínculo (cartão anterior a ele), é pessoa física; os demais tipos
+ * usam o próprio {@code holderType}. Assim toda conta cai em exatamente um titular, e a soma de PF
+ * e PJ é igual à visão sem filtro.
  */
 public final class AccountHolderResolver {
 
@@ -15,14 +16,19 @@ public final class AccountHolderResolver {
     if (account == null) {
       return null;
     }
-    if (account.getHolderType() != null) {
+    if (!account.isCreditCard()) {
       return account.getHolderType();
     }
-    if (account.isCreditCard() && account.getBankAccountId() != null) {
-      Account bank = accountsById.get(account.getBankAccountId());
-      return bank != null ? bank.getHolderType() : null;
-    }
-    return null;
+    Account bank =
+        account.getBankAccountId() == null ? null : accountsById.get(account.getBankAccountId());
+    return cardHolder(bank);
+  }
+
+  /**
+   * Titular do cartão a partir da conta bancária vinculada ({@code null} quando não há vínculo).
+   */
+  static HolderType cardHolder(Account bank) {
+    return bank != null ? bank.getHolderType() : HolderType.PF;
   }
 
   public static boolean matches(

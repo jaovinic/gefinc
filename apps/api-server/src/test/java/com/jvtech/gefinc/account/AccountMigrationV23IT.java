@@ -116,9 +116,10 @@ class AccountMigrationV23IT {
       assertThatThrownBy(
               () ->
                   s.executeUpdate(
-                      "insert into accounts (user_id, name, type, include_in_balance) values ("
+                      "insert into accounts (user_id, name, type, holder_type, include_in_balance)"
+                          + " values ("
                           + userId
-                          + ", 'Outro crediário', 'STORE_CREDIT', false)"))
+                          + ", 'Outro crediário', 'STORE_CREDIT', 'PF', false)"))
           .isInstanceOf(SQLException.class);
     }
   }

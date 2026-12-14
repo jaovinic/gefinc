@@ -27,7 +27,8 @@ export const HOLDER_LABELS: Record<HolderType, string> = {
 
 /**
  * Regras por tipo: conta bancária exige o titular (PF ou PJ); cartão exige a conta bancária e os
- * dias de fechamento e vencimento (1 a 31); dinheiro não tem nada disso.
+ * dias de fechamento e vencimento (1 a 31) e herda o titular dela; dinheiro e crediário têm titular,
+ * pré-marcado como pessoa física.
  */
 function profile(group: AbstractControl): ValidationErrors | null {
   const type = group.get('type')?.value as AccountType;
@@ -90,7 +91,7 @@ function openingToField(opening: string | undefined): { amount: string | null; s
           }
         </div>
 
-        @if (form.controls.type.value === 'CHECKING') {
+        @if (form.controls.type.value !== 'CREDIT_CARD') {
           <fieldset class="sm:col-span-2">
             <legend class="gef-label">Titular</legend>
             <div class="flex gap-2" data-field="holderType">
@@ -285,7 +286,7 @@ export class AccountForm {
       this.form.reset({
         name: account?.name ?? '',
         type: account?.type ?? 'CHECKING',
-        holderType: account?.type === 'CHECKING' ? (account.holderType ?? 'PF') : null,
+        holderType: account && account.type !== 'CREDIT_CARD' ? (account.holderType ?? 'PF') : null,
         icon: account?.icon ?? null,
         colorHex: accountColor(account?.colorHex),
         openingBalance: opening.amount,
@@ -300,6 +301,13 @@ export class AccountForm {
         this.form.controls.type.disable();
       } else {
         this.form.controls.type.enable();
+      }
+    });
+    // Conta nova sem titular escolhido: dinheiro e crediário sugerem pessoa física; a bancária exige a escolha.
+    this.form.controls.type.valueChanges.subscribe((type) => {
+      const holder = this.form.controls.holderType;
+      if (!this.account() && holder.pristine) {
+        holder.setValue(type === 'CASH' || type === 'STORE_CREDIT' ? 'PF' : null);
       }
     });
     // Sugere o nome do cartão a partir do banco escolhido, sem sobrescrever o que o usuário digitou.
@@ -374,7 +382,7 @@ export class AccountForm {
     const body = {
       name: raw.name,
       type: raw.type,
-      ...(raw.type === 'CHECKING' && raw.holderType ? { holderType: raw.holderType } : {}),
+      ...(raw.type !== 'CREDIT_CARD' && raw.holderType ? { holderType: raw.holderType } : {}),
       ...(raw.type === 'CREDIT_CARD'
         ? { closingDay: raw.closingDay ?? undefined, dueDay: raw.dueDay ?? undefined, bankAccountId: raw.bankAccountId ?? undefined }
         : {}),

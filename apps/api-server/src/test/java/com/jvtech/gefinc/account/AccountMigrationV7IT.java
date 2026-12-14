@@ -78,7 +78,8 @@ class AccountMigrationV7IT {
               + ", 'Nubank', 'CREDIT_CARD', 10, 17)");
     }
 
-    flyway("latest").migrate();
+    // Só até a V7: a regra do titular que ela criou muda na V25.
+    flyway("7").migrate();
 
     try (Connection c = connection();
         Statement s = c.createStatement()) {
