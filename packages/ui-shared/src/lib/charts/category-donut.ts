@@ -41,7 +41,7 @@ export class CategoryDonut implements OnDestroy {
   readonly listLabel = input('Legenda do gráfico por categoria');
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
-  private chart: Chart | null = null;
+  private chart: Chart<'doughnut'> | null = null;
   private readonly theme = inject(ThemeService);
 
   protected readonly summary = computed(

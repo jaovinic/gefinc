@@ -43,7 +43,7 @@ export class HistoryChart implements OnDestroy {
   readonly compact = input(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
-  private chart: Chart | null = null;
+  private chart: Chart<'bar' | 'line'> | null = null;
   private readonly theme = inject(ThemeService);
 
   protected readonly summary = computed(() => {

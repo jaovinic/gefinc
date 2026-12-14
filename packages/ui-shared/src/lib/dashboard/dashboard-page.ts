@@ -61,29 +61,33 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
               <div class="gef-card border-gefinc-primary/50 bg-gefinc-primary/10 p-3 sm:p-4" data-indicator="total-income">
                 <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-primary" name="arrow-up" [size]="16" />Receitas do mês</p>
                 <p class="financial-value text-title-md font-extrabold text-gefinc-primary sm:text-title-lg">{{ money(d.totalIncome) }}</p>
-                @if (d.comparison?.incomeDeltaPercent != null) {
-                  <p
-                    class="mt-1 text-caption font-semibold"
-                    data-testid="income-delta"
-                    [class.text-gefinc-primary]="d.comparison!.incomeDeltaPercent! >= 0"
-                    [class.text-gefinc-danger]="d.comparison!.incomeDeltaPercent! < 0"
-                  >
-                    {{ formatDelta(d.comparison!.incomeDeltaPercent!) }} vs mês anterior
-                  </p>
+                @if (d.comparison; as cmp) {
+                  @if (cmp.incomeDeltaPercent !== undefined && cmp.incomeDeltaPercent !== null) {
+                    <p
+                      class="mt-1 text-caption font-semibold"
+                      data-testid="income-delta"
+                      [class.text-gefinc-primary]="cmp.incomeDeltaPercent >= 0"
+                      [class.text-gefinc-danger]="cmp.incomeDeltaPercent < 0"
+                    >
+                      {{ formatDelta(cmp.incomeDeltaPercent) }} vs mês anterior
+                    </p>
+                  }
                 }
               </div>
               <div class="gef-card border-gefinc-danger/50 bg-gefinc-danger/10 p-3 sm:p-4" data-indicator="total-month">
                 <p class="flex items-center gap-1.5 text-caption font-semibold sm:text-body-base"><gef-icon class="text-gefinc-danger" name="arrow-down" [size]="16" />Despesas do mês</p>
                 <p class="financial-value text-title-md font-extrabold text-gefinc-danger sm:text-title-lg">{{ money(d.totalMonth) }}</p>
-                @if (d.comparison?.expenseDeltaPercent != null) {
-                  <p
-                    class="mt-1 text-caption font-semibold"
-                    data-testid="expense-delta"
-                    [class.text-gefinc-danger]="d.comparison!.expenseDeltaPercent! > 0"
-                    [class.text-gefinc-primary]="d.comparison!.expenseDeltaPercent! <= 0"
-                  >
-                    {{ formatDelta(d.comparison!.expenseDeltaPercent!) }} vs mês anterior
-                  </p>
+                @if (d.comparison; as cmp) {
+                  @if (cmp.expenseDeltaPercent !== undefined && cmp.expenseDeltaPercent !== null) {
+                    <p
+                      class="mt-1 text-caption font-semibold"
+                      data-testid="expense-delta"
+                      [class.text-gefinc-danger]="cmp.expenseDeltaPercent > 0"
+                      [class.text-gefinc-primary]="cmp.expenseDeltaPercent <= 0"
+                    >
+                      {{ formatDelta(cmp.expenseDeltaPercent) }} vs mês anterior
+                    </p>
+                  }
                 }
               </div>
             </div>
