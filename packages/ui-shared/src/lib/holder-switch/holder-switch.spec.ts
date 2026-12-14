@@ -172,6 +172,9 @@ describe('HolderSwitch & visão PF/PJ', () => {
     expect(card?.textContent).toContain('R$ 2.500,00');
     expect(card?.textContent).toContain('-R$ 2.000,00');
 
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
     TestBed.inject(HttpTestingController).verify();
   });
 
@@ -206,6 +209,9 @@ describe('HolderSwitch & visão PF/PJ', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('R$ 4.700,00');
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
     TestBed.inject(HttpTestingController).verify();
   });
 });

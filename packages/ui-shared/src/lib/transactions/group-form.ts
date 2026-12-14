@@ -4,6 +4,7 @@ import type { CategoryType, RecurrenceType, TransactionGroupInput } from '@gefin
 import { ReferenceData, TransactionsApi, messageFor, toProblem } from '../api';
 import { accountsFor, reconcileAccount } from '../accounts/account-rules';
 import { AccountPicker } from '../accounts/account-picker';
+import { BudgetHint } from '../budgets/budget-hint';
 import { DateField } from '../date-field/date-field';
 import { AmountModeSwitch } from './amount-mode-switch';
 import { MoneyInput } from '../money-input/money-input';
@@ -38,7 +39,7 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
-  imports: [AccountPicker, AmountModeSwitch, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4 gef-card gef-form-card" novalidate>
       <h2 class="text-title-md font-semibold">Novo lançamento</h2>
@@ -107,6 +108,12 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
           @if (form.controls.categoryId.touched && form.controls.categoryId.value === 0) {
             <p [id]="categoryErrorId" class="gef-field-error">Escolha a categoria.</p>
           }
+          <gef-budget-hint
+            [kind]="kind()"
+            [categoryId]="categoryId()"
+            [month]="budgetMonth()"
+            [pendingAmount]="budgetPendingAmount()"
+          />
         </div>
         @if (recurrence() === 'INSTALLMENT') {
           <div>
@@ -238,6 +245,7 @@ export class GroupForm implements OnInit {
   });
 
   private readonly accountId = signal(0);
+  protected readonly categoryId = signal(0);
   protected readonly kind = signal<CategoryType>('EXPENSE');
   private readonly purchaseDate = signal(todayIso());
   protected readonly recurrence = signal<RecurrenceType>('VARIABLE');
@@ -296,6 +304,46 @@ export class GroupForm implements OnInit {
     return incomeDateHint(this.purchaseDate(), todayIso());
   });
   protected readonly selectedAccount = computed(() => this.reference.accounts().find((a) => a.id === this.accountId()));
+  protected readonly budgetMonth = computed(() => {
+    const account = this.selectedAccount();
+    if (account?.type === 'CREDIT_CARD' && account.closingDay && account.dueDay && this.purchaseDate()) {
+      try {
+        return invoiceDueDate(this.purchaseDate(), account.closingDay, account.dueDay).slice(0, 7);
+      } catch {
+        return this.purchaseDate().slice(0, 7);
+      }
+    }
+    const iso = this.firstDueDate() || this.purchaseDate();
+    return iso && iso.length >= 7 ? iso.slice(0, 7) : null;
+  });
+  protected readonly budgetPendingAmount = computed(() => {
+    if (this.recurrence() === 'INSTALLMENT') {
+      const preview = this.installmentPreview();
+      if (preview.length > 0 && this.amountMode() === 'INSTALLMENT') {
+        return this.amount();
+      }
+      const total = this.installmentTotal();
+      if (total && this.count() >= 1) {
+        try {
+          const account = this.selectedAccount();
+          const card = account?.type === 'CREDIT_CARD';
+          const items = scheduleInstallments({
+            closingDay: card ? account.closingDay : undefined,
+            dueDay: card ? account.dueDay : undefined,
+            purchaseDate: this.purchaseDate(),
+            firstDueDate: card ? undefined : this.firstDueDate(),
+            total,
+            count: this.count(),
+          });
+          return items[0]?.amount ?? null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+    return this.amount();
+  });
   protected readonly categoryOptions = computed<SelectOption[]>(() => [
     { value: 0, label: 'Selecione…' },
     ...this.reference.categories().filter((c) => c.type === this.kind()).map((c) => ({ value: c.id, label: c.name })),
@@ -384,6 +432,9 @@ export class GroupForm implements OnInit {
     this.form.controls.accountId.valueChanges.subscribe((v) => {
       this.accountId.set(Number(v));
       this.accountNotice.set('');
+    });
+    this.form.controls.categoryId.valueChanges.subscribe((v) => {
+      this.categoryId.set(Number(v));
     });
     this.form.controls.kind.valueChanges.subscribe((v) => {
       this.kind.set(v);

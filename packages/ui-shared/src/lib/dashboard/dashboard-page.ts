@@ -1,8 +1,9 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { Balances, Dashboard, DashboardHistoryPoint } from '@gefinc/core-models';
-import { BalancesApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import type { Balances, BudgetsSummary, Dashboard, DashboardHistoryPoint } from '@gefinc/core-models';
+import { BalancesApi, BudgetsApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { budgetProgressWidth, budgetStatusLabel } from '../budgets/budget-status';
 import { BalancePanel } from '../balances/balance-panel';
 import { CardBars } from '../charts/card-bars';
 import { HistoryChart } from '../charts/history-chart';
@@ -269,6 +270,83 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
           }
         }
 
+        @if (budgets(); as bud) {
+          @if (bud.items.length > 0) {
+            <div class="gef-card space-y-3 p-4" data-testid="dashboard-budgets">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <h2 class="text-title-md font-semibold">Orçamentos do mês</h2>
+                  <span
+                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-caption font-semibold"
+                    [attr.data-status]="bud.status"
+                    [class.border-gefinc-primary/40]="bud.status === 'OK'"
+                    [class.text-gefinc-primary]="bud.status === 'OK'"
+                    [class.border-gefinc-warning/40]="bud.status === 'WARNING'"
+                    [class.text-gefinc-warning]="bud.status === 'WARNING'"
+                    [class.border-gefinc-danger/40]="bud.status === 'EXCEEDED'"
+                    [class.bg-gefinc-danger-soft]="bud.status === 'EXCEEDED'"
+                    [class.text-gefinc-danger]="bud.status === 'EXCEEDED'"
+                  >
+                    {{ formatPercent(bud.usagePercent) }} · {{ budgetLabel(bud.status) }}
+                  </span>
+                </div>
+                <a class="text-caption font-semibold text-gefinc-primary hover:underline" [routerLink]="paths.budgets ?? '/budgets'">
+                  Gerenciar
+                </a>
+              </div>
+
+              <div class="flex flex-wrap items-baseline justify-between gap-2 text-caption text-gefinc-muted">
+                <span>
+                  Gasto: <strong class="financial-value text-gefinc-text">{{ money(bud.totalSpent) }}</strong> de
+                  <span class="financial-value">{{ money(bud.totalBudgeted) }}</span>
+                </span>
+                @if (bud.totalRemaining.startsWith('-')) {
+                  <span class="font-semibold text-gefinc-danger">
+                    Excedido em {{ money(bud.totalRemaining.replace('-', '')) }}
+                  </span>
+                } @else {
+                  <span class="font-semibold text-gefinc-primary">
+                    Disponível: {{ money(bud.totalRemaining) }}
+                  </span>
+                }
+              </div>
+
+              <ul class="space-y-2.5">
+                @for (item of bud.items; track item.categoryId) {
+                  <li class="space-y-1" [attr.data-dashboard-budget]="item.categoryId">
+                    <div class="flex items-center justify-between gap-2 text-caption">
+                      <span class="flex min-w-0 items-center gap-2">
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full" [style.background]="item.colorHex" aria-hidden="true"></span>
+                        <span class="truncate font-medium">{{ item.categoryName }}</span>
+                      </span>
+                      <span class="shrink-0 financial-value">
+                        {{ money(item.spentAmount) }} / {{ money(item.limitAmount) }}
+                        <span
+                          class="ml-1 font-semibold"
+                          [class.text-gefinc-primary]="item.status === 'OK'"
+                          [class.text-gefinc-warning]="item.status === 'WARNING'"
+                          [class.text-gefinc-danger]="item.status === 'EXCEEDED'"
+                        >
+                          ({{ formatPercent(item.usagePercent) }})
+                        </span>
+                      </span>
+                    </div>
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-gefinc-border/60" aria-hidden="true">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        [style.width.%]="budgetBarWidth(item.usagePercent)"
+                        [class.bg-gefinc-primary-fill]="item.status === 'OK'"
+                        [class.bg-gefinc-warning]="item.status === 'WARNING'"
+                        [class.bg-gefinc-danger]="item.status === 'EXCEEDED'"
+                      ></div>
+                    </div>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+
         @if (hasHistoryData()) {
           <div class="gef-card space-y-3 p-4" data-testid="dashboard-history">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -311,6 +389,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
 export class DashboardPage {
   private readonly api = inject(DashboardApi);
   private readonly balancesApi = inject(BalancesApi);
+  private readonly budgetsApi = inject(BudgetsApi);
   private readonly notices = inject(NoticeService);
   private readonly reference = inject(ReferenceData);
   protected readonly holderView = inject(HolderViewService);
@@ -320,6 +399,7 @@ export class DashboardPage {
   protected readonly paths = inject(APP_PATHS);
 
   protected readonly month = signal(currentMonth());
+  protected readonly budgets = signal<BudgetsSummary | null>(null);
   protected readonly historyMonths = signal(DASHBOARD_HISTORY_MONTHS);
   protected readonly history = signal<DashboardHistoryPoint[]>([]);
   protected readonly hasHistoryData = computed(() =>
@@ -396,6 +476,10 @@ export class DashboardPage {
       this.holderView.effective();
       untracked(() => this.loadHistory());
     });
+    effect(() => {
+      this.month();
+      untracked(() => this.loadBudgets());
+    });
     // Operações pendentes enviadas (app móvel): recarrega o painel e o saldo com os valores atuais.
     effect(() => {
       if (this.notices.dataChangedCount() > 0) {
@@ -403,6 +487,7 @@ export class DashboardPage {
           this.load();
           this.loadBalances();
           this.loadHistory();
+          this.loadBudgets();
         });
       }
     });
@@ -466,6 +551,21 @@ export class DashboardPage {
   /** Receitas do mês que ainda não foram recebidas. */
   protected toReceive(d: Dashboard): string {
     return fromCents(toCents(d.totalIncome) - toCents(d.totalReceived));
+  }
+
+  protected loadBudgets(): void {
+    this.budgetsApi.get(this.month()).subscribe({
+      next: (summary) => this.budgets.set(summary),
+      error: () => this.budgets.set(null),
+    });
+  }
+
+  protected budgetLabel(status: BudgetsSummary['status']): string {
+    return budgetStatusLabel(status);
+  }
+
+  protected budgetBarWidth(pct: number): number {
+    return budgetProgressWidth(pct);
   }
 
   protected loadHistory(): void {

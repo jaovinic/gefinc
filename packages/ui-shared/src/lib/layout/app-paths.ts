@@ -4,9 +4,10 @@ import { InjectionToken } from '@angular/core';
 export interface AppPaths {
   transactions: string;
   accounts: string;
+  budgets?: string;
 }
 
 export const APP_PATHS = new InjectionToken<AppPaths>('APP_PATHS', {
   providedIn: 'root',
-  factory: () => ({ transactions: '/transactions', accounts: '/accounts' }),
+  factory: () => ({ transactions: '/transactions', accounts: '/accounts', budgets: '/budgets' }),
 });

@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.category;
 
+import com.jvtech.gefinc.budget.CategoryBudgetRepository;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.transaction.TransactionGroupRepository;
@@ -18,14 +19,17 @@ public class CategoryService {
   private final CategoryRepository categories;
   private final TransactionRepository transactions;
   private final TransactionGroupRepository groups;
+  private final CategoryBudgetRepository budgets;
 
   public CategoryService(
       CategoryRepository categories,
       TransactionRepository transactions,
-      TransactionGroupRepository groups) {
+      TransactionGroupRepository groups,
+      CategoryBudgetRepository budgets) {
     this.categories = categories;
     this.transactions = transactions;
     this.groups = groups;
+    this.budgets = budgets;
   }
 
   @Transactional(readOnly = true)
@@ -90,6 +94,7 @@ public class CategoryService {
           .with("groupCount", usage.groupCount());
     }
     try {
+      budgets.deleteByUserIdAndCategoryId(userId, id);
       categories.delete(category);
       categories.flush();
     } catch (DataIntegrityViolationException e) {

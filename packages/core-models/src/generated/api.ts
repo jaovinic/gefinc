@@ -2913,6 +2913,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumo e acompanhamento dos orçamentos mensais por categoria
+         * @description Retorna os tetos de gasto ativos no mês informado (sobrescrita mensal tem prioridade sobre o
+         *     orçamento recorrente padrão), o total gasto em despesas naquele mês e o estado de cada categoria
+         *     (`OK` < 80%, `WARNING` 80%–99%, `EXCEEDED` >= 100%).
+         */
+        get: {
+            parameters: {
+                query: {
+                    month: components["schemas"]["Month"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Resumo e lista de orçamentos do mês */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BudgetsSummary"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budgets/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                categoryId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Define ou atualiza o orçamento mensal de uma categoria de despesa
+         * @description Quando `referenceMonth` é nulo ou omitido, grava o orçamento recorrente padrão da categoria.
+         *     Quando informado (`YYYY-MM`), grava uma sobrescrita pontual para aquele mês. Apenas categorias
+         *     do tipo `EXPENSE` pertencentes ao usuário aceitam orçamento.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Mês de referência para o cálculo de gasto retornado (padrão: referenceMonth ou mês atual). */
+                    month?: components["schemas"]["Month"];
+                };
+                header?: never;
+                path: {
+                    categoryId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CategoryBudgetInput"];
+                };
+            };
+            responses: {
+                /** @description Orçamento salvo com o consumo calculado para o mês */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CategoryBudgetItem"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        post?: never;
+        /**
+         * Remove o orçamento padrão ou o ajuste de um mês específico
+         * @description Sem `month`, remove o orçamento recorrente padrão da categoria. Com `month=YYYY-MM`, remove
+         *     apenas a sobrescrita daquele mês (voltando a valer o padrão, se existir).
+         */
+        delete: {
+            parameters: {
+                query?: {
+                    month?: components["schemas"]["Month"];
+                };
+                header?: never;
+                path: {
+                    categoryId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removido */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transaction-groups": {
         parameters: {
             query?: never;
@@ -4925,6 +5053,40 @@ export interface components {
             name: string;
             type: components["schemas"]["CategoryType"];
             colorHex: string;
+        };
+        /** @enum {string} */
+        BudgetStatus: "OK" | "WARNING" | "EXCEEDED";
+        /** @enum {string} */
+        BudgetScope: "DEFAULT" | "MONTHLY";
+        CategoryBudgetInput: {
+            /** @description Limite mensal de gasto (maior que zero) */
+            limitAmount: components["schemas"]["Money"];
+            /** @description Mês específico (`YYYY-MM`) para override pontual, ou `null` para orçamento padrão recorrente */
+            referenceMonth?: components["schemas"]["Month"] | null;
+        };
+        CategoryBudgetItem: {
+            /** Format: int64 */
+            categoryId: number;
+            categoryName: string;
+            colorHex: string;
+            limitAmount: components["schemas"]["Money"];
+            spentAmount: components["schemas"]["Money"];
+            remainingAmount: components["schemas"]["Money"];
+            usagePercent: number;
+            status: components["schemas"]["BudgetStatus"];
+            scope: components["schemas"]["BudgetScope"];
+            hasDefault: boolean;
+            defaultLimitAmount?: components["schemas"]["Money"] | null;
+            referenceMonth?: components["schemas"]["Month"] | null;
+        };
+        BudgetsSummary: {
+            month: components["schemas"]["Month"];
+            totalBudgeted: components["schemas"]["Money"];
+            totalSpent: components["schemas"]["Money"];
+            totalRemaining: components["schemas"]["Money"];
+            usagePercent: number;
+            status: components["schemas"]["BudgetStatus"];
+            items: components["schemas"]["CategoryBudgetItem"][];
         };
         TransactionGroupInput: {
             description: string;

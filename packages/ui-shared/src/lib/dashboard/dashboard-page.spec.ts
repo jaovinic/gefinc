@@ -114,6 +114,9 @@ describe('DashboardPage', () => {
   afterEach(() => {
     const http = TestBed.inject(HttpTestingController);
     http.match((r) => r.url === `${API}/dashboard/history`).forEach((r) => r.flush([]));
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month, totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
     http.verify();
   });
 

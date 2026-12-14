@@ -24,7 +24,13 @@ describe('GroupForm', () => {
     fixture.detectChanges();
   }
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   const categoryError = (root: HTMLElement) =>
     Array.from(root.querySelectorAll<HTMLElement>('.gef-field-error')).find((p) => p.textContent?.includes('Escolha a categoria.'));
@@ -274,7 +280,13 @@ describe('GroupForm parcelado', () => {
     return { ...ctx, fixture, el };
   }
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('mostra a quantidade de parcelas e a prévia com vencimentos pela fatura do cartão', async () => {
     const { el, fixture } = await setupInstallment();
@@ -345,7 +357,13 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
     fixture.detectChanges();
   };
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('só mostra o par de botões de modo quando o tipo é Parcelado, com o total como padrão', async () => {
     const { el, fixture } = await setupInstallment();
@@ -636,7 +654,13 @@ describe('GroupForm - falha de conexão e toque duplo', () => {
   }
   const submitForm = (el: HTMLElement) => (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('sem conexão ao salvar avisa e mantém tudo o que foi digitado para tentar de novo', async () => {
     const { http, el, fixture } = await setup();
@@ -661,7 +685,13 @@ describe('GroupForm - falha de conexão e toque duplo', () => {
 });
 
 describe('GroupForm - preenchimento inicial (corrigir uma operação recusada)', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('abre com os dados informados, que o usuário pode ajustar antes de enviar', async () => {
     const ctx = configureHttpTesting();
@@ -714,7 +744,13 @@ describe('GroupForm - receita entra na conta', () => {
     return ids;
   };
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('o seletor de conta da receita não lista cartões; o da despesa lista', async () => {
     const { el, fixture } = await setup();
@@ -881,7 +917,13 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
     fixture.detectChanges();
   }
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
     const submit = (el: HTMLElement) => (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     const toggle = (el: HTMLElement) => el.querySelector('#payNow') as HTMLInputElement | null;

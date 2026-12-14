@@ -40,6 +40,7 @@ export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   accounts: [p('M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l2-3h11M16 14h2')],
   transfer: [p('M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4')],
   tag: [p('M3 12V4h8l10 10-8 8zM7.5 8.5h.01')],
+  target: [p('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z')],
   user: [p('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0')],
   users: [p('M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.3a4 4 0 0 1 0 7.4M18 14.5A7 7 0 0 1 22 21')],
   audit: [p('M7 3h8l4 4v14H7zM15 3v4h4M10 11h6M10 15h4M9 18l1.5 1.5L13 17')],

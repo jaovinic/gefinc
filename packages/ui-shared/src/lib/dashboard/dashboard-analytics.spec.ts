@@ -54,7 +54,13 @@ describe('DashboardPage — comparativo, comprometimento e histórico', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
   });
 
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month, totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.verify();
+  });
 
   it('exibe deltas nos KPIs, card de comprometimento de renda e gráfico histórico de 6/12 meses', () => {
     const { http, flushReference } = configureHttpTesting();
