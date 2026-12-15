@@ -65,4 +65,11 @@ public class GoalController {
       @PathVariable("goalId") long goalId, @Valid @RequestBody GoalContributionInput body) {
     return service.addContribution(CurrentUser.id(), goalId, body);
   }
+
+  @DeleteMapping("/{goalId}/contributions/{contributionId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeContribution(
+      @PathVariable("goalId") long goalId, @PathVariable("contributionId") long contributionId) {
+    service.removeContribution(CurrentUser.id(), goalId, contributionId);
+  }
 }

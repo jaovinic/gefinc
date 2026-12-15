@@ -10,9 +10,9 @@ Aplicadas em `packages/core-models/openapi/gefinc.openapi.yaml`, com `src/genera
 | `POST /goals` | sem `linkedAccountId` (se vier de cliente antigo, é ignorado); `initialAmount` é o único valor sem conta; `targetDate` anterior a hoje: erro no campo | `201`, `422` |
 | `PATCH /goals/{goalId}` | sem `linkedAccountId`/`clearLinkedAccount` (ignorados); `targetDate` **alterado** para antes de hoje: erro; `status` `COMPLETED`/`ARCHIVED` desliga o automático | `200`, `404`, `409 STALE_VERSION`, `422` |
 | `DELETE /goals/{goalId}` | exclusão lógica; exige total zero | `204`, `404`, `409 GOAL_HAS_BALANCE` |
-| `POST /goals/{goalId}/contributions` | `accountId` obrigatório; `contributionDate` opcional e, se vier, igual a hoje; `transferAccountId` removido (se vier de cliente antigo, é ignorado); nunca cria transferência; uma movimentação por requisição | `201`, `404`, `409 INSUFFICIENT_BALANCE` (só aporte), `409 ACCOUNT_INACTIVE`, `422` |
+| `POST /goals/{goalId}/contributions` | `accountId` obrigatório; `contributionDate` opcional e, se vier, igual a hoje; `transferAccountId` removido (se vier de cliente antigo, é ignorado); nunca cria transferência; uma movimentação por requisição | `201`, `404`, `409 INSUFFICIENT_BALANCE` (só aporte), `422 ACCOUNT_INACTIVE` (e demais `422`) |
 | `DELETE /goals/{goalId}/contributions/{contributionId}` | **novo**; desfaz a movimentação (devolve o aporte à conta de origem; um resgate é debitado da conta de destino), em qualquer status da meta | `204`, `404`, `409 INSUFFICIENT_BALANCE` |
-| `PUT /goals/{goalId}/auto-contribution` | **novo**; cria ou substitui; executa na hora se hoje for ocorrência; `active=true` em meta não ativa é recusado | `200 Goal`, `404`, `409 STALE_VERSION`, `409 ACCOUNT_INACTIVE`, `422` |
+| `PUT /goals/{goalId}/auto-contribution` | **novo**; cria ou substitui; executa na hora se hoje for ocorrência; `active=true` em meta não ativa é recusado | `200 Goal`, `404`, `409 STALE_VERSION`, `422 ACCOUNT_INACTIVE` (e demais `422`) |
 | `DELETE /goals/{goalId}/auto-contribution` | **novo**; remove a agenda, em qualquer status da meta | `204`, `404` |
 | `DELETE /accounts/{id}` | recusa conta que já movimentou meta | `409 ACCOUNT_IN_USE` |
 | `GET /cashflow` | cada mês acrescenta `goalDeposits` e `goalWithdrawals` | `200` |

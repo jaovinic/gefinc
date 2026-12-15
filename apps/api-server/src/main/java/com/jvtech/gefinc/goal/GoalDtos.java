@@ -31,7 +31,6 @@ public final class GoalDtos {
           @Digits(integer = 17, fraction = 2, message = "Valor inválido.")
           BigDecimal initialAmount,
       LocalDate targetDate,
-      Long linkedAccountId,
       AccountIcon icon,
       @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Cor inválida. Use o formato #RRGGBB.")
           String colorHex) {
@@ -49,8 +48,6 @@ public final class GoalDtos {
           BigDecimal targetAmount,
       LocalDate targetDate,
       Boolean clearTargetDate,
-      Long linkedAccountId,
-      Boolean clearLinkedAccount,
       AccountIcon icon,
       @Pattern(regexp = "^(#[0-9A-Fa-f]{6})?$", message = "Cor inválida. Use o formato #RRGGBB.")
           String colorHex,
@@ -61,14 +58,20 @@ public final class GoalDtos {
     }
   }
 
+  /**
+   * Aporte (valor positivo) ou resgate (negativo). A conta é obrigatória, mas validada no serviço
+   * para que um aplicativo antigo, que não a envia, receba a mensagem pedindo a atualização. A data
+   * é opcional e, se vier, precisa ser hoje; campos antigos ({@code transferAccountId}) são
+   * ignorados.
+   */
   public record GoalContributionInput(
       @NotNull(message = "Informe o valor.")
           @Digits(integer = 17, fraction = 2, message = "Valor inválido.")
           BigDecimal amount,
-      @NotNull(message = "Informe a data.") LocalDate contributionDate,
+      Long accountId,
+      LocalDate contributionDate,
       @NoNul @Size(max = 120, message = "A observação deve ter no máximo 120 caracteres.")
-          String note,
-      Long transferAccountId) {
+          String note) {
     @Override
     public String toString() {
       return "GoalContributionInput[REDACTED]";
@@ -83,15 +86,13 @@ public final class GoalDtos {
       BigDecimal remainingAmount,
       double progressPercent,
       LocalDate targetDate,
-      Long linkedAccountId,
-      String linkedAccountName,
-      Boolean linkedAccountIncludeInBalance,
       AccountIcon icon,
       String colorHex,
       GoalStatus status,
       Integer monthsRemaining,
       BigDecimal suggestedMonthlyContribution,
       GoalPaceStatus paceStatus,
+      BigDecimal externalAmount,
       long version,
       Instant createdAt) {
     @Override
@@ -119,7 +120,10 @@ public final class GoalDtos {
       BigDecimal amount,
       LocalDate contributionDate,
       String note,
-      Long transferId,
+      Long accountId,
+      String accountName,
+      GoalFunding funding,
+      GoalContributionOrigin origin,
       Instant createdAt) {
     @Override
     public String toString() {

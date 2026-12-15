@@ -30,7 +30,7 @@ Restrições e índices:
 - `ck_gc_funding_account`: `(funding = 'EXTERNAL') = (account_id IS NULL)`.
 - `ck_gc_origin_funding`: liga `origin` a `funding`: `origin IN ('MANUAL','AUTOMATIC')` ⇒ `funding = 'ACCOUNT'`;
   `origin IN ('INITIAL','LEGACY')` ⇒ `funding = 'EXTERNAL'`; e `origin = 'AUTOMATIC'` ⇒ `amount > 0` (o automático só aporta).
-- `ix_gc_user_account_date`: `(user_id, account_id, contribution_date) WHERE account_id IS NOT NULL`.
+- `ix_gc_user_account_date`: `(user_id, account_id, contribution_date) WHERE funding = 'ACCOUNT'`.
 - `uq_gc_id_user`: `UNIQUE (id, user_id)` (criada na V29, alvo da FK das execuções).
 
 `amount` mantém `ck_gc_amount` (`<> 0`).

@@ -70,6 +70,14 @@ class ErrorCodeTest {
   }
 
   @Test
+  void codigosDeMetaSaoConflitosComTituloProprio() {
+    assertThat(ErrorCode.INSUFFICIENT_BALANCE.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(ErrorCode.INSUFFICIENT_BALANCE.title()).isEqualTo("Saldo insuficiente");
+    assertThat(ErrorCode.GOAL_HAS_BALANCE.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(ErrorCode.GOAL_HAS_BALANCE.title()).isEqualTo("Meta com saldo");
+  }
+
+  @Test
   void codigosAntigosMantemStatus() {
     assertThat(ErrorCode.ACCOUNT_DELETION_PENDING.status()).isEqualTo(HttpStatus.LOCKED);
     assertThat(ErrorCode.TOO_MANY_REQUESTS.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);

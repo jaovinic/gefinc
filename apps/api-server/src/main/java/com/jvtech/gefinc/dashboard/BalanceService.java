@@ -6,7 +6,9 @@ import com.jvtech.gefinc.account.AccountRepository;
 import com.jvtech.gefinc.account.AccountType;
 import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
+import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.dashboard.CashflowService.DailyMovement;
+import com.jvtech.gefinc.goal.GoalContributionRepository;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
 import com.jvtech.gefinc.transaction.IncomeSettlement;
 import com.jvtech.gefinc.transaction.TransactionStatus;
@@ -31,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
  * vinculados (despesas de cartão pagas individualmente e pagamentos de fatura), mais as
  * transferências recebidas e menos as enviadas, com data até hoje (transferência de data futura só
  * conta a partir dela). A transferência entre duas contas move saldo sem alterar a soma das duas.
+ * Aportes em metas debitam a conta de origem e resgates a creditam (razão {@code
+ * goal_contributions} com financiamento de conta); o valor guardado em meta não soma no saldo.
  * Itens quitados por pagamento de fatura não entram de novo; receita legada em cartão é ignorada.
  * Saídas de cartão sem conta vinculada não debitam conta alguma e aparecem à parte. Todas as contas
  * voltam com o saldo real e as flags {@code active} e {@code includeInBalance}, mas o total soma
@@ -85,6 +89,7 @@ public class BalanceService {
   private final AccountRepository accounts;
   private final InvoicePaymentRepository payments;
   private final TransferRepository transfers;
+  private final GoalContributionRepository goalContributions;
   private final IncomeSettlement incomeSettlement;
   private final Clock clock;
 
@@ -92,11 +97,13 @@ public class BalanceService {
       AccountRepository accounts,
       InvoicePaymentRepository payments,
       TransferRepository transfers,
+      GoalContributionRepository goalContributions,
       IncomeSettlement incomeSettlement,
       Clock clock) {
     this.accounts = accounts;
     this.payments = payments;
     this.transfers = transfers;
+    this.goalContributions = goalContributions;
     this.incomeSettlement = incomeSettlement;
     this.clock = clock;
   }
@@ -110,6 +117,20 @@ public class BalanceService {
   public Balances balances(long userId, HolderType holderType) {
     incomeSettlement.settleDue(userId);
     return balancesAsOf(userId, holderType, LocalDate.now(clock));
+  }
+
+  /**
+   * Saldo realizado de hoje de uma conta (sem pendências nem datas futuras), <b>sem</b> liquidar
+   * receitas: quem chama já fez {@code settleDue} antes de carregar entidades e travar linhas.
+   * Serve às operações de meta, que verificam o saldo com a conta travada.
+   */
+  @Transactional
+  public BigDecimal balanceOfToday(long userId, long accountId) {
+    return balancesAsOf(userId, null, LocalDate.now(clock)).accounts().stream()
+        .filter(a -> a.accountId() == accountId)
+        .map(AccountBalance::balance)
+        .findFirst()
+        .orElseThrow(() -> ApiException.notFound("Conta não encontrada."));
   }
 
   /**
@@ -150,6 +171,19 @@ public class BalanceService {
       if (fromIncluded != toIncluded) {
         BigDecimal amount = (BigDecimal) row[3];
         post(days, (LocalDate) row[2], toIncluded ? amount : amount.negate());
+      }
+    }
+    for (Object[] row : goalContributions.sumsByAccountAndDay(userId, first, last)) {
+      if (included.contains((Long) row[0])) {
+        BigDecimal deposits = (BigDecimal) row[2];
+        BigDecimal withdrawals = (BigDecimal) row[3];
+        // Aporte é saída e resgate é entrada, sem compensar um ao outro no mesmo dia.
+        if (deposits.signum() > 0) {
+          post(days, (LocalDate) row[1], deposits.negate());
+        }
+        if (withdrawals.signum() < 0) {
+          post(days, (LocalDate) row[1], withdrawals.negate());
+        }
       }
     }
     return new Realized(start.total(), days);
@@ -194,6 +228,12 @@ public class BalanceService {
     for (Object[] row : payments.sumsPaidUntil(userId, asOf)) {
       Account card = byId.get((Long) row[0]);
       unlinked = debitCard(balance, card, (BigDecimal) row[1], unlinked, holderType, byId);
+    }
+    // Aporte (positivo) debita a conta e resgate (negativo) a credita; só contas de saldo têm
+    // linha.
+    for (Object[] row : goalContributions.sumsByAccountUntil(userId, asOf)) {
+      balance.computeIfPresent(
+          (Long) row[0], (id, current) -> current.subtract((BigDecimal) row[1]));
     }
 
     List<AccountBalance> list =

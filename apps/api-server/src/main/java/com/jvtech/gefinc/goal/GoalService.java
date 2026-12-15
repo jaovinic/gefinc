@@ -12,8 +12,6 @@ import com.jvtech.gefinc.goal.GoalDtos.GoalInput;
 import com.jvtech.gefinc.goal.GoalDtos.GoalPatch;
 import com.jvtech.gefinc.goal.GoalDtos.GoalResponse;
 import com.jvtech.gefinc.goal.GoalDtos.GoalsSummaryResponse;
-import com.jvtech.gefinc.transfer.TransferDtos.TransferInput;
-import com.jvtech.gefinc.transfer.TransferService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,9 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,30 +27,35 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class GoalService {
 
-  private static final String GOAL_NOT_FOUND = "Meta não encontrada.";
-  private static final String ACCOUNT_NOT_FOUND = "Conta não encontrada.";
+  private static final String GOAL_NOT_FOUND = GoalLedger.GOAL_NOT_FOUND;
   private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
   private static final LocalDate MAX_DATE = LocalDate.of(2200, 12, 31);
   private static final String DATE_RANGE_MESSAGE = "A data deve estar entre os anos 1900 e 2200.";
-  private static final int MAX_TRANSFER_DESCRIPTION_LENGTH = 120;
   private static final int DASHBOARD_TOP_LIMIT = 3;
+
+  /**
+   * Total da meta e a parte dele que nunca saiu de uma conta (saldo inicial ainda não resgatado).
+   */
+  private record GoalTotals(BigDecimal current, BigDecimal external) {
+    static final GoalTotals ZERO = new GoalTotals(BigDecimal.ZERO, BigDecimal.ZERO);
+  }
 
   private final FinancialGoalRepository goals;
   private final GoalContributionRepository contributions;
   private final AccountRepository accounts;
-  private final TransferService transferService;
+  private final GoalLedger ledger;
   private final Clock clock;
 
   GoalService(
       FinancialGoalRepository goals,
       GoalContributionRepository contributions,
       AccountRepository accounts,
-      TransferService transferService,
+      GoalLedger ledger,
       Clock clock) {
     this.goals = goals;
     this.contributions = contributions;
     this.accounts = accounts;
-    this.transferService = transferService;
+    this.ledger = ledger;
     this.clock = clock;
   }
 
@@ -73,8 +73,7 @@ public class GoalService {
     }
 
     List<Long> allIds = allGoals.stream().map(FinancialGoal::getId).toList();
-    Map<Long, BigDecimal> sumsByGoal = loadSums(userId, allIds);
-    Map<Long, Account> linkedAccounts = loadLinkedAccounts(userId, allGoals);
+    Map<Long, GoalTotals> totalsByGoal = loadTotals(userId, allIds);
     LocalDate today = LocalDate.now(clock);
 
     int activeCount = 0;
@@ -84,11 +83,11 @@ public class GoalService {
     List<GoalResponse> items = new java.util.ArrayList<>();
 
     for (FinancialGoal goal : allGoals) {
-      BigDecimal current = sumsByGoal.getOrDefault(goal.getId(), BigDecimal.ZERO);
+      GoalTotals totals = totalsByGoal.getOrDefault(goal.getId(), GoalTotals.ZERO);
       GoalCalculator.Projection projection =
           GoalCalculator.project(
               goal.getTargetAmount(),
-              current,
+              totals.current(),
               goal.getTargetDate(),
               goal.getStatus(),
               goal.getCreatedAt(),
@@ -100,11 +99,7 @@ public class GoalService {
         totalRemaining = totalRemaining.add(projection.remainingAmount());
       }
       if (statusFilter == null || goal.getStatus() == statusFilter) {
-        Account linked =
-            goal.getLinkedAccountId() == null
-                ? null
-                : linkedAccounts.get(goal.getLinkedAccountId());
-        items.add(toResponse(goal, projection, linked));
+        items.add(toResponse(goal, projection, totals.external()));
       }
     }
 
@@ -120,13 +115,11 @@ public class GoalService {
   @Transactional
   public GoalResponse create(long userId, GoalInput input) {
     String name = requireName(input.name());
+    LocalDate today = LocalDate.now(clock);
     if (input.targetDate() != null) {
       validateDate(input.targetDate(), "targetDate");
+      requireNotPast(input.targetDate(), today);
     }
-    Account linked =
-        input.linkedAccountId() == null
-            ? null
-            : requireEligibleLinkedAccount(userId, input.linkedAccountId());
     String colorHex = normalizeColor(input.colorHex());
     Instant now = clock.instant();
 
@@ -137,11 +130,11 @@ public class GoalService {
                 name,
                 input.targetAmount(),
                 input.targetDate(),
-                input.linkedAccountId(),
                 input.icon(),
                 colorHex,
                 now));
 
+    // O saldo inicial é o único valor que entra na meta sem sair de uma conta.
     BigDecimal current = BigDecimal.ZERO;
     if (input.initialAmount() != null && input.initialAmount().signum() > 0) {
       contributions.saveAndFlush(
@@ -149,9 +142,11 @@ public class GoalService {
               goal.getId(),
               userId,
               input.initialAmount(),
-              LocalDate.now(clock),
+              today,
               "Saldo inicial",
+              GoalFunding.EXTERNAL,
               null,
+              GoalContributionOrigin.INITIAL,
               now));
       current = input.initialAmount();
     }
@@ -163,15 +158,15 @@ public class GoalService {
             goal.getTargetDate(),
             goal.getStatus(),
             goal.getCreatedAt(),
-            LocalDate.now(clock));
-    return toResponse(goal, projection, linked);
+            today);
+    return toResponse(goal, projection, GoalCalculator.scale(current));
   }
 
   @Transactional
   public GoalResponse patch(long userId, long goalId, GoalPatch input) {
     FinancialGoal goal =
         goals
-            .findByIdAndUserId(goalId, userId)
+            .findForUpdate(goalId, userId)
             .orElseThrow(() -> ApiException.notFound(GOAL_NOT_FOUND));
     if (goal.getVersion() != input.version()) {
       throw new ApiException(
@@ -180,6 +175,7 @@ public class GoalService {
     }
 
     Instant now = clock.instant();
+    LocalDate today = LocalDate.now(clock);
     if (input.name() != null) {
       goal.rename(requireName(input.name()), now);
     }
@@ -190,17 +186,11 @@ public class GoalService {
       goal.changeTargetDate(null, now);
     } else if (input.targetDate() != null) {
       validateDate(input.targetDate(), "targetDate");
-      goal.changeTargetDate(input.targetDate(), now);
-    }
-
-    Account linked = null;
-    if (Boolean.TRUE.equals(input.clearLinkedAccount())) {
-      goal.changeLinkedAccount(null, now);
-    } else if (input.linkedAccountId() != null) {
-      if (!Objects.equals(input.linkedAccountId(), goal.getLinkedAccountId())) {
-        linked = requireEligibleLinkedAccount(userId, input.linkedAccountId());
-        goal.changeLinkedAccount(input.linkedAccountId(), now);
+      // A tela reenvia o prazo em toda edição: só um prazo alterado precisa ser de hoje em diante.
+      if (!input.targetDate().equals(goal.getTargetDate())) {
+        requireNotPast(input.targetDate(), today);
       }
+      goal.changeTargetDate(input.targetDate(), now);
     }
 
     if (input.icon() != null) {
@@ -214,29 +204,42 @@ public class GoalService {
     }
 
     FinancialGoal saved = goals.saveAndFlush(goal);
-    if (linked == null && saved.getLinkedAccountId() != null) {
-      linked = accounts.findByIdAndUserId(saved.getLinkedAccountId(), userId).orElse(null);
-    }
-    BigDecimal current = contributions.sumByGoal(userId, saved.getId());
+    GoalTotals totals =
+        loadTotals(userId, List.of(saved.getId())).getOrDefault(saved.getId(), GoalTotals.ZERO);
     GoalCalculator.Projection projection =
         GoalCalculator.project(
             saved.getTargetAmount(),
-            current,
+            totals.current(),
             saved.getTargetDate(),
             saved.getStatus(),
             saved.getCreatedAt(),
-            LocalDate.now(clock));
-    return toResponse(saved, projection, linked);
+            today);
+    return toResponse(saved, projection, totals.external());
   }
 
+  /**
+   * Exclusão lógica: só uma meta zerada. O histórico de saldos permanece (as movimentações ficam na
+   * razão), por isso o dinheiro precisa ser resgatado antes.
+   */
   @Transactional
   public void delete(long userId, long goalId) {
     FinancialGoal goal =
         goals
-            .findByIdAndUserId(goalId, userId)
+            .findForUpdate(goalId, userId)
             .orElseThrow(() -> ApiException.notFound(GOAL_NOT_FOUND));
-    goals.delete(goal);
-    goals.flush();
+    BigDecimal current = contributions.sumByGoal(userId, goalId);
+    if (current.signum() != 0) {
+      String advice =
+          goal.getStatus() == GoalStatus.ACTIVE
+              ? "Resgate o valor antes de excluí-la."
+              : "Reative a meta, resgate o valor e então exclua.";
+      throw new ApiException(
+              ErrorCode.GOAL_HAS_BALANCE,
+              "Esta meta ainda tem " + GoalLedger.formatMoney(current) + " guardados. " + advice)
+          .with("currentAmount", GoalCalculator.scale(current).toPlainString());
+    }
+    goal.markDeleted(clock.instant());
+    goals.saveAndFlush(goal);
   }
 
   @Transactional(readOnly = true)
@@ -244,77 +247,28 @@ public class GoalService {
     if (goals.findByIdAndUserId(goalId, userId).isEmpty()) {
       throw ApiException.notFound(GOAL_NOT_FOUND);
     }
-    return contributions.findAllOfGoal(userId, goalId).stream()
-        .map(GoalService::toContributionResponse)
+    List<GoalContribution> list = contributions.findAllOfGoal(userId, goalId);
+    Map<Long, String> names =
+        list.stream().anyMatch(c -> c.getAccountId() != null)
+            ? accounts.findAllOfUser(userId).stream()
+                .collect(Collectors.toMap(Account::getId, Account::getName))
+            : Map.of();
+    return list.stream()
+        .map(
+            c ->
+                toContributionResponse(
+                    c, c.getAccountId() == null ? null : names.get(c.getAccountId())))
         .toList();
   }
 
-  @Transactional
   public GoalContributionResponse addContribution(
       long userId, long goalId, GoalContributionInput input) {
-    FinancialGoal goal =
-        goals
-            .findForUpdate(goalId, userId)
-            .orElseThrow(() -> ApiException.notFound(GOAL_NOT_FOUND));
+    GoalLedger.Posted posted = ledger.contribute(userId, goalId, input);
+    return toContributionResponse(posted.contribution(), posted.accountName());
+  }
 
-    if (goal.getStatus() != GoalStatus.ACTIVE) {
-      throw ApiException.validation("Apenas metas ativas aceitam aportes ou resgates.");
-    }
-    if (input.amount().signum() == 0) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError("amount", "O valor deve ser diferente de zero.");
-    }
-    validateDate(input.contributionDate(), "contributionDate");
-
-    BigDecimal current = contributions.sumByGoal(userId, goalId);
-    if (current.add(input.amount()).signum() < 0) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError("amount", "O resgate não pode exceder o saldo acumulado da meta.");
-    }
-
-    Long transferId = null;
-    if (input.transferAccountId() != null) {
-      Long linkedAccountId = goal.getLinkedAccountId();
-      if (linkedAccountId == null) {
-        throw ApiException.validation("Há campos inválidos.")
-            .withFieldError(
-                "transferAccountId",
-                "Vincule uma conta de reserva à meta para gerar transferência automática.");
-      }
-      if (linkedAccountId.equals(input.transferAccountId())) {
-        throw ApiException.validation("Há campos inválidos.")
-            .withFieldError(
-                "transferAccountId",
-                "Escolha uma conta diferente da conta de reserva vinculada à meta.");
-      }
-      boolean isDeposit = input.amount().signum() > 0;
-      long fromId = isDeposit ? input.transferAccountId() : linkedAccountId;
-      long toId = isDeposit ? linkedAccountId : input.transferAccountId();
-      String prefix = isDeposit ? "Aporte: " : "Resgate: ";
-      String description = truncate(prefix + goal.getName(), MAX_TRANSFER_DESCRIPTION_LENGTH);
-      transferId =
-          transferService
-              .create(
-                  userId,
-                  new TransferInput(
-                      fromId, toId, input.amount().abs(), input.contributionDate(), description))
-              .id();
-    }
-
-    Instant now = clock.instant();
-    GoalContribution saved =
-        contributions.saveAndFlush(
-            new GoalContribution(
-                goalId,
-                userId,
-                input.amount(),
-                input.contributionDate(),
-                normalizeNote(input.note()),
-                transferId,
-                now));
-    goal.touch(now);
-    goals.save(goal);
-    return toContributionResponse(saved);
+  public void removeContribution(long userId, long goalId, long contributionId) {
+    ledger.remove(userId, goalId, contributionId);
   }
 
   /** Resumo leve das metas ativas para o painel (no máximo 2 consultas simples). */
@@ -331,7 +285,7 @@ public class GoalService {
     }
 
     List<Long> ids = active.stream().map(FinancialGoal::getId).toList();
-    Map<Long, BigDecimal> sumsByGoal = loadSums(userId, ids);
+    Map<Long, GoalTotals> totalsByGoal = loadTotals(userId, ids);
     LocalDate today = LocalDate.now(clock);
 
     BigDecimal totalTarget = BigDecimal.ZERO;
@@ -339,7 +293,7 @@ public class GoalService {
     List<DashboardGoalItem> topGoals = new java.util.ArrayList<>(DASHBOARD_TOP_LIMIT);
 
     for (FinancialGoal goal : active) {
-      BigDecimal current = sumsByGoal.getOrDefault(goal.getId(), BigDecimal.ZERO);
+      BigDecimal current = totalsByGoal.getOrDefault(goal.getId(), GoalTotals.ZERO).current();
       GoalCalculator.Projection projection =
           GoalCalculator.project(
               goal.getTargetAmount(),
@@ -373,48 +327,20 @@ public class GoalService {
         topGoals);
   }
 
-  private Map<Long, BigDecimal> loadSums(long userId, List<Long> goalIds) {
-    Map<Long, BigDecimal> sums = new HashMap<>();
+  /**
+   * Total de cada meta e o saldo inicial ainda não resgatado: {@code max(0, Σ externas positivas +
+   * Σ resgates)}, porque os resgates consomem primeiro o saldo inicial. Sem ordem e sem estado.
+   */
+  private Map<Long, GoalTotals> loadTotals(long userId, List<Long> goalIds) {
+    Map<Long, GoalTotals> totals = new HashMap<>();
     if (goalIds.isEmpty()) {
-      return sums;
+      return totals;
     }
-    for (Object[] row : contributions.sumByGoalIds(userId, goalIds)) {
-      sums.put((Long) row[0], (BigDecimal) row[1]);
+    for (Object[] row : contributions.totalsByGoalIds(userId, goalIds)) {
+      BigDecimal external = ((BigDecimal) row[2]).add((BigDecimal) row[3]).max(BigDecimal.ZERO);
+      totals.put((Long) row[0], new GoalTotals((BigDecimal) row[1], external));
     }
-    return sums;
-  }
-
-  private Map<Long, Account> loadLinkedAccounts(long userId, List<FinancialGoal> list) {
-    Set<Long> accountIds =
-        list.stream()
-            .map(FinancialGoal::getLinkedAccountId)
-            .filter(Objects::nonNull)
-            .collect(Collectors.toSet());
-    if (accountIds.isEmpty()) {
-      return Map.of();
-    }
-    return accounts.findAllOfUser(userId).stream()
-        .filter(a -> accountIds.contains(a.getId()))
-        .collect(Collectors.toMap(Account::getId, Function.identity()));
-  }
-
-  private Account requireEligibleLinkedAccount(long userId, long accountId) {
-    Account account =
-        accounts
-            .findByIdAndUserId(accountId, userId)
-            .orElseThrow(() -> ApiException.notFound(ACCOUNT_NOT_FOUND));
-    if (!account.holdsBalance()) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError(
-              "linkedAccountId",
-              "Apenas contas bancárias ou em dinheiro podem ser vinculadas a uma meta.");
-    }
-    if (!account.isActive()) {
-      String message = "A conta selecionada está inativa.";
-      throw new ApiException(ErrorCode.ACCOUNT_INACTIVE, message)
-          .withFieldError("linkedAccountId", message);
-    }
-    return account;
+    return totals;
   }
 
   private static String requireName(String raw) {
@@ -433,24 +359,19 @@ public class GoalService {
     }
   }
 
+  private static void requireNotPast(LocalDate date, LocalDate today) {
+    if (date.isBefore(today)) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("targetDate", "O prazo não pode ser anterior a hoje.");
+    }
+  }
+
   private static String normalizeColor(String colorHex) {
     return colorHex == null ? null : colorHex.toUpperCase(Locale.ROOT);
   }
 
-  private static String normalizeNote(String note) {
-    if (note == null) {
-      return null;
-    }
-    String stripped = note.strip();
-    return stripped.isEmpty() ? null : stripped;
-  }
-
-  private static String truncate(String text, int maxLength) {
-    return text.length() <= maxLength ? text : text.substring(0, maxLength);
-  }
-
   private static GoalResponse toResponse(
-      FinancialGoal goal, GoalCalculator.Projection projection, Account linked) {
+      FinancialGoal goal, GoalCalculator.Projection projection, BigDecimal external) {
     return new GoalResponse(
         goal.getId(),
         goal.getName(),
@@ -459,27 +380,29 @@ public class GoalService {
         projection.remainingAmount(),
         projection.progressPercent(),
         goal.getTargetDate(),
-        goal.getLinkedAccountId(),
-        linked == null ? null : linked.getName(),
-        linked == null ? null : linked.isIncludeInBalance(),
         goal.getIcon(),
         goal.getColorHex(),
         goal.getStatus(),
         projection.monthsRemaining(),
         projection.suggestedMonthlyContribution(),
         projection.paceStatus(),
+        GoalCalculator.scale(external),
         goal.getVersion(),
         goal.getCreatedAt());
   }
 
-  private static GoalContributionResponse toContributionResponse(GoalContribution c) {
+  private static GoalContributionResponse toContributionResponse(
+      GoalContribution c, String accountName) {
     return new GoalContributionResponse(
         c.getId(),
         c.getGoalId(),
         GoalCalculator.scale(c.getAmount()),
         c.getContributionDate(),
         c.getNote(),
-        c.getTransferId(),
+        c.getAccountId(),
+        accountName,
+        c.getFunding(),
+        c.getOrigin(),
         c.getCreatedAt());
   }
 }

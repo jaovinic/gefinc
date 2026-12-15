@@ -1244,7 +1244,8 @@ paths:
       summary: Exclui conta sem nenhum dado relacionado (FR-013)
       description: |
         A conta só é excluída se não tiver lançamentos (nem grupos), pagamentos de fatura, transferências
-        (como origem ou destino), cartões vinculados nem saldo inicial diferente de zero. Caso contrário responde `409`
+        (como origem ou destino), movimentações de meta (aportes e resgates), cartões vinculados nem saldo
+        inicial diferente de zero. Caso contrário responde `409`
         (`ACCOUNT_IN_USE`) com as contagens; o cliente deve oferecer inativar a conta. A checagem é
         refeita no servidor a cada exclusão. Conta de outro usuário responde `404`.
       responses:
@@ -1460,9 +1461,11 @@ paths:
       tags: [Goals]
       summary: Cria uma meta financeira ou caixinha de reserva
       description: |
-        Cria a meta com status `ACTIVE`. Quando `initialAmount` é informado e maior que zero, registra
-        automaticamente um aporte inicial (`Saldo inicial`) na data atual. Se `linkedAccountId` for
-        informado, deve apontar para uma conta ativa do usuário que guarda saldo (`CHECKING` ou `CASH`).
+        Cria a meta com status `ACTIVE`, sem conta vinculada. Quando `initialAmount` é informado e maior
+        que zero, registra um saldo inicial (`Saldo inicial`, financiamento `EXTERNAL`, origem `INITIAL`)
+        na data atual: ele entra na meta sem sair de conta alguma e é o único valor que pode entrar assim.
+        `targetDate` anterior a hoje responde `422` no campo `targetDate`. Um `linkedAccountId` enviado por
+        cliente antigo é ignorado.
       requestBody:
         required: true
         content:
@@ -1488,10 +1491,12 @@ paths:
       tags: [Goals]
       summary: Atualiza parcialmente uma meta financeira (concorrência otimista por versão)
       description: |
-        Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), conta vinculada
-        (ou removê-la com `clearLinkedAccount`), ícone, cor (string vazia remove a cor personalizada)
-        e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Responde `409` (`STALE_VERSION`) se `version`
-        estiver desatualizada.
+        Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), ícone, cor (string
+        vazia remove a cor personalizada) e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Um prazo
+        **alterado** para antes de hoje responde `422` no campo `targetDate`; reenviar o prazo já gravado,
+        mesmo vencido, é aceito. O status da meta nunca muda sozinho ao atingir o valor-alvo. Responde `409`
+        (`STALE_VERSION`) se `version` estiver desatualizada. `linkedAccountId` e `clearLinkedAccount`
+        enviados por cliente antigo são ignorados.
       requestBody:
         required: true
         content:
@@ -1509,11 +1514,21 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
     delete:
       tags: [Goals]
-      summary: Exclui uma meta financeira e todo o seu histórico de movimentações
+      summary: Exclui (logicamente) uma meta financeira zerada
+      description: |
+        A exclusão é lógica: a meta some das listas, do painel e de qualquer operação (responde `404`),
+        mas as movimentações ficam na razão e os saldos, atuais e passados, não mudam. Meta com total
+        maior que zero responde `409` (`GOAL_HAS_BALANCE`, com `currentAmount`): é preciso resgatar
+        antes (meta concluída ou arquivada precisa ser reativada para resgatar).
       responses:
         '204': { description: Meta excluída }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Meta com dinheiro (`GOAL_HAS_BALANCE`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GoalHasBalanceProblem' }
 
   /goals/{goalId}/contributions:
     parameters:
@@ -1536,13 +1551,20 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Goals]
-      summary: Registra um aporte (amount > 0) ou resgate (amount < 0) na meta
+      summary: Registra um aporte (amount > 0) ou resgate (amount < 0) na meta, movimentando uma conta
       description: |
-        Apenas metas com status `ACTIVE` aceitam novas movimentações. Resgates não podem deixar o
-        saldo acumulado da meta negativo. Quando `transferAccountId` é informado, cria uma
-        transferência entre contas na mesma transação (`transferAccountId -> linkedAccountId` em
-        aportes; `linkedAccountId -> transferAccountId` em resgates) sem afetar receitas, despesas
-        ou categorias.
+        O aporte sai de uma conta bancária ou em dinheiro ativa (`accountId`, PF ou PJ) e exige saldo
+        realizado de hoje suficiente (pendências e datas futuras não contam); o resgate entra numa conta
+        da mesma natureza, nunca excede o total da meta e não verifica saldo. A movimentação é sempre de
+        hoje (`contributionDate` é opcional e, se vier, precisa ser hoje), só vale em meta `ACTIVE` e é
+        uma única linha: nenhum lançamento, receita, despesa ou transferência é criado. O valor guardado
+        em meta não soma no Saldo Geral nem no saldo da conta de origem.
+
+        Cliente antigo, sem `accountId`, recebe `422` no campo `accountId` com a mensagem "Escolha a
+        conta. Se o aplicativo não mostrar essa opção, atualize-o."; `transferAccountId` é ignorado.
+        Saldo insuficiente responde `409` (`INSUFFICIENT_BALANCE`, `subject` `ACCOUNT`) com `available`
+        e `required`; conta de outro usuário, `404`; cartão ou crediário, `422` no campo `accountId`;
+        conta inativa, `422` (`ACCOUNT_INACTIVE`).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1553,13 +1575,62 @@ paths:
       responses:
         '201':
           description: Aporte ou resgate registrado
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GoalContribution' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Saldo insuficiente na conta (`INSUFFICIENT_BALANCE`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`)
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/InsufficientBalanceProblem'
+                  - $ref: '#/components/schemas/Problem'
         '422': { $ref: '#/components/responses/ValidationError' }
+
+  /goals/{goalId}/contributions/{contributionId}:
+    parameters:
+      - name: goalId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: contributionId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [Goals]
+      summary: Exclui (desfaz) um aporte ou resgate
+      description: |
+        Em qualquer status da meta. Excluir um aporte devolve o valor à conta de onde saiu; excluir um
+        resgate debita a conta de destino. Não há edição de movimentação. Responde `409`
+        (`INSUFFICIENT_BALANCE`) se a exclusão deixar negativo o total da meta (`subject` `GOAL`) ou a
+        conta que seria debitada, só no caso de um resgate (`subject` `ACCOUNT`), com `available` e
+        `required`; a verificação usa só o saldo de hoje, então um dia passado pode ficar negativo
+        retroativamente. Movimentação externa (saldo inicial ou anotação anterior) só verifica o total da
+        meta e não mexe em conta. Meta ou movimentação de outro usuário, ou de meta excluída, responde
+        `404`. Destrutivo: o cliente deve pedir confirmação. Exige conexão no aplicativo.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Movimentação excluída
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Saldo insuficiente na meta ou na conta (`INSUFFICIENT_BALANCE`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`)
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/InsufficientBalanceProblem'
+                  - $ref: '#/components/schemas/Problem'
 
   # --------------------------------------------------- Transaction groups
   /transaction-groups:
@@ -2297,7 +2368,8 @@ components:
       required: false
       description: |
         UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-        excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+        excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+        excluir movimentações de metas). A query string (ex.:
         `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
         mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
         o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -2532,8 +2604,30 @@ components:
             groupCount: { type: integer, format: int64, description: "Grupos de lançamento que usam a categoria." }
             invoicePaymentCount: { type: integer, format: int64, description: "Pagamentos de fatura da conta." }
             transferCount: { type: integer, format: int64, description: "Transferências em que a conta é origem ou destino." }
+            goalMovementCount: { type: integer, format: int64, description: "Aportes e resgates de meta com a conta." }
             linkedCardCount: { type: integer, format: int64, description: "Cartões vinculados à conta bancária." }
             hasOpeningBalance: { type: boolean, description: "A conta tem saldo inicial diferente de zero." }
+    InsufficientBalanceProblem:
+      description: "`409` `INSUFFICIENT_BALANCE`: aporte, ou exclusão de movimentação que deixaria negativa a conta debitada (resgate) ou o total da meta. `detail` traz o texto pronto, por exemplo \"Saldo insuficiente na conta Banco: há R$ 100,00 e são necessários R$ 400,00.\""
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          additionalProperties: true
+          required: [subject, available, required]
+          properties:
+            subject: { type: string, enum: [ACCOUNT, GOAL], description: "Quem não tem saldo: a conta ou a meta." }
+            accountId: { type: integer, format: int64, description: "Presente quando `subject` é `ACCOUNT`." }
+            available: { $ref: '#/components/schemas/Money' }
+            required: { $ref: '#/components/schemas/Money' }
+    GoalHasBalanceProblem:
+      description: "`409` `GOAL_HAS_BALANCE`: exclusão de meta com dinheiro."
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          additionalProperties: true
+          required: [currentAmount]
+          properties:
+            currentAmount: { $ref: '#/components/schemas/Money' }
     DeletionPendingProblem:
       allOf:
         - $ref: '#/components/schemas/Problem'
@@ -3140,12 +3234,13 @@ components:
     AccountUsage:
       type: object
       required: [canDelete, transactionCount, invoicePaymentCount, linkedCards, openingBalance]
-      description: "Prévia da exclusão. `canDelete` é verdadeiro só sem lançamentos, pagamentos de fatura, transferências, cartões vinculados e saldo inicial."
+      description: "Prévia da exclusão. `canDelete` é verdadeiro só sem lançamentos, pagamentos de fatura, transferências, movimentações de meta, cartões vinculados e saldo inicial."
       properties:
         canDelete: { type: boolean }
         transactionCount: { type: integer, format: int64 }
         invoicePaymentCount: { type: integer, format: int64 }
         transferCount: { type: integer, format: int64, description: "Transferências em que a conta é origem ou destino. Campo aditivo: cópias antigas podem não trazê-lo (trate como 0)." }
+        goalMovementCount: { type: integer, format: int64, description: "Aportes e resgates de meta (inclusive de meta excluída) com a conta. Campo aditivo: cópias antigas podem não trazê-lo (trate como 0)." }
         linkedCards:
           type: array
           items:
@@ -3268,6 +3363,7 @@ components:
         - progressPercent
         - icon
         - status
+        - externalAmount
         - version
         - createdAt
       properties:
@@ -3278,15 +3374,16 @@ components:
         remainingAmount: { $ref: '#/components/schemas/Money' }
         progressPercent: { type: number }
         targetDate: { type: string, format: date }
-        linkedAccountId: { type: integer, format: int64 }
-        linkedAccountName: { type: string }
-        linkedAccountIncludeInBalance: { type: boolean }
         icon: { $ref: '#/components/schemas/AccountIcon' }
         colorHex: { type: string, pattern: '^#[0-9A-F]{6}$' }
         status: { $ref: '#/components/schemas/GoalStatus' }
         monthsRemaining: { type: integer, minimum: 0 }
         suggestedMonthlyContribution: { $ref: '#/components/schemas/Money' }
         paceStatus: { $ref: '#/components/schemas/GoalPaceStatus' }
+        externalAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: "Saldo inicial ainda não resgatado, isto é, a parte do total que nunca saiu de uma conta: `max(0, Σ linhas EXTERNAL positivas + Σ resgates)` (os resgates consomem primeiro o saldo inicial). Serve ao aviso da tela de resgate; pode ser 0. Cópias locais antigas podem não trazê-lo (trate como 0)."
         version: { type: integer, format: int64 }
         createdAt: { type: string, format: date-time }
     GoalsSummary:
@@ -3314,8 +3411,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 80 }
         targetAmount: { $ref: '#/components/schemas/Money' }
         initialAmount: { $ref: '#/components/schemas/Money' }
-        targetDate: { type: string, format: date }
-        linkedAccountId: { type: integer, format: int64 }
+        targetDate: { type: string, format: date, description: "Hoje ou futura; anterior a hoje responde 422." }
         icon: { $ref: '#/components/schemas/AccountIcon' }
         colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
     GoalPatch:
@@ -3327,36 +3423,48 @@ components:
         targetAmount: { $ref: '#/components/schemas/Money' }
         targetDate: { type: string, format: date }
         clearTargetDate: { type: boolean }
-        linkedAccountId: { type: integer, format: int64 }
-        clearLinkedAccount: { type: boolean }
         icon: { $ref: '#/components/schemas/AccountIcon' }
         colorHex: { type: string, pattern: '^(#[0-9A-Fa-f]{6})?$' }
         status: { $ref: '#/components/schemas/GoalStatus' }
+    GoalFunding:
+      type: string
+      enum: [ACCOUNT, EXTERNAL]
+      description: "`ACCOUNT`: saiu de uma conta (aporte) ou entrou numa conta (resgate). `EXTERNAL`: nunca saiu de conta (saldo inicial ou anotação anterior)."
+    GoalContributionOrigin:
+      type: string
+      enum: [MANUAL, AUTOMATIC, INITIAL, LEGACY]
+      description: "`LEGACY`: linha anterior à razão (só dados de teste ou desenvolvimento)."
     GoalContribution:
       type: object
-      required: [id, goalId, amount, contributionDate, createdAt]
+      required: [id, goalId, amount, contributionDate, funding, origin, createdAt]
       properties:
         id: { type: integer, format: int64 }
         goalId: { type: integer, format: int64 }
         amount: { $ref: '#/components/schemas/Money' }
         contributionDate: { type: string, format: date }
         note: { type: string }
-        transferId: { type: integer, format: int64 }
+        accountId: { type: integer, format: int64, description: "Ausente em movimentação `EXTERNAL`." }
+        accountName: { type: string }
+        funding: { $ref: '#/components/schemas/GoalFunding' }
+        origin: { $ref: '#/components/schemas/GoalContributionOrigin' }
         createdAt: { type: string, format: date-time }
     GoalContributionInput:
       type: object
-      required: [amount, contributionDate]
+      required: [amount, accountId]
       properties:
         amount:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: Valor do aporte (> 0) ou resgate (< 0). Zero é recusado com 422.
-        contributionDate: { type: string, format: date }
-        note: { type: string, maxLength: 120 }
-        transferAccountId:
+        accountId:
           type: integer
           format: int64
-          description: Conta de origem (aporte) ou destino (resgate) para gerar transferência atômica com a conta vinculada da meta.
+          description: Conta bancária (`CHECKING`) ou em dinheiro (`CASH`) ativa do usuário, debitada no aporte e creditada no resgate.
+        contributionDate:
+          type: string
+          format: date
+          description: Opcional e, se vier, igual a hoje; aporte e resgate são sempre de hoje.
+        note: { type: string, maxLength: 120 }
 
     TransactionGroupInput:
       type: object
@@ -3826,7 +3934,7 @@ components:
           description: Saídas de cartões sem conta vinculada, que não debitam nenhuma conta (no filtro por titular, contam como `PF`)
     CashflowMonth:
       type: object
-      required: [month, expectedIncome, expectedExpense, residual, openingBalance, projectedEndBalance]
+      required: [month, expectedIncome, expectedExpense, residual, openingBalance, projectedEndBalance, goalDeposits, goalWithdrawals]
       properties:
         month: { $ref: '#/components/schemas/Month' }
         expectedIncome: { $ref: '#/components/schemas/Money' }
@@ -3843,6 +3951,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
           description: Saldo ao final do mês. Em mês passado, o realizado; no corrente e nos futuros, o projetado, com os atrasados de meses anteriores (sem dupla contagem de itens já liquidados).
+        goalDeposits:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: "Guardado em metas no mês (saída), soma dos aportes de conta pelo mês da data, com o mesmo recorte de contas dos valores previstos (todas sem filtro; só as do titular com filtro PF/PJ). Maior ou igual a zero. Não entra em `expectedIncome`, `expectedExpense` nem `residual`; os saldos já refletem a razão."
+        goalWithdrawals:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: "Resgatado de metas no mês (entrada), no mesmo recorte de `goalDeposits`. Maior ou igual a zero."
     CashflowDay:
       type: object
       required: [date, income, expense, projectedBalance]

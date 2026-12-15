@@ -43,6 +43,8 @@ public enum ErrorCode {
   EMAIL_CHANGE_CODE_INVALID(HttpStatus.UNPROCESSABLE_ENTITY, "Código de confirmação inválido"),
   REASON_NAME_TAKEN(HttpStatus.CONFLICT, "Já existe um motivo com este nome"),
   LAST_ACTIVE_REASON(HttpStatus.CONFLICT, "Último motivo ativo"),
+  INSUFFICIENT_BALANCE(HttpStatus.CONFLICT, "Saldo insuficiente"),
+  GOAL_HAS_BALANCE(HttpStatus.CONFLICT, "Meta com saldo"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno");
 
   private final HttpStatus status;
