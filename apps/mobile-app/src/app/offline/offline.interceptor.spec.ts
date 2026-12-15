@@ -524,6 +524,8 @@ describe('offlineInterceptor', () => {
       () => http.post(`${API}/transfers`, {}),
       () => http.put(`${API}/transfers/4`, {}),
       () => http.delete(`${API}/transfers/4`),
+      () => http.post(`${API}/goals/10/contributions`, {}),
+      () => http.delete(`${API}/goals/10/contributions/5`),
       () => http.post(`${API}/transaction-groups/3/amount-changes`, {}),
       () => http.post(`${API}/transaction-groups/3/end`, {}),
       () => http.patch(`${API}/transactions/9/other`, {}),
@@ -588,6 +590,45 @@ describe('offlineInterceptor', () => {
         expect(error.error.code).toBe('OFFLINE_REQUIRES_CONNECTION');
       }
       backend.verify();
+    });
+  });
+
+  describe('metas (exigem conexão, sem fila)', () => {
+    const goals = { activeCount: 1, totalTarget: '100.00', totalSaved: '10.00', totalRemaining: '90.00', overallProgressPercent: 10, items: [{ id: 10, name: 'Reserva', version: 0 }] };
+
+    it('com conexão, aportar, resgatar e excluir uma movimentação vão direto ao servidor, com a chave de idempotência, e nada entra na fila', () => {
+      const headers = { 'Idempotency-Key': '0b9d8c3a-9d5e-4f4f-9a3c-2f7a1d6e5b10' };
+
+      http.post(`${API}/goals/10/contributions`, { amount: '10.00', accountId: 1 }, { headers }).subscribe();
+      const created = backend.expectOne(`${API}/goals/10/contributions`);
+      expect(created.request.headers.get('Idempotency-Key')).toBe(headers['Idempotency-Key']);
+      created.flush({ id: 5 });
+
+      http.delete(`${API}/goals/10/contributions/5`, { headers }).subscribe();
+      const removed = backend.expectOne((r) => r.method === 'DELETE' && r.url === `${API}/goals/10/contributions/5`);
+      expect(removed.request.headers.get('Idempotency-Key')).toBe(headers['Idempotency-Key']);
+      removed.flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('sem conexão, a lista vem da cópia local (mesmo sem os campos novos), mas aportar, resgatar e excluir pedem conexão', async () => {
+      cache.get.mockResolvedValue({ value: goals, syncedAt: new Date('2026-11-09T20:00:00Z') });
+      online.set(false);
+
+      const list = await new Promise((resolve) => http.get(`${API}/goals?status=ACTIVE`).subscribe(resolve));
+      expect(list).toMatchObject({ activeCount: 1 });
+
+      for (const call of [
+        () => http.post(`${API}/goals/10/contributions`, {}),
+        () => http.delete(`${API}/goals/10/contributions/5`),
+        () => http.delete(`${API}/goals/10`),
+      ]) {
+        const error = await new Promise<{ error: { code: string } }>((resolve) => call().subscribe({ error: resolve }));
+        expect(error.error.code).toBe('OFFLINE_REQUIRES_CONNECTION');
+      }
+      backend.verify();
+      expect(queue.enqueue).not.toHaveBeenCalled();
     });
   });
 

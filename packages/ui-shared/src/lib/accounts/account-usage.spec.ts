@@ -40,4 +40,18 @@ describe('blockedAccountMessage', () => {
       'A conta "Itaú" não pode ser excluída: possui 1 lançamento. Inative a conta para preservar o histórico.',
     );
   });
+
+  it('movimentações de meta entram na lista, no singular e no plural, e orientam inativar', () => {
+    expect(blockedAccountMessage('Itaú', { ...empty, goalMovementCount: 1 })).toBe(
+      'A conta "Itaú" não pode ser excluída: possui 1 movimentação de meta. Inative a conta para preservar o histórico.',
+    );
+    expect(blockedAccountMessage('Itaú', { ...empty, transferCount: 1, goalMovementCount: 3, openingBalance: '10.00' })).toBe(
+      'A conta "Itaú" não pode ser excluída: possui 1 transferência, 3 movimentações de meta e saldo inicial de R$ 10,00. Inative a conta para preservar o histórico.',
+    );
+  });
+
+  it('sem movimentação de meta, ou em cópia antiga sem o campo, nada é citado', () => {
+    expect(blockedAccountMessage('Itaú', { ...empty, transactionCount: 1, goalMovementCount: 0 })).not.toContain('meta');
+    expect(blockedAccountMessage('Itaú', { ...empty, transactionCount: 1 })).not.toContain('meta');
+  });
 });

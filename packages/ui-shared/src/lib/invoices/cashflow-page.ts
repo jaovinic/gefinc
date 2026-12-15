@@ -202,6 +202,14 @@ import { Viewport } from '../viewport/viewport';
                     <dt class="text-gefinc-muted">Despesas previstas</dt>
                     <dd class="financial-value">{{ money(row.expectedExpense) }}</dd>
                   </div>
+                  <div class="flex justify-between gap-3" data-testid="cashflow-goal-deposits">
+                    <dt class="text-gefinc-muted">Guardado em metas</dt>
+                    <dd class="financial-value">{{ money(row.goalDeposits) }}</dd>
+                  </div>
+                  <div class="flex justify-between gap-3" data-testid="cashflow-goal-withdrawals">
+                    <dt class="text-gefinc-muted">Resgatado de metas</dt>
+                    <dd class="financial-value">{{ money(row.goalWithdrawals) }}</dd>
+                  </div>
                   <div class="flex justify-between gap-3">
                     <dt class="text-gefinc-muted">Saldo residual</dt>
                     <dd class="financial-value" [class.text-gefinc-danger]="isNegative(row)">
@@ -223,16 +231,23 @@ import { Viewport } from '../viewport/viewport';
             }
           </ul>
         } @else {
-          <div class="overflow-x-auto rounded-xl border border-gefinc-border">
+          <div
+            class="overflow-x-auto rounded-xl border border-gefinc-border"
+            role="region"
+            tabindex="0"
+            aria-label="Tabela da projeção mensal, com rolagem horizontal quando não couber"
+          >
             <table class="w-full text-left text-body-base" aria-label="Projeção mensal de fluxo de caixa">
               <thead class="bg-gefinc-surface text-caption uppercase text-gefinc-muted">
                 <tr>
-                  <th class="px-4 py-3">Mês</th>
-                  <th class="px-4 py-3 text-right">Saldo inicial</th>
-                  <th class="px-4 py-3 text-right">Receitas previstas</th>
-                  <th class="px-4 py-3 text-right">Despesas previstas</th>
-                  <th class="px-4 py-3 text-right">Saldo residual</th>
-                  <th class="px-4 py-3 text-right">Saldo projetado</th>
+                  <th class="px-2 py-3 xl:px-3">Mês</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Saldo inicial</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Receitas previstas</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Despesas previstas</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Guardado em metas</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Resgatado de metas</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Saldo residual</th>
+                  <th class="px-2 py-3 xl:px-3 text-right">Saldo projetado</th>
                 </tr>
               </thead>
               <tbody>
@@ -241,7 +256,7 @@ import { Viewport } from '../viewport/viewport';
                     class="border-t border-gefinc-border"
                     [class.bg-gefinc-danger/10]="isNegativeValue(row.projectedEndBalance)"
                   >
-                    <td class="px-4 py-3 font-medium">
+                    <td class="px-2 py-3 xl:px-3 font-medium">
                       {{ label(row.month) }}
                       @if (isPast(row.month)) {
                         <span
@@ -257,14 +272,16 @@ import { Viewport } from '../viewport/viewport';
                         </span>
                       }
                     </td>
-                    <td class="financial-value px-4 py-3 text-right">{{ money(row.openingBalance) }}</td>
-                    <td class="financial-value px-4 py-3 text-right text-gefinc-primary">{{ money(row.expectedIncome) }}</td>
-                    <td class="financial-value px-4 py-3 text-right">{{ money(row.expectedExpense) }}</td>
-                    <td class="financial-value px-4 py-3 text-right" [class.text-gefinc-danger]="isNegative(row)">
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right">{{ money(row.openingBalance) }}</td>
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right text-gefinc-primary">{{ money(row.expectedIncome) }}</td>
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right">{{ money(row.expectedExpense) }}</td>
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right">{{ money(row.goalDeposits) }}</td>
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right">{{ money(row.goalWithdrawals) }}</td>
+                    <td class="financial-value px-2 py-3 xl:px-3 text-right" [class.text-gefinc-danger]="isNegative(row)">
                       {{ money(row.residual) }}
                     </td>
                     <td
-                      class="financial-value px-4 py-3 text-right font-semibold"
+                      class="financial-value px-2 py-3 xl:px-3 text-right font-semibold"
                       [class.text-gefinc-danger]="isNegativeValue(row.projectedEndBalance)"
                       [attr.data-negative]="isNegativeValue(row.projectedEndBalance)"
                     >
@@ -368,8 +385,9 @@ export class CashflowPage {
     });
   }
 
-  protected money(value: string): string {
-    return formatBRL(value);
+  /** Cópias locais antigas (app) não trazem os campos de metas: `undefined` vale zero. */
+  protected money(value: string | undefined): string {
+    return formatBRL(value ?? '0.00');
   }
 
   protected label(month: string): string {

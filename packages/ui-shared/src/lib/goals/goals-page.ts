@@ -1,5 +1,16 @@
-import { Component, computed, effect, inject, signal, untracked, type WritableSignal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  type WritableSignal,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import type {
   Account,
@@ -13,7 +24,7 @@ import type {
   GoalsSummary,
 } from '@gefinc/core-models';
 import { ERROR_CODES } from '@gefinc/core-models';
-import { formatBRL, isoToBR, todayIso } from '@gefinc/utils';
+import { compareMoney, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { IconPicker } from '../accounts/icon-picker';
 import {
@@ -61,8 +72,33 @@ function newIdempotencyKey(): string | undefined {
     : undefined;
 }
 
-type GoalField = 'name' | 'targetAmount' | 'initialAmount' | 'targetDate' | 'linkedAccountId' | 'icon' | 'colorHex';
-type ContributionField = 'amount' | 'contributionDate' | 'transferAccountId' | 'note';
+type GoalField = 'name' | 'targetAmount' | 'initialAmount' | 'targetDate' | 'icon' | 'colorHex';
+type ContributionField = 'amount' | 'accountId' | 'note';
+
+function isPositive(value: string | undefined): boolean {
+  return !!value && compareMoney(value, '0.00') > 0;
+}
+
+function isWithdrawal(entry: GoalContribution): boolean {
+  return entry.amount.startsWith('-');
+}
+
+/** Movimentação que nunca passou por conta (saldo inicial ou anotação anterior): excluir não mexe em conta. */
+function hasNoAccount(entry: GoalContribution): boolean {
+  return entry.funding === 'EXTERNAL' || !entry.accountId;
+}
+
+/**
+ * Resposta definitiva (4xx): a mesma chave repetiria o erro guardado. Sem resposta, com falha do servidor,
+ * ainda em processamento ou recusado antes de chegar à operação (401, 429), o reenvio precisa da mesma
+ * chave para não duplicar a operação.
+ */
+function isDefinitiveRefusal(problem: ApiProblem): boolean {
+  const refusedBeforeRunning = problem.status === 401 || problem.status === 429;
+  return (
+    problem.status >= 400 && problem.status < 500 && !refusedBeforeRunning && problem.code !== 'IDEMPOTENCY_IN_PROGRESS'
+  );
+}
 
 /**
  * Separa os erros do servidor entre os campos que a tela mostra e o alerta geral. Sem campo
@@ -87,8 +123,8 @@ function fieldFeedback(
 }
 
 /**
- * Metas financeiras e Caixinhas / Reservas: criação, edição, conclusão, arquivamento, exclusão,
- * aportes/resgates com transferência opcional entre contas e histórico de movimentações.
+ * Metas financeiras e Caixinhas / Reservas: criação, edição, conclusão, arquivamento, exclusão, aportes e
+ * resgates que movimentam uma conta (sem transferência) e histórico de movimentações, com exclusão.
  */
 @Component({
   selector: 'gef-goals-page',
@@ -178,6 +214,14 @@ function fieldFeedback(
               </div>
             </div>
 
+            <p class="flex items-start gap-1.5 text-caption text-gefinc-muted" data-testid="goals-outside-balance">
+              <gef-icon class="mt-0.5 shrink-0" name="eye-off" [size]="14" />
+              <span>
+                <strong class="financial-value font-semibold text-gefinc-text">{{ money(s.totalSaved) }}</strong>
+                estão guardados nas metas ativas e não entram no Saldo Geral. Para usar esse dinheiro, resgate para uma conta.
+              </span>
+            </p>
+
             <div
               class="h-2.5 w-full overflow-hidden rounded-full bg-gefinc-border/60"
               role="progressbar"
@@ -239,17 +283,6 @@ function fieldFeedback(
                           </span>
                         }
                       </div>
-
-                      @if (goal.linkedAccountName) {
-                        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-gefinc-muted">
-                          <span class="min-w-0 break-words">Conta: <strong class="font-medium text-gefinc-text">{{ goal.linkedAccountName }}</strong></span>
-                          @if (goal.linkedAccountIncludeInBalance === false) {
-                            <span class="inline-flex items-center gap-1 whitespace-nowrap" data-testid="outside-balance-badge">
-                              <gef-icon name="eye-off" [size]="14" />Fora do Saldo Geral
-                            </span>
-                          }
-                        </p>
-                      }
                     </div>
                   </div>
 
@@ -381,8 +414,9 @@ function fieldFeedback(
               @if (goalError('initialAmount'); as text) {
                 <p class="gef-field-error" role="alert" data-testid="error-initialAmount">{{ text }}</p>
               }
-              <p class="mt-1 text-caption text-gefinc-muted">
-                Se você já tem parte do valor guardado, informe aqui para registrar o saldo inicial.
+              <p class="mt-1 text-caption text-gefinc-muted" data-testid="initial-amount-hint">
+                Se você já tem parte do valor guardado, informe aqui. Esse saldo inicial não sai de nenhuma conta e só pode
+                ser informado agora; depois, o dinheiro entra na meta por aportes de uma conta.
               </p>
             </div>
           }
@@ -397,22 +431,6 @@ function fieldFeedback(
             @if (goalError('targetDate'); as text) {
               <p class="gef-field-error" id="goal-target-date-error" data-testid="error-targetDate">{{ text }}</p>
             }
-          </div>
-
-          <div>
-            <gef-select
-              label="Conta de reserva vinculada (opcional)"
-              formControlName="linkedAccountId"
-              [options]="linkedAccountOptions()"
-              [invalid]="!!goalError('linkedAccountId')"
-              [describedBy]="goalError('linkedAccountId') ? 'goal-linked-account-error' : ''"
-            />
-            @if (goalError('linkedAccountId'); as text) {
-              <p class="gef-field-error" id="goal-linked-account-error" data-testid="error-linkedAccountId">{{ text }}</p>
-            }
-            <p class="mt-1 text-caption text-gefinc-muted">
-              Vincule uma conta bancária ou dinheiro para gerar transferências automáticas nos aportes e resgates.
-            </p>
           </div>
 
           <div>
@@ -496,35 +514,57 @@ function fieldFeedback(
             }
           </div>
 
-          <div>
-            <gef-date-field
-              inputId="contrib-date"
-              label="Data"
-              formControlName="contributionDate"
-              [describedBy]="contributionFieldError('contributionDate') ? 'contrib-date-error' : null"
-            />
-            @if (contributionFieldError('contributionDate'); as text) {
-              <p class="gef-field-error" id="contrib-date-error" data-testid="error-contributionDate">{{ text }}</p>
-            }
-          </div>
-
-          @if (showsTransfer(g)) {
-            <div>
-              <gef-select
-                [label]="contributionMode() === 'deposit' ? 'Transferir da conta (opcional)' : 'Transferir para a conta (opcional)'"
-                formControlName="transferAccountId"
-                [options]="transferAccountOptions(g)"
-                [invalid]="!!contributionFieldError('transferAccountId')"
-                [describedBy]="contributionFieldError('transferAccountId') ? 'contrib-transfer-error' : ''"
-              />
-              @if (contributionFieldError('transferAccountId'); as text) {
-                <p class="gef-field-error" id="contrib-transfer-error" data-testid="error-transferAccountId">{{ text }}</p>
-              }
-              <p class="mt-1 text-caption text-gefinc-muted">
-                Cria uma transferência automática com {{ g.linkedAccountName }} sem alterar receitas ou despesas.
+          @if (contributionMode() === 'withdraw' && isPositive(g.externalAmount)) {
+            <div class="gef-alert-warning space-y-2" role="note" data-testid="external-notice">
+              <p class="flex items-start gap-2">
+                <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
+                <span>
+                  <strong class="financial-value">{{ money(g.externalAmount!) }}</strong> desta meta nunca saiu de uma conta
+                  (é o saldo inicial ou uma anotação anterior). Ao resgatar, esse dinheiro <strong>entra na conta escolhida</strong>{{ externalBalanceNote() }}
+                  Se ele não existe de verdade, exclua o registro no histórico em vez de resgatar.
+                </span>
               </p>
+              <button
+                type="button"
+                class="gef-btn-sm w-full whitespace-normal text-center"
+                data-testid="external-open-history"
+                [disabled]="savingContribution()"
+                (click)="openHistoryFromContribute(g)"
+              >
+                Ver histórico para excluir o registro
+              </button>
             </div>
           }
+
+          <div>
+            @if (accountOptions().length === 0) {
+              <p class="gef-alert-warning flex items-start gap-2" role="note" data-testid="no-accounts">
+                <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
+                <span>Cadastre uma conta bancária ou em dinheiro ativa para aportar ou resgatar.</span>
+              </p>
+            } @else {
+              <gef-select
+                [label]="contributionMode() === 'deposit' ? 'Aportar da conta' : 'Resgatar para a conta'"
+                formControlName="accountId"
+                [options]="accountOptions()"
+                [invalid]="!!contributionFieldError('accountId')"
+                [describedBy]="contributionFieldError('accountId') ? 'contrib-account-error' : 'contrib-account-hint'"
+              />
+              @if (contributionFieldError('accountId'); as text) {
+                <p class="gef-field-error" id="contrib-account-error" data-testid="error-accountId">{{ text }}</p>
+              }
+              <p class="mt-1 text-caption text-gefinc-muted" id="contrib-account-hint" data-testid="contribution-account-hint">
+                @if (contributionMode() === 'deposit') {
+                  O valor sai da conta escolhida e fica guardado na meta. Não cria despesa nem transferência.
+                } @else {
+                  O valor sai da meta e entra na conta escolhida. Não cria receita nem transferência.
+                }
+              </p>
+            }
+            <p class="mt-1 text-caption text-gefinc-muted" data-testid="contribution-date-note">
+              Data: hoje ({{ formatDate(contributionDay()) }}).
+            </p>
+          </div>
 
           <div>
             <label class="gef-label" for="contrib-note">Observação (opcional)</label>
@@ -545,7 +585,7 @@ function fieldFeedback(
 
           <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" class="gef-btn-secondary w-full sm:w-auto" [disabled]="savingContribution()" (click)="closeContribute()">Cancelar</button>
-            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingContribution()">
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingContribution() || accountOptions().length === 0">
               {{ savingContribution() ? 'Registrando…' : contributionMode() === 'deposit' ? 'Registrar aporte' : 'Registrar resgate' }}
             </button>
           </div>
@@ -572,27 +612,37 @@ function fieldFeedback(
       } @else {
         <ul class="divide-y divide-gefinc-border" data-testid="goal-history-list">
           @for (entry of historyItems(); track entry.id) {
-            <li class="flex items-start justify-between gap-3 py-3">
+            <li class="flex items-start justify-between gap-3 py-3" [attr.data-entry-id]="entry.id">
               <div class="min-w-0 space-y-0.5">
                 <p class="flex flex-wrap items-center gap-1.5 text-caption font-medium text-gefinc-text">
                   {{ formatDate(entry.contributionDate) }}
-                  @if (entry.transferId) {
-                    <span class="gef-badge border-gefinc-border text-gefinc-muted">
-                      <gef-icon name="transfer" [size]="14" />Transferência
-                    </span>
+                  @if (originLabel(entry); as label) {
+                    <span class="gef-badge border-gefinc-border text-gefinc-muted">{{ label }}</span>
                   }
                 </p>
+                <p class="break-words text-caption text-gefinc-muted">{{ entryKind(entry) }}</p>
                 @if (entry.note) {
                   <p class="truncate text-caption text-gefinc-muted">{{ entry.note }}</p>
                 }
               </div>
-              <span
-                class="financial-value shrink-0 text-body-base font-bold"
-                [class.text-gefinc-primary]="!entry.amount.startsWith('-')"
-                [class.text-gefinc-danger]="entry.amount.startsWith('-')"
-              >
-                {{ entry.amount.startsWith('-') ? '-' + money(entry.amount.slice(1)) : '+' + money(entry.amount) }}
-              </span>
+              <div class="flex shrink-0 flex-col items-end gap-2">
+                <span
+                  class="financial-value text-body-base font-bold"
+                  [class.text-gefinc-primary]="!entry.amount.startsWith('-')"
+                  [class.text-gefinc-danger]="entry.amount.startsWith('-')"
+                >
+                  {{ entry.amount.startsWith('-') ? '-' + money(entry.amount.slice(1)) : '+' + money(entry.amount) }}
+                </span>
+                <button
+                  type="button"
+                  class="gef-btn-sm gef-btn-sm-danger"
+                  [attr.data-testid]="'delete-contribution-' + entry.id"
+                  [attr.aria-label]="entryDeleteLabel(entry)"
+                  (click)="askDeleteEntry(entry)"
+                >
+                  <gef-icon class="mr-1" name="trash" [size]="16" />Excluir
+                </button>
+              </div>
             </li>
           }
         </ul>
@@ -606,13 +656,30 @@ function fieldFeedback(
       tone="danger"
       [busy]="deletingBusy()"
       [error]="deleteError()"
+      [blocked]="goalDeleteBlocked()"
       (confirmed)="confirmDelete()"
       (cancelled)="closeDelete()"
     >
       @if (deletingGoal(); as g) {
         <p>
-          A meta "{{ g.name }}" e todo o histórico de aportes/resgates serão removidos. Transferências já criadas nas contas permanecem preservadas.
+          A meta "{{ g.name }}" será excluída e some das listas e do painel. Os saldos das contas, atuais e passados, não mudam.
         </p>
+      }
+    </gef-confirm-dialog>
+
+    <gef-confirm-dialog
+      [open]="deletingEntry() !== null"
+      [heading]="entryDeleteHeading()"
+      [confirmLabel]="entryDeleteConfirmLabel()"
+      tone="danger"
+      [busy]="deletingEntryBusy()"
+      [error]="deleteEntryError()"
+      (confirmed)="confirmDeleteEntry()"
+      (cancelled)="closeDeleteEntry()"
+    >
+      @if (deletingEntry(); as entry) {
+        <p data-testid="delete-entry-effect">{{ entryDeleteEffect(entry) }}</p>
+        <p class="text-gefinc-muted">Aportes e resgates não podem ser editados: para corrigir, exclua e registre de novo.</p>
       }
     </gef-confirm-dialog>
   `,
@@ -623,6 +690,8 @@ export class GoalsPage {
   private readonly notices = inject(NoticeService);
   private readonly freshness = inject(DATA_FRESHNESS);
   private readonly fb = inject(FormBuilder);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly statusTabs: readonly { value: GoalStatus; label: string }[] = [
     { value: 'ACTIVE', label: 'Ativas' },
@@ -641,13 +710,13 @@ export class GoalsPage {
   protected readonly eligibleAccounts = computed(() =>
     this.refs.accounts().filter((a) => a.active && holdsBalance(a)),
   );
-  protected readonly linkedAccountOptions = computed<SelectOption[]>(() => [
-    { value: '', label: 'Sem conta vinculada' },
-    ...this.eligibleAccounts().map((a) => ({
+  /** Contas que podem dar ou receber o dinheiro da meta: bancárias ou em dinheiro, ativas. */
+  protected readonly accountOptions = computed<SelectOption[]>(() =>
+    this.eligibleAccounts().map((a) => ({
       value: String(a.id),
       label: a.includeInBalance ? a.name : `${a.name} (Fora do Saldo Geral)`,
     })),
-  ]);
+  );
 
   // Sheet criação / edição
   protected readonly formOpen = signal(false);
@@ -660,7 +729,6 @@ export class GoalsPage {
     targetAmount: ['', [positiveAmount]],
     initialAmount: [''],
     targetDate: [''],
-    linkedAccountId: [''],
     icon: [null as AccountIcon | null],
     colorHex: [null as string | null],
   });
@@ -675,9 +743,25 @@ export class GoalsPage {
   private attempt: { key: string; fingerprint: string } | null = null;
   protected readonly contributionForm = this.fb.nonNullable.group({
     amount: ['', [positiveAmount]],
-    contributionDate: [todayIso(), [Validators.required]],
-    transferAccountId: [''],
+    accountId: ['', [Validators.required]],
     note: ['', [Validators.maxLength(120)]],
+  });
+  /** O aporte e o resgate são sempre de hoje: a tela mostra o dia, mas não envia data. */
+  protected readonly contributionDay = signal(todayIso());
+
+  /** Conta escolhida no formulário de aporte e resgate (acompanha o campo, que não é um signal). */
+  private readonly chosenAccountId = toSignal(this.contributionForm.controls.accountId.valueChanges, {
+    initialValue: '',
+  });
+  /** O aviso do resgate só afirma o efeito no Saldo Geral quando sabe qual conta foi escolhida. */
+  protected readonly externalBalanceNote = computed(() => {
+    const account = this.eligibleAccounts().find((a) => String(a.id) === this.chosenAccountId());
+    if (!account) {
+      return '.';
+    }
+    return account.includeInBalance
+      ? ' e passa a somar no Saldo Geral.'
+      : '. Essa conta está fora do Saldo Geral, então ele não soma lá.';
   });
 
   // Sheet histórico
@@ -686,16 +770,29 @@ export class GoalsPage {
   protected readonly historyLoading = signal(false);
   protected readonly historyError = signal<string | null>(null);
 
-  // Confirmação de exclusão
+  // Confirmação de exclusão da meta
   protected readonly deletingGoal = signal<Goal | null>(null);
   protected readonly deletingBusy = signal(false);
   protected readonly deleteError = signal<string | null>(null);
+  /** Meta com dinheiro não é excluída: a confirmação vira uma explicação, sem ação destrutiva. */
+  protected readonly goalDeleteBlocked = computed(() => {
+    const goal = this.deletingGoal();
+    return goal && isPositive(goal.currentAmount) ? this.goalBalanceMessage(goal.currentAmount, goal.status) : null;
+  });
+
+  // Confirmação de exclusão de aporte ou resgate (no histórico)
+  protected readonly deletingEntry = signal<GoalContribution | null>(null);
+  protected readonly deletingEntryBusy = signal(false);
+  protected readonly deleteEntryError = signal<string | null>(null);
+  /** Chave de idempotência da exclusão: reutilizada no reenvio, nova quando a recusa foi definitiva. */
+  private entryAttempt: { key: string; fingerprint: string } | null = null;
 
   /** Só a resposta da carga mais recente vale (troca rápida de aba ou de meta). */
   private loadSeq = 0;
   private historySeq = 0;
 
   protected readonly money = formatBRL;
+  protected readonly isPositive = isPositive;
   protected readonly formatDate = isoToBR;
   protected readonly sync = formatSyncedAt;
   protected readonly paceLabel = goalPaceLabel;
@@ -835,7 +932,6 @@ export class GoalsPage {
       targetAmount: '',
       initialAmount: '',
       targetDate: '',
-      linkedAccountId: '',
       icon: 'piggy',
       colorHex: null,
     });
@@ -852,7 +948,6 @@ export class GoalsPage {
       targetAmount: goal.targetAmount,
       initialAmount: '',
       targetDate: goal.targetDate ?? '',
-      linkedAccountId: goal.linkedAccountId ? String(goal.linkedAccountId) : '',
       icon: goal.icon,
       colorHex: goal.colorHex ?? null,
     });
@@ -904,7 +999,6 @@ export class GoalsPage {
         targetAmount: v.targetAmount,
         ...(v.initialAmount && /[1-9]/.test(v.initialAmount) ? { initialAmount: v.initialAmount } : {}),
         ...(v.targetDate ? { targetDate: v.targetDate } : {}),
-        ...(v.linkedAccountId ? { linkedAccountId: Number(v.linkedAccountId) } : {}),
         ...(v.icon ? { icon: v.icon } : {}),
         ...(v.colorHex ? { colorHex: v.colorHex } : {}),
       };
@@ -932,11 +1026,6 @@ export class GoalsPage {
         : editing.targetDate
           ? { clearTargetDate: true }
           : {}),
-      ...(v.linkedAccountId
-        ? { linkedAccountId: Number(v.linkedAccountId) }
-        : editing.linkedAccountId
-          ? { clearLinkedAccount: true }
-          : {}),
       // "Usar ícone padrão" limpa o campo; sem enviar o padrão, a edição manteria o ícone anterior.
       icon: v.icon ?? 'piggy',
       colorHex: v.colorHex ?? '',
@@ -962,7 +1051,7 @@ export class GoalsPage {
   }
 
   private showGoalProblem(problem: ApiProblem): void {
-    const visible: GoalField[] = ['name', 'targetAmount', 'targetDate', 'linkedAccountId', 'icon', 'colorHex'];
+    const visible: GoalField[] = ['name', 'targetAmount', 'targetDate', 'icon', 'colorHex'];
     const feedback = fieldFeedback(problem, this.editing() ? visible : [...visible, 'initialAmount']);
     this.goalServerErrors.set(feedback.fields);
     this.formError.set(feedback.message);
@@ -1016,21 +1105,21 @@ export class GoalsPage {
       },
       error: (err) => {
         this.deletingBusy.set(false);
-        this.deleteError.set(messageFor(toProblem(err)));
+        const problem = toProblem(err);
+        this.deleteError.set(
+          problem.code === ERROR_CODES.goalHasBalance && !problem.detail
+            ? this.goalBalanceMessage(String(problem.extras['currentAmount'] ?? target.currentAmount), target.status)
+            : messageFor(problem),
+        );
       },
     });
   }
 
-  protected transferAccountOptions(goal: Goal): SelectOption[] {
-    const others = this.eligibleAccounts().filter((a) => a.id !== goal.linkedAccountId);
-    return [
-      { value: '', label: 'Não movimentar saldo de conta' },
-      ...others.map((a) => ({ value: String(a.id), label: a.name })),
-    ];
-  }
-
-  protected showsTransfer(goal: Goal): boolean {
-    return !!goal.linkedAccountId && this.transferAccountOptions(goal).length > 1;
+  /** Por que a meta não pode ser excluída com dinheiro: resgatar antes (e reativar, se não estiver ativa). */
+  private goalBalanceMessage(amount: string, status: GoalStatus): string {
+    const reactivate =
+      status === 'ACTIVE' ? '' : ` Como a meta está ${status === 'COMPLETED' ? 'concluída' : 'arquivada'}, reative a meta para poder resgatar.`;
+    return `A meta tem ${formatBRL(amount)} guardado e não pode ser excluída. Resgate o valor para uma conta antes de excluir.${reactivate}`;
   }
 
   protected valueText(goal: Goal): string {
@@ -1055,12 +1144,8 @@ export class GoalsPage {
     this.message.set(null);
     this.contributionError.set(null);
     this.contributionServerErrors.set({});
-    this.contributionForm.reset({
-      amount: '',
-      contributionDate: todayIso(),
-      transferAccountId: '',
-      note: '',
-    });
+    this.contributionDay.set(todayIso());
+    this.contributionForm.reset({ amount: '', accountId: '', note: '' });
   }
 
   protected closeContribute(): void {
@@ -1072,6 +1157,10 @@ export class GoalsPage {
   }
 
   protected selectContributionMode(mode: 'deposit' | 'withdraw'): void {
+    if (mode !== this.contributionMode()) {
+      // A conta de quem dá o dinheiro não é a de quem recebe: a escolha anterior não vale para o outro sentido.
+      this.contributionForm.controls.accountId.reset('');
+    }
     this.contributionMode.set(mode);
     this.contributionError.set(null);
     this.contributionServerErrors.set({});
@@ -1106,7 +1195,7 @@ export class GoalsPage {
     if (field === 'amount') {
       return 'Informe um valor maior que zero.';
     }
-    return field === 'contributionDate' && !control.hasError('date') ? 'Informe a data.' : null;
+    return field === 'accountId' ? 'Escolha a conta.' : null;
   }
 
   private keyFor(goalId: number, body: GoalContributionInput): string | undefined {
@@ -1134,9 +1223,8 @@ export class GoalsPage {
     const mode = this.contributionMode();
     const input: GoalContributionInput = {
       amount: mode === 'withdraw' ? `-${v.amount}` : v.amount,
-      contributionDate: v.contributionDate,
+      accountId: Number(v.accountId),
       ...(v.note.trim() ? { note: v.note.trim() } : {}),
-      ...(v.transferAccountId ? { transferAccountId: Number(v.transferAccountId) } : {}),
     };
 
     this.api.addContribution(goal.id, input, this.keyFor(goal.id, input)).subscribe({
@@ -1152,28 +1240,46 @@ export class GoalsPage {
       error: (err) => {
         this.savingContribution.set(false);
         const problem = toProblem(err);
-        // Resposta definitiva (4xx): a mesma chave repetiria o erro guardado. Sem resposta, com falha do
-        // servidor, ainda em processamento ou recusado antes de chegar à operação (401, 429), o reenvio
-        // precisa da mesma chave para não duplicar o aporte.
-        const refusedBeforeRunning = problem.status === 401 || problem.status === 429;
-        if (
-          problem.status >= 400 &&
-          problem.status < 500 &&
-          !refusedBeforeRunning &&
-          problem.code !== 'IDEMPOTENCY_IN_PROGRESS'
-        ) {
+        if (isDefinitiveRefusal(problem)) {
           this.attempt = null;
         }
-        const visible: ContributionField[] = ['amount', 'contributionDate', 'note'];
-        const feedback = fieldFeedback(
-          problem,
-          this.showsTransfer(goal) ? [...visible, 'transferAccountId'] : visible,
-          { fromAccountId: 'transferAccountId', toAccountId: 'transferAccountId' },
-        );
+        const balance = this.balanceMessage(problem);
+        if (balance) {
+          this.contributionServerErrors.set({ accountId: balance });
+          this.contributionError.set(balance);
+          return;
+        }
+        const feedback = fieldFeedback(problem, ['amount', 'accountId', 'note']);
         this.contributionServerErrors.set(feedback.fields);
         this.contributionError.set(feedback.message);
       },
     });
+  }
+
+  /**
+   * Recusa por saldo: o servidor manda o texto pronto ("há R$ X e são necessários R$ Y"); sem ele, a tela
+   * monta a frase com os números do problema.
+   */
+  private balanceMessage(problem: ApiProblem): string | null {
+    if (problem.code !== ERROR_CODES.insufficientBalance) {
+      return null;
+    }
+    if (problem.detail) {
+      return problem.detail;
+    }
+    const { available, required, subject, accountId } = problem.extras;
+    if (typeof available !== 'string' || typeof required !== 'string') {
+      return 'Saldo insuficiente para esta operação.';
+    }
+    const account = this.refs.accounts().find((a) => a.id === accountId);
+    const where = subject === 'GOAL' ? 'na meta' : account ? `na conta ${account.name}` : 'na conta';
+    return `Saldo insuficiente ${where}: há ${formatBRL(available)} e são necessários ${formatBRL(required)}.`;
+  }
+
+  /** Atalho do aviso de resgate: fecha o formulário e abre o histórico, onde o registro pode ser excluído. */
+  protected openHistoryFromContribute(goal: Goal): void {
+    this.closeContribute();
+    this.openHistory(goal);
   }
 
   protected openHistory(goal: Goal): void {
@@ -1196,9 +1302,10 @@ export class GoalsPage {
     }
   }
 
-  private loadHistory(goalId: number): void {
+  /** `quiet`: recarga depois de uma exclusão, que mantém a lista na tela em vez de voltar ao esqueleto. */
+  private loadHistory(goalId: number, quiet = false, onSettled?: () => void): void {
     const seq = ++this.historySeq;
-    this.historyLoading.set(true);
+    this.historyLoading.set(!quiet || this.historyItems().length === 0);
     this.historyError.set(null);
     this.api.listContributions(goalId).subscribe({
       next: (list) => {
@@ -1207,6 +1314,7 @@ export class GoalsPage {
         }
         this.historyItems.set(list);
         this.historyLoading.set(false);
+        onSettled?.();
       },
       error: (err) => {
         if (seq !== this.historySeq) {
@@ -1214,7 +1322,172 @@ export class GoalsPage {
         }
         this.historyError.set(messageFor(toProblem(err)));
         this.historyLoading.set(false);
+        onSettled?.();
       },
     });
+  }
+  // Texto das movimentações do histórico
+
+  /** Nome da movimentação nas frases e nos rótulos: o saldo inicial e a anotação anterior não são "aporte". */
+  private entryNoun(entry: GoalContribution): string {
+    if (entry.origin === 'INITIAL') {
+      return 'saldo inicial';
+    }
+    if (entry.origin === 'LEGACY') {
+      return 'anotação anterior';
+    }
+    return isWithdrawal(entry) ? 'resgate' : 'aporte';
+  }
+
+  protected originLabel(entry: GoalContribution): string | null {
+    switch (entry.origin) {
+      case 'INITIAL':
+        return 'Saldo inicial';
+      case 'LEGACY':
+        return 'Anotação anterior';
+      case 'AUTOMATIC':
+        return 'Automático';
+      default:
+        return null;
+    }
+  }
+
+  /** Conta envolvida, dita em texto (a cor do valor não é a única pista de aporte ou resgate). */
+  protected entryKind(entry: GoalContribution): string {
+    if (hasNoAccount(entry)) {
+      return 'Sem conta';
+    }
+    return `${isWithdrawal(entry) ? 'Resgate' : 'Aporte'} · conta ${this.entryAccountName(entry)}`;
+  }
+
+  private entryAccountName(entry: GoalContribution): string {
+    return entry.accountName ?? this.refs.accounts().find((a) => a.id === entry.accountId)?.name ?? 'de origem';
+  }
+
+  private entryAmount(entry: GoalContribution): string {
+    return formatBRL(isWithdrawal(entry) ? entry.amount.slice(1) : entry.amount);
+  }
+
+  protected entryDeleteLabel(entry: GoalContribution): string {
+    return `Excluir ${this.entryNoun(entry)} de ${this.entryAmount(entry)} em ${isoToBR(entry.contributionDate)}`;
+  }
+
+  protected entryDeleteHeading(): string {
+    const entry = this.deletingEntry();
+    return entry ? `Excluir ${this.entryNoun(entry)}?` : 'Excluir movimentação?';
+  }
+
+  protected entryDeleteConfirmLabel(): string {
+    const entry = this.deletingEntry();
+    return entry ? `Excluir ${this.entryNoun(entry)}` : 'Excluir';
+  }
+
+  /** Diz para onde o dinheiro vai: a exclusão desfaz a movimentação, não faz um resgate novo. */
+  protected entryDeleteEffect(entry: GoalContribution): string {
+    const feminine = this.feminine(entry);
+    const what = `${feminine ? 'A' : 'O'} ${this.entryNoun(entry)} de ${this.entryAmount(entry)} (${isoToBR(entry.contributionDate)})`;
+    if (hasNoAccount(entry)) {
+      return `${what} será removid${feminine ? 'a' : 'o'} da meta. Nenhuma conta muda.`;
+    }
+    const account = this.entryAccountName(entry);
+    return isWithdrawal(entry)
+      ? `${what} será desfeito: o valor sai da conta ${account} e volta para a meta.`
+      : `${what} será desfeito: o valor volta para a conta ${account} e sai da meta.`;
+  }
+
+  // Exclusão de aporte ou resgate
+
+  protected askDeleteEntry(entry: GoalContribution): void {
+    this.deleteEntryError.set(null);
+    this.deletingEntry.set(entry);
+  }
+
+  protected closeDeleteEntry(): void {
+    if (this.deletingEntryBusy()) {
+      return;
+    }
+    this.deletingEntry.set(null);
+    this.deleteEntryError.set(null);
+  }
+
+  protected confirmDeleteEntry(): void {
+    const entry = this.deletingEntry();
+    const goal = this.historyGoal();
+    if (!entry || !goal || this.deletingEntryBusy()) {
+      return;
+    }
+    this.deletingEntryBusy.set(true);
+    this.deleteEntryError.set(null);
+    const fingerprint = JSON.stringify([goal.id, entry.id]);
+    if (!this.entryAttempt || this.entryAttempt.fingerprint !== fingerprint) {
+      const key = newIdempotencyKey();
+      this.entryAttempt = key ? { key, fingerprint } : null;
+    }
+    this.api.deleteContribution(goal.id, entry.id, this.entryAttempt?.key).subscribe({
+      next: () => {
+        this.entryAttempt = null;
+        this.deletingEntryBusy.set(false);
+        this.deletingEntry.set(null);
+        this.notices.toast(this.entryDeletedToast(entry));
+        this.reloadHistoryAfterRemoval(goal.id, entry);
+        this.load();
+      },
+      error: (err) => {
+        this.deletingEntryBusy.set(false);
+        const problem = toProblem(err);
+        if (isDefinitiveRefusal(problem)) {
+          this.entryAttempt = null;
+        }
+        if (problem.status === 404) {
+          // Já foi excluída (outro aparelho ou reenvio): fecha o diálogo e atualiza histórico e resumo.
+          this.entryAttempt = null;
+          this.deletingEntry.set(null);
+          this.notices.toast('Essa movimentação já havia sido excluída.');
+          this.reloadHistoryAfterRemoval(goal.id, entry);
+          this.load();
+          return;
+        }
+        this.deleteEntryError.set(this.balanceMessage(problem) ?? messageFor(problem));
+      },
+    });
+  }
+
+  /**
+   * Recarrega o histórico depois que `removed` saiu da lista e devolve o foco: o botão que abriu o diálogo
+   * deixou de existir, então o foco vai para a movimentação seguinte (ou a anterior) e, se não sobrar
+   * nenhuma, para o "Fechar" do painel.
+   */
+  private reloadHistoryAfterRemoval(goalId: number, removed: GoalContribution): void {
+    const before = this.historyItems();
+    const index = before.findIndex((e) => e.id === removed.id);
+    const neighbours = [...before.slice(index + 1), ...before.slice(0, Math.max(index, 0)).reverse()].map((e) => e.id);
+    this.loadHistory(goalId, true, () => {
+      afterNextRender(() => this.focusAfterRemoval(neighbours), { injector: this.injector });
+    });
+  }
+
+  private focusAfterRemoval(neighbours: number[]): void {
+    const root = this.host.nativeElement;
+    for (const id of neighbours) {
+      const button = root.querySelector<HTMLElement>(`[data-testid="delete-contribution-${id}"]`);
+      if (button) {
+        button.focus();
+        return;
+      }
+    }
+    const fallback =
+      root.querySelector<HTMLElement>('[data-testid^="delete-contribution-"]') ??
+      root.querySelector<HTMLElement>('[role="dialog"][aria-label^="Histórico"] button[aria-label="Fechar"]');
+    fallback?.focus();
+  }
+
+  private entryDeletedToast(entry: GoalContribution): string {
+    const noun = this.entryNoun(entry);
+    return `${noun.charAt(0).toUpperCase()}${noun.slice(1)} excluíd${this.feminine(entry) ? 'a' : 'o'}.`;
+  }
+
+  /** "Anotação anterior" é feminino; as demais movimentações são masculinas. */
+  private feminine(entry: GoalContribution): boolean {
+    return entry.origin === 'LEGACY';
   }
 }

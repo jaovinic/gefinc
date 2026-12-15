@@ -12,6 +12,10 @@ import type {
 import { Observable } from 'rxjs';
 import { API_BASE_URL } from './api.tokens';
 
+function idempotencyHeaders(idempotencyKey?: string): HttpHeaders | undefined {
+  return idempotencyKey ? new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) : undefined;
+}
+
 /** Metas financeiras e Caixinhas / Reservas. */
 @Injectable({ providedIn: 'root' })
 export class GoalsApi {
@@ -39,18 +43,25 @@ export class GoalsApi {
     return this.http.get<GoalContribution[]>(`${this.base}/goals/${goalId}/contributions`);
   }
 
-  /** Devolve a resposta inteira: `Idempotent-Replayed` diz se o servidor já tinha registrado esta chave. */
+  /**
+   * Aporte (valor positivo, sai da conta) ou resgate (negativo, entra na conta). Devolve a resposta inteira:
+   * `Idempotent-Replayed` diz se o servidor já tinha registrado esta chave.
+   */
   addContribution(
     goalId: number,
     input: GoalContributionInput,
     idempotencyKey?: string,
   ): Observable<HttpResponse<GoalContribution>> {
-    const headers = idempotencyKey
-      ? new HttpHeaders({ 'Idempotency-Key': idempotencyKey })
-      : undefined;
     return this.http.post<GoalContribution>(`${this.base}/goals/${goalId}/contributions`, input, {
-      headers,
+      headers: idempotencyHeaders(idempotencyKey),
       observe: 'response',
+    });
+  }
+
+  /** Desfaz um aporte ou resgate (não há edição). A chave faz o reenvio não excluir duas vezes. */
+  deleteContribution(goalId: number, contributionId: number, idempotencyKey?: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/goals/${goalId}/contributions/${contributionId}`, {
+      headers: idempotencyHeaders(idempotencyKey),
     });
   }
 }

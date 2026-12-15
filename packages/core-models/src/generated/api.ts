@@ -2641,7 +2641,8 @@ export interface paths {
         /**
          * Exclui conta sem nenhum dado relacionado (FR-013)
          * @description A conta só é excluída se não tiver lançamentos (nem grupos), pagamentos de fatura, transferências
-         *     (como origem ou destino), cartões vinculados nem saldo inicial diferente de zero. Caso contrário responde `409`
+         *     (como origem ou destino), movimentações de meta (aportes e resgates), cartões vinculados nem saldo
+         *     inicial diferente de zero. Caso contrário responde `409`
          *     (`ACCOUNT_IN_USE`) com as contagens; o cliente deve oferecer inativar a conta. A checagem é
          *     refeita no servidor a cada exclusão. Conta de outro usuário responde `404`.
          */
@@ -3003,6 +3004,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
                 422: components["responses"]["ValidationError"];
             };
         };
@@ -3034,6 +3036,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                422: components["responses"]["ValidationError"];
             };
         };
         options?: never;
@@ -3080,9 +3083,11 @@ export interface paths {
         put?: never;
         /**
          * Cria uma meta financeira ou caixinha de reserva
-         * @description Cria a meta com status `ACTIVE`. Quando `initialAmount` é informado e maior que zero, registra
-         *     automaticamente um aporte inicial (`Saldo inicial`) na data atual. Se `linkedAccountId` for
-         *     informado, deve apontar para uma conta ativa do usuário que guarda saldo (`CHECKING` ou `CASH`).
+         * @description Cria a meta com status `ACTIVE`, sem conta vinculada. Quando `initialAmount` é informado e maior
+         *     que zero, registra um saldo inicial (`Saldo inicial`, financiamento `EXTERNAL`, origem `INITIAL`)
+         *     na data atual: ele entra na meta sem sair de conta alguma e é o único valor que pode entrar assim.
+         *     `targetDate` anterior a hoje responde `422` no campo `targetDate`. Um `linkedAccountId` enviado por
+         *     cliente antigo é ignorado.
          */
         post: {
             parameters: {
@@ -3129,7 +3134,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Exclui uma meta financeira e todo o seu histórico de movimentações */
+        /**
+         * Exclui (logicamente) uma meta financeira zerada
+         * @description A exclusão é lógica: a meta some das listas, do painel e de qualquer operação (responde `404`),
+         *     mas as movimentações ficam na razão e os saldos, atuais e passados, não mudam. Meta com total
+         *     maior que zero responde `409` (`GOAL_HAS_BALANCE`, com `currentAmount`): é preciso resgatar
+         *     antes (meta concluída ou arquivada precisa ser reativada para resgatar).
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -3150,16 +3161,27 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                /** @description Meta com dinheiro (`GOAL_HAS_BALANCE`) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["GoalHasBalanceProblem"];
+                    };
+                };
             };
         };
         options?: never;
         head?: never;
         /**
          * Atualiza parcialmente uma meta financeira (concorrência otimista por versão)
-         * @description Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), conta vinculada
-         *     (ou removê-la com `clearLinkedAccount`), ícone, cor (string vazia remove a cor personalizada)
-         *     e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Responde `409` (`STALE_VERSION`) se `version`
-         *     estiver desatualizada.
+         * @description Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), ícone, cor (string
+         *     vazia remove a cor personalizada) e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Um prazo
+         *     **alterado** para antes de hoje responde `422` no campo `targetDate`; reenviar o prazo já gravado,
+         *     mesmo vencido, é aceito. O status da meta nunca muda sozinho ao atingir o valor-alvo. Responde `409`
+         *     (`STALE_VERSION`) se `version` estiver desatualizada. `linkedAccountId` e `clearLinkedAccount`
+         *     enviados por cliente antigo são ignorados.
          */
         patch: {
             parameters: {
@@ -3229,12 +3251,19 @@ export interface paths {
         };
         put?: never;
         /**
-         * Registra um aporte (amount > 0) ou resgate (amount < 0) na meta
-         * @description Apenas metas com status `ACTIVE` aceitam novas movimentações. Resgates não podem deixar o
-         *     saldo acumulado da meta negativo. Quando `transferAccountId` é informado, cria uma
-         *     transferência entre contas na mesma transação (`transferAccountId -> linkedAccountId` em
-         *     aportes; `linkedAccountId -> transferAccountId` em resgates) sem afetar receitas, despesas
-         *     ou categorias.
+         * Registra um aporte (amount > 0) ou resgate (amount < 0) na meta, movimentando uma conta
+         * @description O aporte sai de uma conta bancária ou em dinheiro ativa (`accountId`, PF ou PJ) e exige saldo
+         *     realizado de hoje suficiente (pendências e datas futuras não contam); o resgate entra numa conta
+         *     da mesma natureza, nunca excede o total da meta e não verifica saldo. A movimentação é sempre de
+         *     hoje (`contributionDate` é opcional e, se vier, precisa ser hoje), só vale em meta `ACTIVE` e é
+         *     uma única linha: nenhum lançamento, receita, despesa ou transferência é criado. O valor guardado
+         *     em meta não soma no Saldo Geral nem no saldo da conta de origem.
+         *
+         *     Cliente antigo, sem `accountId`, recebe `422` no campo `accountId` com a mensagem "Escolha a
+         *     conta. Se o aplicativo não mostrar essa opção, atualize-o."; `transferAccountId` é ignorado.
+         *     Saldo insuficiente responde `409` (`INSUFFICIENT_BALANCE`, `subject` `ACCOUNT`) com `available`
+         *     e `required`; conta de outro usuário, `404`; cartão ou crediário, `422` no campo `accountId`;
+         *     conta inativa, `422` (`ACCOUNT_INACTIVE`).
          */
         post: {
             parameters: {
@@ -3242,7 +3271,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3264,6 +3294,7 @@ export interface paths {
                 /** @description Aporte ou resgate registrado */
                 201: {
                     headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -3272,11 +3303,92 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
-                409: components["responses"]["Conflict"];
+                /** @description Saldo insuficiente na conta (`INSUFFICIENT_BALANCE`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["InsufficientBalanceProblem"] | components["schemas"]["Problem"];
+                    };
+                };
                 422: components["responses"]["ValidationError"];
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goalId}/contributions/{contributionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: number;
+                contributionId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Exclui (desfaz) um aporte ou resgate
+         * @description Em qualquer status da meta. Excluir um aporte devolve o valor à conta de onde saiu; excluir um
+         *     resgate debita a conta de destino. Não há edição de movimentação. Responde `409`
+         *     (`INSUFFICIENT_BALANCE`) se a exclusão deixar negativo o total da meta (`subject` `GOAL`) ou a
+         *     conta que seria debitada, só no caso de um resgate (`subject` `ACCOUNT`), com `available` e
+         *     `required`; a verificação usa só o saldo de hoje, então um dia passado pode ficar negativo
+         *     retroativamente. Movimentação externa (saldo inicial ou anotação anterior) só verifica o total da
+         *     meta e não mexe em conta. Meta ou movimentação de outro usuário, ou de meta excluída, responde
+         *     `404`. Destrutivo: o cliente deve pedir confirmação. Exige conexão no aplicativo.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    goalId: number;
+                    contributionId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Movimentação excluída */
+                204: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description Saldo insuficiente na meta ou na conta (`INSUFFICIENT_BALANCE`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["InsufficientBalanceProblem"] | components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -3309,7 +3421,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3388,7 +3501,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3437,7 +3551,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3528,7 +3643,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3591,7 +3707,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3744,7 +3861,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3805,7 +3923,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3876,7 +3995,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4208,7 +4328,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4291,7 +4412,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4337,7 +4459,8 @@ export interface paths {
                 header?: {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4731,11 +4854,39 @@ export interface components {
             transferCount?: number;
             /**
              * Format: int64
+             * @description Aportes e resgates de meta com a conta.
+             */
+            goalMovementCount?: number;
+            /**
+             * Format: int64
              * @description Cartões vinculados à conta bancária.
              */
             linkedCardCount?: number;
             /** @description A conta tem saldo inicial diferente de zero. */
             hasOpeningBalance?: boolean;
+        } & {
+            [key: string]: unknown;
+        });
+        /** @description `409` `INSUFFICIENT_BALANCE`: aporte, ou exclusão de movimentação que deixaria negativa a conta debitada (resgate) ou o total da meta. `detail` traz o texto pronto, por exemplo "Saldo insuficiente na conta Banco: há R$ 100,00 e são necessários R$ 400,00." */
+        InsufficientBalanceProblem: components["schemas"]["Problem"] & ({
+            /**
+             * @description Quem não tem saldo: a conta ou a meta.
+             * @enum {string}
+             */
+            subject: "ACCOUNT" | "GOAL";
+            /**
+             * Format: int64
+             * @description Presente quando `subject` é `ACCOUNT`.
+             */
+            accountId?: number;
+            available: components["schemas"]["Money"];
+            required: components["schemas"]["Money"];
+        } & {
+            [key: string]: unknown;
+        });
+        /** @description `409` `GOAL_HAS_BALANCE`: exclusão de meta com dinheiro. */
+        GoalHasBalanceProblem: components["schemas"]["Problem"] & ({
+            currentAmount: components["schemas"]["Money"];
         } & {
             [key: string]: unknown;
         });
@@ -5282,7 +5433,7 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Prévia da exclusão. `canDelete` é verdadeiro só sem lançamentos, pagamentos de fatura, transferências, cartões vinculados e saldo inicial. */
+        /** @description Prévia da exclusão. `canDelete` é verdadeiro só sem lançamentos, pagamentos de fatura, transferências, movimentações de meta, cartões vinculados e saldo inicial. */
         AccountUsage: {
             canDelete: boolean;
             /** Format: int64 */
@@ -5294,6 +5445,11 @@ export interface components {
              * @description Transferências em que a conta é origem ou destino. Campo aditivo: cópias antigas podem não trazê-lo (trate como 0).
              */
             transferCount?: number;
+            /**
+             * Format: int64
+             * @description Aportes e resgates de meta (inclusive de meta excluída) com a conta. Campo aditivo: cópias antigas podem não trazê-lo (trate como 0).
+             */
+            goalMovementCount?: number;
             linkedCards: {
                 /** Format: int64 */
                 id: number;
@@ -5368,16 +5524,14 @@ export interface components {
             progressPercent: number;
             /** Format: date */
             targetDate?: string;
-            /** Format: int64 */
-            linkedAccountId?: number;
-            linkedAccountName?: string;
-            linkedAccountIncludeInBalance?: boolean;
             icon: components["schemas"]["AccountIcon"];
             colorHex?: string;
             status: components["schemas"]["GoalStatus"];
             monthsRemaining?: number;
             suggestedMonthlyContribution?: components["schemas"]["Money"];
             paceStatus?: components["schemas"]["GoalPaceStatus"];
+            /** @description Saldo inicial ainda não resgatado, isto é, a parte do total que nunca saiu de uma conta: `max(0, Σ linhas EXTERNAL positivas + Σ resgates)` (os resgates consomem primeiro o saldo inicial). Serve ao aviso da tela de resgate; pode ser 0. Cópias locais antigas podem não trazê-lo (trate como 0). */
+            externalAmount: components["schemas"]["Money"];
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -5395,10 +5549,11 @@ export interface components {
             name: string;
             targetAmount: components["schemas"]["Money"];
             initialAmount?: components["schemas"]["Money"];
-            /** Format: date */
+            /**
+             * Format: date
+             * @description Hoje ou futura; anterior a hoje responde 422.
+             */
             targetDate?: string;
-            /** Format: int64 */
-            linkedAccountId?: number;
             icon?: components["schemas"]["AccountIcon"];
             colorHex?: string;
         };
@@ -5410,13 +5565,20 @@ export interface components {
             /** Format: date */
             targetDate?: string;
             clearTargetDate?: boolean;
-            /** Format: int64 */
-            linkedAccountId?: number;
-            clearLinkedAccount?: boolean;
             icon?: components["schemas"]["AccountIcon"];
             colorHex?: string;
             status?: components["schemas"]["GoalStatus"];
         };
+        /**
+         * @description `ACCOUNT`: saiu de uma conta (aporte) ou entrou numa conta (resgate). `EXTERNAL`: nunca saiu de conta (saldo inicial ou anotação anterior).
+         * @enum {string}
+         */
+        GoalFunding: "ACCOUNT" | "EXTERNAL";
+        /**
+         * @description `LEGACY`: linha anterior à razão (só dados de teste ou desenvolvimento).
+         * @enum {string}
+         */
+        GoalContributionOrigin: "MANUAL" | "AUTOMATIC" | "INITIAL" | "LEGACY";
         GoalContribution: {
             /** Format: int64 */
             id: number;
@@ -5426,22 +5588,31 @@ export interface components {
             /** Format: date */
             contributionDate: string;
             note?: string;
-            /** Format: int64 */
-            transferId?: number;
+            /**
+             * Format: int64
+             * @description Ausente em movimentação `EXTERNAL`.
+             */
+            accountId?: number;
+            accountName?: string;
+            funding: components["schemas"]["GoalFunding"];
+            origin: components["schemas"]["GoalContributionOrigin"];
             /** Format: date-time */
             createdAt: string;
         };
         GoalContributionInput: {
             /** @description Valor do aporte (> 0) ou resgate (< 0). Zero é recusado com 422. */
             amount: components["schemas"]["Money"];
-            /** Format: date */
-            contributionDate: string;
-            note?: string;
             /**
              * Format: int64
-             * @description Conta de origem (aporte) ou destino (resgate) para gerar transferência atômica com a conta vinculada da meta.
+             * @description Conta bancária (`CHECKING`) ou em dinheiro (`CASH`) ativa do usuário, debitada no aporte e creditada no resgate.
              */
-            transferAccountId?: number;
+            accountId: number;
+            /**
+             * Format: date
+             * @description Opcional e, se vier, igual a hoje; aporte e resgate são sempre de hoje.
+             */
+            contributionDate?: string;
+            note?: string;
         };
         TransactionGroupInput: {
             description: string;
@@ -5817,6 +5988,10 @@ export interface components {
             openingBalance: components["schemas"]["Money"];
             /** @description Saldo ao final do mês. Em mês passado, o realizado; no corrente e nos futuros, o projetado, com os atrasados de meses anteriores (sem dupla contagem de itens já liquidados). */
             projectedEndBalance: components["schemas"]["Money"];
+            /** @description Guardado em metas no mês (saída), soma dos aportes de conta pelo mês da data, com o mesmo recorte de contas dos valores previstos (todas sem filtro; só as do titular com filtro PF/PJ). Maior ou igual a zero. Não entra em `expectedIncome`, `expectedExpense` nem `residual`; os saldos já refletem a razão. */
+            goalDeposits: components["schemas"]["Money"];
+            /** @description Resgatado de metas no mês (entrada), no mesmo recorte de `goalDeposits`. Maior ou igual a zero. */
+            goalWithdrawals: components["schemas"]["Money"];
         };
         CashflowDay: {
             /** Format: date */
@@ -5943,7 +6118,8 @@ export interface components {
         ClientHeader: "web";
         /**
          * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
-         *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências). A query string (ex.:
+         *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+         *     excluir movimentações de metas). A query string (ex.:
          *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
          *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
          *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com

@@ -37,6 +37,8 @@ const SAMPLE_MONTHS = [
     residual: '3800.00',
     openingBalance: '1000.00',
     projectedEndBalance: '4800.00',
+    goalDeposits: '0.00',
+    goalWithdrawals: '0.00',
   },
   {
     month: '2026-12',
@@ -45,6 +47,8 @@ const SAMPLE_MONTHS = [
     residual: '-9000.00',
     openingBalance: '4800.00',
     projectedEndBalance: '-4200.00',
+    goalDeposits: '0.00',
+    goalWithdrawals: '0.00',
   },
 ];
 
@@ -215,6 +219,81 @@ describe('CashflowPage', () => {
       expect(el.querySelector('[data-testid="cashflow-daily-section"] h2')?.textContent).toContain('saldo realizado');
       expect(el.querySelector('[data-testid="cashflow-lowest-monthly"]')).toBeNull();
       expect(el.querySelector('[data-testid="cashflow-monthly-chart"] [role="status"]')).toBeNull();
+    });
+  });
+
+  describe('metas no fluxo mensal', () => {
+    const withGoals = { ...SAMPLE_MONTHS[0], goalDeposits: '300.00', goalWithdrawals: '120.50' };
+
+    function open(compact: boolean, months: unknown[]) {
+      TestBed.configureTestingModule({ providers: [{ provide: Viewport, useValue: { compact: signal(compact) } }] });
+      const { http } = configureHttpTesting();
+      const fixture = TestBed.createComponent(CashflowPage);
+      fixture.detectChanges();
+      http.expectOne((r) => r.url === `${API}/cashflow`).flush(months);
+      http.expectOne((r) => r.url === `${API}/cashflow/daily`).flush(SAMPLE_DAILY);
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    it('a tabela mostra "Guardado em metas" e "Resgatado de metas" separados de receitas e despesas', () => {
+      const el = open(false, [withGoals, SAMPLE_MONTHS[1]]);
+
+      const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+      expect(headers).toEqual([
+        'Mês',
+        'Saldo inicial',
+        'Receitas previstas',
+        'Despesas previstas',
+        'Guardado em metas',
+        'Resgatado de metas',
+        'Saldo residual',
+        'Saldo projetado',
+      ]);
+      const cells = Array.from(el.querySelectorAll('tbody tr')[0].querySelectorAll('td')).map((td) => td.textContent?.trim());
+      expect(cells[2]).toBe('R$ 5.000,00');
+      expect(cells[3]).toBe('R$ 1.200,00');
+      expect(cells[4]).toBe('R$ 300,00');
+      expect(cells[5]).toBe('R$ 120,50');
+      expect(cells[6]).toBe('R$ 3.800,00');
+      expect(cells[7]).toBe('R$ 4.800,00');
+    });
+
+    it('a tabela de oito colunas rola dentro de uma região focável e nomeada, para quem usa só o teclado', () => {
+      const el = open(false, [withGoals]);
+
+      const wrapper = el.querySelector('table')?.parentElement;
+      expect(wrapper?.getAttribute('role')).toBe('region');
+      expect(wrapper?.getAttribute('tabindex')).toBe('0');
+      expect(wrapper?.getAttribute('aria-label')).toContain('Tabela da projeção mensal');
+    });
+
+    it('o cartão do celular mostra as duas linhas, com o texto e sem depender de cor', () => {
+      const el = open(true, [withGoals]);
+      const card = el.querySelector('[data-testid="cashflow-card"]');
+
+      expect(card?.querySelector('[data-testid="cashflow-goal-deposits"]')?.textContent).toContain('Guardado em metas');
+      expect(card?.querySelector('[data-testid="cashflow-goal-deposits"]')?.textContent).toContain('R$ 300,00');
+      expect(card?.querySelector('[data-testid="cashflow-goal-withdrawals"]')?.textContent).toContain('Resgatado de metas');
+      expect(card?.querySelector('[data-testid="cashflow-goal-withdrawals"]')?.textContent).toContain('R$ 120,50');
+    });
+
+    it.each([
+      ['tabela', false],
+      ['cartão', true],
+    ])('em %s, cópia antiga sem os campos novos mostra zero e não quebra', (_, compact) => {
+      const el = open(compact, [SAMPLE_MONTHS[0]]);
+
+      expect(el.textContent).toContain('Guardado em metas');
+      expect(el.textContent).toContain('Resgatado de metas');
+      expect(el.textContent).toContain('R$ 0,00');
+      expect(el.textContent).not.toContain('undefined');
+      expect(el.textContent).not.toContain('NaN');
+    });
+
+    it('o saldo projetado exibido é o que o servidor devolveu, sem recalcular com as metas', () => {
+      const el = open(false, [{ ...withGoals, projectedEndBalance: '4380.50' }]);
+      expect(el.querySelector('tbody tr td:last-child')?.textContent?.trim()).toBe('R$ 4.380,50');
     });
   });
 });
