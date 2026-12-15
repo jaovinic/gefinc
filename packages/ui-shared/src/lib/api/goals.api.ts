@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams, type HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   Goal,
@@ -39,16 +39,18 @@ export class GoalsApi {
     return this.http.get<GoalContribution[]>(`${this.base}/goals/${goalId}/contributions`);
   }
 
+  /** Devolve a resposta inteira: `Idempotent-Replayed` diz se o servidor já tinha registrado esta chave. */
   addContribution(
     goalId: number,
     input: GoalContributionInput,
     idempotencyKey?: string,
-  ): Observable<GoalContribution> {
+  ): Observable<HttpResponse<GoalContribution>> {
     const headers = idempotencyKey
       ? new HttpHeaders({ 'Idempotency-Key': idempotencyKey })
       : undefined;
     return this.http.post<GoalContribution>(`${this.base}/goals/${goalId}/contributions`, input, {
       headers,
+      observe: 'response',
     });
   }
 }

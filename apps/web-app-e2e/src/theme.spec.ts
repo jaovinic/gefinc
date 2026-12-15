@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { Page, expect, test } from '@playwright/test';
+import { APIRequestContext, Page, expect, test } from '@playwright/test';
 import { API, apiLogin, createAccount, register, todayIso, uniqueEmail, chooseOption } from './support';
 
 const rgb = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`;
@@ -154,6 +154,126 @@ test.describe('tema claro e escuro (web)', () => {
       for (const v of await violations(page)) problems.push(`${path}: ${v}`);
     }
     expect(problems).toEqual([]);
+  });
+
+  /** Conta de origem, conta de reserva, um orçamento estourado e uma meta com prazo e conta vinculada. */
+  async function seedBudgetAndGoal(page: Page, request: APIRequestContext) {
+    const email = uniqueEmail();
+    await register(page, email);
+    const headers = { Authorization: `Bearer ${await apiLogin(request, email)}` };
+    const post = async (path: string, data: unknown) => {
+      const response = await request.post(`${API}${path}`, { headers, data });
+      expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+      return response.json();
+    };
+    const checking = { type: 'CHECKING', holderType: 'PF', openingBalance: '100.00' };
+    const account = await post('/accounts', { ...checking, name: 'Itaú' });
+    const reserve = await post('/accounts', { ...checking, name: 'Caixinha de reserva para emergências', includeInBalance: false });
+    const categories = (await (await request.get(`${API}/categories`, { headers })).json()) as { id: number; name: string }[];
+    const categoryId = (name: string) => categories.find((c) => c.name === name)?.id;
+    const entry = { recurrenceType: 'VARIABLE', accountId: account.id, purchaseDate: todayIso(), firstDueDate: todayIso() };
+    await post('/transaction-groups', { ...entry, description: 'Mercado', totalAmount: '1000.00', categoryId: categoryId('Alimentação') });
+    const budget = await request.put(`${API}/budgets/${categoryId('Alimentação')}`, { headers, data: { limitAmount: '100.00' } });
+    expect(budget.ok(), `orçamento: ${budget.status()}`).toBe(true);
+    await post('/goals', {
+      name: 'Reserva de emergência para imprevistos da família',
+      targetAmount: '1234567.89',
+      initialAmount: '250000.00',
+      targetDate: `${Number(todayIso().slice(0, 4)) + 1}-12-31`,
+      linkedAccountId: reserve.id,
+    });
+  }
+
+  test('metas passam no axe nos dois temas, na tela e nos painéis', async ({ page, request }) => {
+    await seedBudgetAndGoal(page, request);
+    const problems: string[] = [];
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto('/goals');
+      await expect(page.locator('[data-goal-id]')).toBeVisible();
+      await expect(page.getByText(/Carregando/)).toHaveCount(0);
+      expect(await theme(page)).toBe(scheme);
+      for (const v of await violations(page)) problems.push(`${scheme} /goals: ${v}`);
+
+      await page.locator('[data-testid^="contribute-goal-"]').click();
+      await page.getByTestId('mode-withdraw').click();
+      await expect(page.getByRole('radio', { name: 'Resgatar' })).toBeChecked();
+      for (const v of await violations(page)) problems.push(`${scheme} movimentar: ${v}`);
+      await page.keyboard.press('Escape');
+
+      await page.getByTestId('new-goal-btn').click();
+      await page.getByRole('button', { name: 'Criar meta' }).click();
+      await expect(page.getByTestId('error-name')).toBeVisible();
+      for (const v of await violations(page)) problems.push(`${scheme} nova meta: ${v}`);
+      await page.keyboard.press('Escape');
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('orçamentos e metas cabem em 360px, sem rolagem horizontal e com alvos de 44px', async ({ page, request }) => {
+    await seedBudgetAndGoal(page, request);
+    await page.setViewportSize({ width: 360, height: 740 });
+    const problems: string[] = [];
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const small = (selector: string) =>
+      page.locator(selector).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height < 43.5).length);
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [path, marker] of [
+        ['/budgets', page.locator('li[data-budget-category]')],
+        ['/goals', page.locator('[data-goal-id]')],
+      ] as const) {
+        await page.goto(path);
+        await expect(marker).toBeVisible();
+        await expect(page.getByText(/Carregando/)).toHaveCount(0);
+        expect(await overflow(), `${scheme} ${path}: rolagem horizontal`).toBeLessThanOrEqual(0);
+        expect(await small('main section button'), `${scheme} ${path}: alvos menores que 44px`).toBe(0);
+        for (const v of await violations(page)) problems.push(`${scheme} ${path}: ${v}`);
+      }
+      // Painéis de formulário também cabem na largura.
+      await page.locator('[data-testid^="contribute-goal-"]').click();
+      expect(await page.locator('.gef-sheet').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Escape');
+      await page.goto('/budgets');
+      await page.getByTestId('new-budget-btn').click();
+      expect(await page.locator('.gef-sheet').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      for (const v of await violations(page)) problems.push(`${scheme} definir orçamento: ${v}`);
+      await page.keyboard.press('Escape');
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('a tabela de orçamentos com valores na casa dos milhares não rola em 768 e 1024px', async ({ page, request }) => {
+    const email = uniqueEmail();
+    await register(page, email);
+    const headers = { Authorization: `Bearer ${await apiLogin(request, email)}` };
+    const post = async (path: string, data: unknown) => {
+      const response = await request.post(`${API}${path}`, { headers, data });
+      expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+      return response.json();
+    };
+    const account = await post('/accounts', { name: 'Itaú', type: 'CHECKING', holderType: 'PF', openingBalance: '100.00' });
+    const categories = (await (await request.get(`${API}/categories`, { headers })).json()) as { id: number; name: string }[];
+    const entry = { recurrenceType: 'VARIABLE', accountId: account.id, purchaseDate: todayIso(), firstDueDate: todayIso() };
+    // Os textos mais largos de cada coluna: estouro, ajuste do mês e a categoria de nome mais comprido.
+    for (const [name, spent, referenceMonth] of [
+      ['Alimentação', '9999.99', todayIso().slice(0, 7)],
+      ['Outras despesas', '8500.00', null],
+    ] as const) {
+      const categoryId = categories.find((c) => c.name === name)?.id;
+      await post('/transaction-groups', { ...entry, description: name, totalAmount: spent, categoryId });
+      const budget = await request.put(`${API}/budgets/${categoryId}`, { headers, data: { limitAmount: '8500.00', referenceMonth } });
+      expect(budget.ok(), `orçamento: ${budget.status()}`).toBe(true);
+    }
+
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/budgets');
+      await expect(page.locator('tr[data-budget-category]')).toHaveCount(2);
+      const overflow = await page.getByTestId('budgets-list').evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `${width}px: rolagem na tabela`).toBeLessThanOrEqual(0);
+    }
   });
 
   test('saldo projetado negativo e orçamento estourado passam no axe nos dois temas', async ({ page, request }) => {
