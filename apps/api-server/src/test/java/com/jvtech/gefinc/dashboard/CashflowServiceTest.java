@@ -135,7 +135,9 @@ class CashflowServiceTest {
             BigDecimal.ONE,
             BigDecimal.valueOf(9),
             BigDecimal.TEN,
-            BigDecimal.valueOf(19));
+            BigDecimal.valueOf(19),
+            BigDecimal.ONE,
+            BigDecimal.ZERO);
     Daily daily =
         CashflowService.buildDaily(
             YearMonth.of(2026, 11),

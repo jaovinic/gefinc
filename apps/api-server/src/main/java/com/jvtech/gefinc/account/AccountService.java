@@ -7,6 +7,7 @@ import com.jvtech.gefinc.account.AccountDtos.AccountUsage;
 import com.jvtech.gefinc.account.AccountDtos.LinkedCard;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
+import com.jvtech.gefinc.goal.GoalContributionRepository;
 import com.jvtech.gefinc.invoice.CardLimitCalculator;
 import com.jvtech.gefinc.invoice.CardLimitCalculator.LimitSnapshot;
 import com.jvtech.gefinc.invoice.InvoicePaymentRepository;
@@ -36,6 +37,7 @@ public class AccountService {
   private final TransactionGroupRepository groups;
   private final InvoicePaymentRepository payments;
   private final TransferRepository transfers;
+  private final GoalContributionRepository goalContributions;
   private final CardLimitCalculator cardLimits;
   private final ApplicationEventPublisher events;
 
@@ -45,6 +47,7 @@ public class AccountService {
       TransactionGroupRepository groups,
       InvoicePaymentRepository payments,
       TransferRepository transfers,
+      GoalContributionRepository goalContributions,
       CardLimitCalculator cardLimits,
       ApplicationEventPublisher events) {
     this.accounts = accounts;
@@ -52,6 +55,7 @@ public class AccountService {
     this.groups = groups;
     this.payments = payments;
     this.transfers = transfers;
+    this.goalContributions = goalContributions;
     this.cardLimits = cardLimits;
     this.events = events;
   }
@@ -197,10 +201,10 @@ public class AccountService {
 
   /**
    * Exclui a conta somente se ela não tem nenhum dado relacionado: lançamentos (ou grupos),
-   * pagamentos de fatura, transferências (como origem ou destino), cartões vinculados e saldo
-   * inicial diferente de zero. Caso contrário a resposta é {@code 409}: o usuário deve inativar a
-   * conta em vez de excluí-la (FR-013). A checagem e a exclusão ocorrem na mesma transação, com a
-   * linha da conta travada.
+   * pagamentos de fatura, transferências (como origem ou destino), movimentações de meta, cartões
+   * vinculados e saldo inicial diferente de zero. Caso contrário a resposta é {@code 409}: o
+   * usuário deve inativar a conta em vez de excluí-la (FR-013). A checagem e a exclusão ocorrem na
+   * mesma transação, com a linha da conta travada.
    */
   @Transactional
   public void delete(long userId, long id) {
@@ -229,6 +233,7 @@ public class AccountService {
     long transactionCount = Math.max(transactions.countByAccount(userId, id), groupCount);
     long paymentCount = payments.countByUserIdAndAccountId(userId, id);
     long transferCount = transfers.countByAccount(userId, id);
+    long goalMovementCount = goalContributions.countByAccount(userId, id);
     List<LinkedCard> cards =
         accounts.findCardsOfBank(userId, id).stream()
             .map(c -> new LinkedCard(c.getId(), c.getName()))
@@ -239,10 +244,17 @@ public class AccountService {
         transactionCount == 0
             && paymentCount == 0
             && transferCount == 0
+            && goalMovementCount == 0
             && cards.isEmpty()
             && opening.signum() == 0;
     return new AccountUsage(
-        canDelete, transactionCount, paymentCount, transferCount, cards, opening);
+        canDelete,
+        transactionCount,
+        paymentCount,
+        transferCount,
+        goalMovementCount,
+        cards,
+        opening);
   }
 
   private static ApiException blocked(AccountUsage usage) {
@@ -255,6 +267,9 @@ public class AccountService {
     }
     if (usage.transferCount() > 0) {
       parts.add(plural(usage.transferCount(), "transferência", "transferências"));
+    }
+    if (usage.goalMovementCount() > 0) {
+      parts.add(plural(usage.goalMovementCount(), "movimentação de meta", "movimentações de meta"));
     }
     if (!usage.linkedCards().isEmpty()) {
       String names =
@@ -285,6 +300,7 @@ public class AccountService {
         .with("transactionCount", usage.transactionCount())
         .with("invoicePaymentCount", usage.invoicePaymentCount())
         .with("transferCount", usage.transferCount())
+        .with("goalMovementCount", usage.goalMovementCount())
         .with("linkedCardCount", usage.linkedCards().size())
         .with("hasOpeningBalance", hasOpeningBalance);
   }

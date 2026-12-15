@@ -36,9 +36,6 @@ public class FinancialGoal {
   @Column(name = "target_date")
   private LocalDate targetDate;
 
-  @Column(name = "linked_account_id")
-  private Long linkedAccountId;
-
   @Convert(converter = AccountIconConverter.class)
   @Column(nullable = false, length = 32)
   private AccountIcon icon = AccountIcon.PIGGY;
@@ -58,6 +55,9 @@ public class FinancialGoal {
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt;
 
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
+
   protected FinancialGoal() {}
 
   public FinancialGoal(
@@ -65,7 +65,6 @@ public class FinancialGoal {
       String name,
       BigDecimal targetAmount,
       LocalDate targetDate,
-      Long linkedAccountId,
       AccountIcon icon,
       String colorHex,
       Instant now) {
@@ -73,7 +72,6 @@ public class FinancialGoal {
     this.name = name;
     this.targetAmount = targetAmount.setScale(2);
     this.targetDate = targetDate;
-    this.linkedAccountId = linkedAccountId;
     this.icon = icon == null ? AccountIcon.PIGGY : icon;
     this.colorHex = colorHex;
     this.status = GoalStatus.ACTIVE;
@@ -101,10 +99,6 @@ public class FinancialGoal {
     return targetDate;
   }
 
-  public Long getLinkedAccountId() {
-    return linkedAccountId;
-  }
-
   public AccountIcon getIcon() {
     return icon;
   }
@@ -129,6 +123,16 @@ public class FinancialGoal {
     return updatedAt;
   }
 
+  public Instant getDeletedAt() {
+    return deletedAt;
+  }
+
+  /** Exclusão lógica: a meta some das listas, mas o histórico de saldos permanece. */
+  public void markDeleted(Instant now) {
+    this.deletedAt = now;
+    this.updatedAt = now;
+  }
+
   public void rename(String name, Instant now) {
     this.name = name;
     this.updatedAt = now;
@@ -141,11 +145,6 @@ public class FinancialGoal {
 
   public void changeTargetDate(LocalDate targetDate, Instant now) {
     this.targetDate = targetDate;
-    this.updatedAt = now;
-  }
-
-  public void changeLinkedAccount(Long linkedAccountId, Instant now) {
-    this.linkedAccountId = linkedAccountId;
     this.updatedAt = now;
   }
 

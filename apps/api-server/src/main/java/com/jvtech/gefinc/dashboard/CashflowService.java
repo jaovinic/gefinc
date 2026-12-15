@@ -8,6 +8,7 @@ import com.jvtech.gefinc.account.HolderType;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
+import com.jvtech.gefinc.goal.GoalContributionRepository;
 import com.jvtech.gefinc.transaction.TransactionStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -59,7 +60,22 @@ public class CashflowService {
       BigDecimal expectedExpense,
       BigDecimal residual,
       BigDecimal openingBalance,
-      BigDecimal projectedEndBalance) {
+      BigDecimal projectedEndBalance,
+      BigDecimal goalDeposits,
+      BigDecimal goalWithdrawals) {
+
+    Month withGoalFlows(BigDecimal deposits, BigDecimal withdrawals) {
+      return new Month(
+          month,
+          expectedIncome,
+          expectedExpense,
+          residual,
+          openingBalance,
+          projectedEndBalance,
+          scale(deposits),
+          scale(withdrawals));
+    }
+
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -119,11 +135,17 @@ public class CashflowService {
 
   private final BalanceService balanceService;
   private final AccountRepository accounts;
+  private final GoalContributionRepository goalContributions;
   private final Clock clock;
 
-  CashflowService(BalanceService balanceService, AccountRepository accounts, Clock clock) {
+  CashflowService(
+      BalanceService balanceService,
+      AccountRepository accounts,
+      GoalContributionRepository goalContributions,
+      Clock clock) {
     this.balanceService = balanceService;
     this.accounts = accounts;
+    this.goalContributions = goalContributions;
     this.clock = clock;
   }
 
@@ -158,8 +180,44 @@ public class CashflowService {
           balanceService.realized(userId, holderType, from.atDay(1), lastPast.atEndOfMonth());
     }
 
-    return accumulateMonths(
-        from, months, currentMonth, currentBalance, expectedSums, pending, realized);
+    List<Month> result =
+        accumulateMonths(
+            from, months, currentMonth, currentBalance, expectedSums, pending, realized);
+    return withGoalFlows(userId, from, lastMonth, scope, result);
+  }
+
+  /**
+   * Acrescenta a cada mês o que foi guardado em metas (saída) e resgatado delas (entrada), com o
+   * mesmo recorte de contas dos valores previstos: todas sem filtro e, com filtro PF/PJ, só as do
+   * titular. Não entram em receitas, despesas previstas nem no resíduo; os saldos já refletem a
+   * razão.
+   */
+  private List<Month> withGoalFlows(
+      long userId, YearMonth from, YearMonth to, AccountScope scope, List<Month> months) {
+    Map<YearMonth, BigDecimal[]> flows = new HashMap<>();
+    if (scope.holderFilter() == null || !scope.allowedAccountIds().isEmpty()) {
+      for (Object[] row :
+          goalContributions.sumsByAccountAndDay(userId, from.atDay(1), to.atEndOfMonth())) {
+        if (scope.holderFilter() != null && !scope.allowedAccountIds().contains((Long) row[0])) {
+          continue;
+        }
+        BigDecimal[] flow =
+            flows.computeIfAbsent(
+                YearMonth.from((LocalDate) row[1]),
+                m -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
+        flow[0] = flow[0].add((BigDecimal) row[2]);
+        flow[1] = flow[1].add(((BigDecimal) row[3]).negate());
+      }
+    }
+    return months.stream()
+        .map(
+            m -> {
+              BigDecimal[] flow = flows.get(m.month());
+              return flow == null
+                  ? m.withGoalFlows(BigDecimal.ZERO, BigDecimal.ZERO)
+                  : m.withGoalFlows(flow[0], flow[1]);
+            })
+        .toList();
   }
 
   @Transactional
@@ -253,7 +311,9 @@ public class CashflowService {
               scale(expense),
               scale(income.subtract(expense)),
               scale(opening),
-              scale(end)));
+              scale(end),
+              scale(BigDecimal.ZERO),
+              scale(BigDecimal.ZERO)));
     }
     return result;
   }

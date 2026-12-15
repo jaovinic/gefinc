@@ -38,7 +38,6 @@ class GoalIT extends IntegrationTestBase {
   private TestUser bruno;
   private long checking;
   private long reserve;
-  private long card;
 
   @BeforeEach
   void init() throws Exception {
@@ -54,7 +53,6 @@ class GoalIT extends IntegrationTestBase {
     reserveBody.put("holderType", "PF");
     reserveBody.put("includeInBalance", false);
     reserve = api.postAccount(ana, reserveBody).get("id").asLong();
-    card = api.card(ana, "Cartão Ana", 10, 17);
   }
 
   @Test
@@ -77,22 +75,12 @@ class GoalIT extends IntegrationTestBase {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("name"));
 
-    // Recusa cartão como conta vinculada.
-    Map<String, Object> invalidGoal = new LinkedHashMap<>();
-    invalidGoal.put("name", "Meta Cartão");
-    invalidGoal.put("targetAmount", "1000.00");
-    invalidGoal.put("linkedAccountId", card);
-    api.call(ana, HttpMethod.POST, "/goals", invalidGoal)
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.errors[0].field").value("linkedAccountId"));
-
-    // Cria meta com valor inicial, prazo e conta de reserva fora do Saldo Geral.
+    // Cria meta com valor inicial e prazo; a meta não tem conta vinculada.
     Map<String, Object> createBody = new LinkedHashMap<>();
     createBody.put("name", "Reserva de Emergência");
     createBody.put("targetAmount", "12000.00");
     createBody.put("initialAmount", "2000.00");
     createBody.put("targetDate", "2027-08-31");
-    createBody.put("linkedAccountId", reserve);
     createBody.put("icon", "shield");
     createBody.put("colorHex", "#1a7f37");
 
@@ -105,9 +93,8 @@ class GoalIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.targetAmount").value("12000.00"))
                 .andExpect(jsonPath("$.currentAmount").value("2000.00"))
                 .andExpect(jsonPath("$.remainingAmount").value("10000.00"))
-                .andExpect(jsonPath("$.linkedAccountId").value(reserve))
-                .andExpect(jsonPath("$.linkedAccountName").value("Caixinha CDB"))
-                .andExpect(jsonPath("$.linkedAccountIncludeInBalance").value(false))
+                .andExpect(jsonPath("$.linkedAccountId").doesNotExist())
+                .andExpect(jsonPath("$.externalAmount").value("2000.00"))
                 .andExpect(jsonPath("$.colorHex").value("#1A7F37"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.monthsRemaining").value(10))
@@ -123,7 +110,9 @@ class GoalIT extends IntegrationTestBase {
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].amount").value("2000.00"))
-        .andExpect(jsonPath("$[0].note").value("Saldo inicial"));
+        .andExpect(jsonPath("$[0].note").value("Saldo inicial"))
+        .andExpect(jsonPath("$[0].funding").value("EXTERNAL"))
+        .andExpect(jsonPath("$[0].origin").value("INITIAL"));
 
     // PATCH com versão correta atualiza e incrementa versão.
     Map<String, Object> patch = new LinkedHashMap<>();
@@ -175,19 +164,40 @@ class GoalIT extends IntegrationTestBase {
             ana,
             HttpMethod.POST,
             "/goals/" + goalId + "/contributions",
-            Map.of("amount", "100.00", "contributionDate", "2026-11-15"))
+            Map.of("amount", "100.00", "accountId", checking))
         .andExpect(status().isUnprocessableEntity());
 
-    // Exclui a meta.
+    // Meta com dinheiro não é excluída: reativa, resgata tudo para uma conta e então exclui.
+    JsonNode archived = api.get(ana, "/goals?status=ARCHIVED").get("items").get(0);
+    api.call(
+            ana,
+            HttpMethod.PATCH,
+            "/goals/" + goalId,
+            Map.of("version", archived.get("version").asLong(), "status", "ACTIVE"))
+        .andExpect(status().isOk());
+    api.call(ana, HttpMethod.DELETE, "/goals/" + goalId, null)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("GOAL_HAS_BALANCE"));
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/goals/" + goalId + "/contributions",
+            Map.of("amount", "-2000.00", "accountId", checking))
+        .andExpect(status().isCreated());
     api.call(ana, HttpMethod.DELETE, "/goals/" + goalId, null).andExpect(status().isNoContent());
     api.call(ana, HttpMethod.GET, "/goals/" + goalId + "/contributions", null)
         .andExpect(status().isNotFound());
   }
 
   @Test
-  void aporteEResgateComTransferenciaAtomicaNaoDistorcemReceitasDespesasEDashboard()
+  void aporteEResgateMovimentamContasSemTransferenciaNemReceitaEDespesaENaoMudamOStatus()
       throws Exception {
-    // Define saldo inicial na conta principal para verificar movimentação.
+    Map<String, Object> fundedBody = new LinkedHashMap<>();
+    fundedBody.put("name", "Conta Cheia");
+    fundedBody.put("type", "CHECKING");
+    fundedBody.put("holderType", "PF");
+    fundedBody.put("openingBalance", "5000.00");
+    long funded = api.postAccount(ana, fundedBody).get("id").asLong();
     JsonNode goal =
         api.json(
             api.call(
@@ -195,24 +205,21 @@ class GoalIT extends IntegrationTestBase {
                     HttpMethod.POST,
                     "/goals",
                     Map.of(
-                        "name", "Viagem Japão",
-                        "targetAmount", "10000.00",
-                        "linkedAccountId", reserve,
-                        "targetDate", "2027-06-30"))
+                        "name",
+                        "Viagem Japão",
+                        "targetAmount",
+                        "1000.00",
+                        "targetDate",
+                        "2027-06-30"))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract()));
     long goalId = goal.get("id").asLong();
 
-    // Aporte com transferência automática e Idempotency-Key.
+    // Aporte com Idempotency-Key.
     String idemKey = UUID.randomUUID().toString();
     String depositJson =
         objectMapper.writeValueAsString(
-            Map.of(
-                "amount", "1500.00",
-                "contributionDate", "2026-11-15",
-                "note", "Aporte de novembro",
-                "transferAccountId", checking));
-
+            Map.of("amount", "1000.00", "accountId", funded, "note", "Aporte de novembro"));
     JsonNode deposit =
         api.json(
             mockMvc
@@ -224,11 +231,11 @@ class GoalIT extends IntegrationTestBase {
                         .content(depositJson))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
-                .andExpect(jsonPath("$.amount").value("1500.00"))
-                .andExpect(jsonPath("$.transferId").isNumber()));
-    long transferId = deposit.get("transferId").asLong();
+                .andExpect(jsonPath("$.amount").value("1000.00"))
+                .andExpect(jsonPath("$.accountId").value(funded))
+                .andExpect(jsonPath("$.transferId").doesNotExist()));
 
-    // Replay da mesma Idempotency-Key não duplica aporte nem transferência.
+    // Replay da mesma Idempotency-Key não duplica o aporte.
     mockMvc
         .perform(
             post("/goals/" + goalId + "/contributions")
@@ -239,74 +246,59 @@ class GoalIT extends IntegrationTestBase {
         .andExpect(status().isCreated())
         .andExpect(header().string("Idempotent-Replayed", "true"))
         .andExpect(jsonPath("$.id").value(deposit.get("id").asLong()));
+    assertThat(api.balanceOf(ana, funded)).isEqualTo("4000.00");
 
-    // Verifica que a transferência foi criada corretamente (checking -> reserve).
-    api.call(ana, HttpMethod.GET, "/transfers/" + transferId, null)
+    // Atingir o valor-alvo não muda o status da meta.
+    api.call(ana, HttpMethod.GET, "/goals", null)
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.fromAccountId").value(checking))
-        .andExpect(jsonPath("$.toAccountId").value(reserve))
-        .andExpect(jsonPath("$.amount").value("1500.00"))
-        .andExpect(jsonPath("$.description").value("Aporte: Viagem Japão"));
+        .andExpect(jsonPath("$.items[0].status").value("ACTIVE"))
+        .andExpect(jsonPath("$.items[0].currentAmount").value("1000.00"))
+        .andExpect(jsonPath("$.items[0].progressPercent").value(100.0));
 
     // Resgate maior que o acumulado é recusado.
     api.call(
             ana,
             HttpMethod.POST,
             "/goals/" + goalId + "/contributions",
-            Map.of(
-                "amount", "-2000.00",
-                "contributionDate", "2026-11-16",
-                "transferAccountId", checking))
+            Map.of("amount", "-2000.00", "accountId", checking))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("amount"));
 
-    // Resgate parcial gera transferência reversa (reserve -> checking).
-    JsonNode withdraw =
-        api.json(
-            api.call(
-                    ana,
-                    HttpMethod.POST,
-                    "/goals/" + goalId + "/contributions",
-                    Map.of(
-                        "amount", "-500.00",
-                        "contributionDate", "2026-11-16",
-                        "transferAccountId", checking))
-                .andExpect(status().isCreated())
-                .andExpect(matchesContract()));
-    long reverseTransferId = withdraw.get("transferId").asLong();
+    // Resgate parcial credita a conta escolhida.
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/goals/" + goalId + "/contributions",
+            Map.of("amount", "-500.00", "accountId", checking))
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract());
+    assertThat(api.balanceOf(ana, checking)).isEqualTo("500.00");
 
-    api.call(ana, HttpMethod.GET, "/transfers/" + reverseTransferId, null)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.fromAccountId").value(reserve))
-        .andExpect(jsonPath("$.toAccountId").value(checking))
-        .andExpect(jsonPath("$.amount").value("500.00"))
-        .andExpect(jsonPath("$.description").value("Resgate: Viagem Japão"));
-
-    // Dashboard reflete goalsSummary (1000.00 acumulado) e não cria receitas/despesas falsas.
+    // Painel reflete goalsSummary e não cria receitas nem despesas.
     api.call(ana, HttpMethod.GET, "/dashboard?month=2026-11", null)
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.totalMonth").value("0.00"))
         .andExpect(jsonPath("$.totalIncome").value("0.00"))
         .andExpect(jsonPath("$.goalsSummary.activeCount").value(1))
-        .andExpect(jsonPath("$.goalsSummary.totalTarget").value("10000.00"))
-        .andExpect(jsonPath("$.goalsSummary.totalSaved").value("1000.00"))
-        .andExpect(jsonPath("$.goalsSummary.overallProgressPercent").value(10.0))
+        .andExpect(jsonPath("$.goalsSummary.totalTarget").value("1000.00"))
+        .andExpect(jsonPath("$.goalsSummary.totalSaved").value("500.00"))
+        .andExpect(jsonPath("$.goalsSummary.overallProgressPercent").value(50.0))
         .andExpect(jsonPath("$.goalsSummary.topGoals[0].id").value(goalId));
 
-    // Excluir uma transferência mantém a contribuição na meta com transferId nulo (ON DELETE SET
-    // NULL).
-    api.call(ana, HttpMethod.DELETE, "/transfers/" + transferId, null)
-        .andExpect(status().isNoContent());
-    api.call(ana, HttpMethod.GET, "/goals/" + goalId + "/contributions", null)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.length()").value(2))
-        .andExpect(jsonPath("$[1].transferId").doesNotExist());
+    // A meta nunca cria transferência nem lançamento.
+    assertThat(jdbc.queryForObject("select count(*) from account_transfers", Integer.class))
+        .isZero();
+    assertThat(jdbc.queryForObject("select count(*) from transactions", Integer.class)).isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from goal_contributions where transfer_id is not null",
+                Integer.class))
+        .isZero();
   }
 
   @Test
-  void isolamentoMultiUsuarioEExclusaoLgpdEContaVinculada() throws Exception {
-    long tempAccount = api.checking(ana, "Conta Temporária");
+  void isolamentoMultiUsuarioEExclusaoLgpdComLinhasDeConta() throws Exception {
     JsonNode goal =
         api.json(
             api.call(
@@ -314,12 +306,15 @@ class GoalIT extends IntegrationTestBase {
                     HttpMethod.POST,
                     "/goals",
                     Map.of(
-                        "name", "Notebook",
-                        "targetAmount", "5000.00",
-                        "initialAmount", "500.00",
-                        "linkedAccountId", tempAccount))
+                        "name", "Notebook", "targetAmount", "5000.00", "initialAmount", "500.00"))
                 .andExpect(status().isCreated()));
     long goalId = goal.get("id").asLong();
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/goals/" + goalId + "/contributions",
+            Map.of("amount", "-100.00", "accountId", checking))
+        .andExpect(status().isCreated());
 
     // Bruno não acessa, não edita, não contribui nem exclui a meta de Ana.
     api.call(bruno, HttpMethod.GET, "/goals/" + goalId + "/contributions", null)
@@ -330,26 +325,9 @@ class GoalIT extends IntegrationTestBase {
             bruno,
             HttpMethod.POST,
             "/goals/" + goalId + "/contributions",
-            Map.of("amount", "10.00", "contributionDate", "2026-11-15"))
+            Map.of("amount", "10.00", "accountId", checking))
         .andExpect(status().isNotFound());
     api.call(bruno, HttpMethod.DELETE, "/goals/" + goalId, null).andExpect(status().isNotFound());
-
-    // Bruno não consegue vincular a conta de Ana em sua própria meta.
-    api.call(
-            bruno,
-            HttpMethod.POST,
-            "/goals",
-            Map.of("name", "Meta Bruno", "targetAmount", "100.00", "linkedAccountId", reserve))
-        .andExpect(status().isNotFound());
-
-    // Excluir a conta vinculada (sem lançamentos) apenas limpa linked_account_id na meta (ON DELETE
-    // SET NULL).
-    api.call(ana, HttpMethod.DELETE, "/accounts/" + tempAccount, null)
-        .andExpect(status().isNoContent());
-    api.call(ana, HttpMethod.GET, "/goals", null)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items[0].id").value(goalId))
-        .andExpect(jsonPath("$.items[0].linkedAccountId").doesNotExist());
 
     // Exclusão LGPD de Ana remove metas e contribuições em cascata.
     User anaEntity = usersRepo.findById(ana.id()).orElseThrow();

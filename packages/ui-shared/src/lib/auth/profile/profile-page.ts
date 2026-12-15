@@ -154,8 +154,11 @@ export class ProfilePage implements OnInit {
   private readonly notices = inject(NoticeService);
   private readonly currentUser = inject(CurrentUser);
 
-  /** O app móvel desliga: lá o tema e o desfoque ficam em Configurações. */
-  readonly appearance = input(true);
+  /**
+   * O app móvel desliga: lá o tema e o desfoque ficam em Configurações.
+   * Carregada direto pela rota (web), o Router entrega `undefined` (withComponentInputBinding): vale o padrão.
+   */
+  readonly appearance = input(true, { transform: (value: boolean | undefined) => value ?? true });
 
   protected readonly email = signal('');
   protected readonly savedName = signal('');

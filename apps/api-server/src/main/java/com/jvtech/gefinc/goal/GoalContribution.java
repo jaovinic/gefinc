@@ -2,6 +2,8 @@ package com.jvtech.gefinc.goal;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -33,8 +35,16 @@ public class GoalContribution {
   @Column(length = 120, updatable = false)
   private String note;
 
-  @Column(name = "transfer_id")
-  private Long transferId;
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 10, updatable = false)
+  private GoalFunding funding;
+
+  @Column(name = "account_id", updatable = false)
+  private Long accountId;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 10, updatable = false)
+  private GoalContributionOrigin origin;
 
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
@@ -47,14 +57,18 @@ public class GoalContribution {
       BigDecimal amount,
       LocalDate contributionDate,
       String note,
-      Long transferId,
+      GoalFunding funding,
+      Long accountId,
+      GoalContributionOrigin origin,
       Instant createdAt) {
     this.goalId = goalId;
     this.userId = userId;
     this.amount = amount.setScale(2);
     this.contributionDate = contributionDate;
     this.note = note;
-    this.transferId = transferId;
+    this.funding = funding;
+    this.accountId = accountId;
+    this.origin = origin;
     this.createdAt = createdAt;
   }
 
@@ -82,8 +96,16 @@ public class GoalContribution {
     return note;
   }
 
-  public Long getTransferId() {
-    return transferId;
+  public GoalFunding getFunding() {
+    return funding;
+  }
+
+  public Long getAccountId() {
+    return accountId;
+  }
+
+  public GoalContributionOrigin getOrigin() {
+    return origin;
   }
 
   public Instant getCreatedAt() {

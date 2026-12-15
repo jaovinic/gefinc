@@ -4,6 +4,7 @@ import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
+import com.jvtech.gefinc.common.error.ErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -173,8 +175,15 @@ public class BudgetService {
       entity.updateLimit(scaledLimit, now);
       saved = budgets.saveAndFlush(entity);
     } else {
-      saved =
-          budgets.saveAndFlush(new CategoryBudget(userId, categoryId, refDate, scaledLimit, now));
+      try {
+        saved =
+            budgets.saveAndFlush(new CategoryBudget(userId, categoryId, refDate, scaledLimit, now));
+      } catch (DataIntegrityViolationException e) {
+        // Outra gravação criou o mesmo orçamento entre a consulta e a inserção.
+        throw ApiException.conflict(
+            ErrorCode.CONFLICT,
+            "Este orçamento foi salvo ao mesmo tempo em outro lugar. Tente novamente.");
+      }
     }
 
     YearMonth targetMonth =

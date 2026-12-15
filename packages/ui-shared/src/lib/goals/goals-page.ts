@@ -1,4 +1,16 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  type WritableSignal,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import type {
   Account,
@@ -11,7 +23,8 @@ import type {
   GoalStatus,
   GoalsSummary,
 } from '@gefinc/core-models';
-import { formatBRL, isoToBR, todayIso } from '@gefinc/utils';
+import { ERROR_CODES } from '@gefinc/core-models';
+import { compareMoney, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { IconPicker } from '../accounts/icon-picker';
 import {
@@ -23,6 +36,7 @@ import {
   isOfflineProblem,
   messageFor,
   toProblem,
+  type ApiProblem,
 } from '../api';
 import { ColorSwatch } from '../color-swatch/color-swatch';
 import { DateField } from '../date-field/date-field';
@@ -43,15 +57,74 @@ function holdsBalance(account: Account): boolean {
   return account.type === 'CHECKING' || account.type === 'CASH';
 }
 
+/** Numa repetição o saldo não muda: avisar evita que um segundo aporte intencional pareça feito. */
+function contributionMessage(mode: 'deposit' | 'withdraw', replayed: boolean): string {
+  const noun = mode === 'deposit' ? 'aporte' : 'resgate';
+  if (replayed) {
+    return `Este ${noun} já havia sido registrado; nada foi lançado de novo. Para outro igual, registre novamente.`;
+  }
+  return mode === 'deposit' ? 'Aporte registrado.' : 'Resgate registrado.';
+}
+
 function newIdempotencyKey(): string | undefined {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : undefined;
 }
 
+type GoalField = 'name' | 'targetAmount' | 'initialAmount' | 'targetDate' | 'icon' | 'colorHex';
+type ContributionField = 'amount' | 'accountId' | 'note';
+
+function isPositive(value: string | undefined): boolean {
+  return !!value && compareMoney(value, '0.00') > 0;
+}
+
+function isWithdrawal(entry: GoalContribution): boolean {
+  return entry.amount.startsWith('-');
+}
+
+/** Movimentação que nunca passou por conta (saldo inicial ou anotação anterior): excluir não mexe em conta. */
+function hasNoAccount(entry: GoalContribution): boolean {
+  return entry.funding === 'EXTERNAL' || !entry.accountId;
+}
+
 /**
- * Metas financeiras e Caixinhas / Reservas: criação, edição, conclusão, arquivamento, exclusão,
- * aportes/resgates com transferência opcional entre contas e histórico de movimentações.
+ * Resposta definitiva (4xx): a mesma chave repetiria o erro guardado. Sem resposta, com falha do servidor,
+ * ainda em processamento ou recusado antes de chegar à operação (401, 429), o reenvio precisa da mesma
+ * chave para não duplicar a operação.
+ */
+function isDefinitiveRefusal(problem: ApiProblem): boolean {
+  const refusedBeforeRunning = problem.status === 401 || problem.status === 429;
+  return (
+    problem.status >= 400 && problem.status < 500 && !refusedBeforeRunning && problem.code !== 'IDEMPOTENCY_IN_PROGRESS'
+  );
+}
+
+/**
+ * Separa os erros do servidor entre os campos que a tela mostra e o alerta geral. Sem campo
+ * correspondente, o alerta leva a primeira mensagem; senão o texto genérico do problema.
+ */
+function fieldFeedback(
+  problem: ApiProblem,
+  visible: readonly string[],
+  aliases: Readonly<Record<string, string>> = {},
+): { fields: Record<string, string>; message: string } {
+  const fields: Record<string, string> = {};
+  let unmatched: string | null = null;
+  for (const [field, message] of Object.entries(problem.fieldErrors)) {
+    const target = aliases[field] ?? field;
+    if (visible.includes(target)) {
+      fields[target] ??= message;
+    } else {
+      unmatched ??= message;
+    }
+  }
+  return { fields, message: unmatched ?? messageFor(problem) };
+}
+
+/**
+ * Metas financeiras e Caixinhas / Reservas: criação, edição, conclusão, arquivamento, exclusão, aportes e
+ * resgates que movimentam uma conta (sem transferência) e histórico de movimentações, com exclusão.
  */
 @Component({
   selector: 'gef-goals-page',
@@ -75,24 +148,23 @@ function newIdempotencyKey(): string | undefined {
     <section class="space-y-6">
       <header class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <h1 class="text-title-lg font-bold">Metas e Reservas</h1>
-        <button type="button" class="gef-btn-primary" data-testid="new-goal-btn" (click)="startCreate()">
-          Nova meta
+        <button
+          type="button"
+          class="gef-btn-primary flex items-center justify-center gap-2 sm:w-auto"
+          data-testid="new-goal-btn"
+          (click)="startCreate()"
+        >
+          <gef-icon name="plus" [size]="18" />Nova meta
         </button>
       </header>
 
-      <div class="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar metas por situação">
+      <div class="gef-seg-track sm:max-w-md" role="group" aria-label="Filtrar metas por situação">
         @for (tab of statusTabs; track tab.value) {
           <button
             type="button"
-            role="tab"
-            [attr.aria-selected]="statusFilter() === tab.value"
+            class="gef-seg-btn max-sm:px-1.5"
+            [attr.aria-pressed]="statusFilter() === tab.value"
             [attr.data-testid]="'goals-tab-' + tab.value.toLowerCase()"
-            class="rounded-full border px-3.5 py-1.5 text-caption font-semibold transition-colors"
-            [class.border-gefinc-primary]="statusFilter() === tab.value"
-            [class.bg-gefinc-primary/10]="statusFilter() === tab.value"
-            [class.text-gefinc-primary]="statusFilter() === tab.value"
-            [class.border-gefinc-border]="statusFilter() !== tab.value"
-            [class.text-gefinc-muted]="statusFilter() !== tab.value"
             (click)="selectStatus(tab.value)"
           >
             {{ tab.label }}
@@ -105,38 +177,36 @@ function newIdempotencyKey(): string | undefined {
       }
 
       @if (loading()) {
-        <gef-loading variant="cards" message="Carregando metas…" />
+        <gef-loading variant="list" message="Carregando metas…" />
       } @else if (loadError()) {
         <gef-error [message]="loadError()!" [variant]="loadOffline() ? 'offline' : 'error'" (retry)="load()" />
       } @else if (summary(); as s) {
         @if (s.activeCount > 0) {
-          <div class="gef-card space-y-4 p-4" data-testid="goals-summary-card">
+          <div class="space-y-3" data-testid="goals-summary-card">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-title-md font-semibold">
                 Consolidado das metas ativas ({{ s.activeCount }})
               </h2>
-              <span
-                class="inline-flex items-center rounded-full border border-gefinc-primary/40 px-2.5 py-0.5 text-caption font-semibold text-gefinc-primary"
-                data-testid="goals-summary-percent"
-              >
+              <span class="gef-badge border-gefinc-primary/40 text-gefinc-primary" data-testid="goals-summary-percent">
+                <gef-icon [name]="s.overallProgressPercent >= 100 ? 'check' : 'clock'" [size]="14" />
                 {{ formatPct(s.overallProgressPercent) }}
               </span>
             </div>
 
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
+              <div class="gef-kpi gef-card p-3">
                 <p class="text-caption text-gefinc-muted">Total acumulado</p>
                 <p class="financial-value text-title-md font-extrabold text-gefinc-primary" data-testid="goals-summary-saved">
                   {{ money(s.totalSaved) }}
                 </p>
               </div>
-              <div>
+              <div class="gef-kpi gef-card p-3">
                 <p class="text-caption text-gefinc-muted">Total das metas</p>
                 <p class="financial-value text-title-md font-extrabold" data-testid="goals-summary-target">
                   {{ money(s.totalTarget) }}
                 </p>
               </div>
-              <div>
+              <div class="gef-kpi gef-card p-3">
                 <p class="text-caption text-gefinc-muted">Falta alcançar</p>
                 <p class="financial-value text-title-md font-extrabold" data-testid="goals-summary-remaining">
                   {{ money(s.totalRemaining) }}
@@ -144,16 +214,25 @@ function newIdempotencyKey(): string | undefined {
               </div>
             </div>
 
+            <p class="flex items-start gap-1.5 text-caption text-gefinc-muted" data-testid="goals-outside-balance">
+              <gef-icon class="mt-0.5 shrink-0" name="eye-off" [size]="14" />
+              <span>
+                <strong class="financial-value font-semibold text-gefinc-text">{{ money(s.totalSaved) }}</strong>
+                estão guardados nas metas ativas e não entram no Saldo Geral. Para usar esse dinheiro, resgate para uma conta.
+              </span>
+            </p>
+
             <div
               class="h-2.5 w-full overflow-hidden rounded-full bg-gefinc-border/60"
               role="progressbar"
               [attr.aria-valuenow]="progressWidth(s.overallProgressPercent)"
               aria-valuemin="0"
               aria-valuemax="100"
+              [attr.aria-valuetext]="formatPct(s.overallProgressPercent) + ' das metas ativas'"
               aria-label="Progresso geral das metas ativas"
             >
               <div
-                class="h-full rounded-full bg-gefinc-primary-fill transition-all"
+                class="h-full rounded-full bg-gefinc-primary transition-all"
                 [style.width.%]="progressWidth(s.overallProgressPercent)"
               ></div>
             </div>
@@ -171,9 +250,9 @@ function newIdempotencyKey(): string | undefined {
             }
           </gef-empty>
         } @else {
-          <ul class="space-y-3" data-testid="goals-list">
+          <ul class="grid gap-3 lg:grid-cols-2" data-testid="goals-list">
             @for (goal of s.items; track goal.id) {
-              <li class="gef-card space-y-3 p-4" [attr.data-goal-id]="goal.id">
+              <li class="gef-card flex min-w-0 flex-col gap-3 p-4" [attr.data-goal-id]="goal.id">
                 <div class="flex items-start justify-between gap-3">
                   <div class="flex min-w-0 items-start gap-3">
                     <span
@@ -187,10 +266,10 @@ function newIdempotencyKey(): string | undefined {
                     </span>
                     <div class="min-w-0 space-y-1">
                       <div class="flex flex-wrap items-center gap-2">
-                        <h3 class="truncate text-body-base font-semibold">{{ goal.name }}</h3>
+                        <h3 class="max-w-full truncate text-body-base font-semibold">{{ goal.name }}</h3>
                         @if (goal.paceStatus; as pace) {
                           <span
-                            class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                            class="gef-badge whitespace-nowrap"
                             [attr.data-pace]="pace"
                             [class.border-gefinc-primary/40]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
                             [class.text-gefinc-primary]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
@@ -200,28 +279,15 @@ function newIdempotencyKey(): string | undefined {
                             [class.bg-gefinc-danger/10]="pace === 'OVERDUE'"
                             [class.text-gefinc-danger]="pace === 'OVERDUE'"
                           >
-                            {{ paceLabel(pace) }}
+                            <gef-icon [name]="paceIcon(pace)" [size]="14" />{{ paceLabel(pace) }}
                           </span>
                         }
                       </div>
-
-                      @if (goal.linkedAccountName) {
-                        <p class="flex flex-wrap items-center gap-1.5 text-caption text-gefinc-muted">
-                          <span>Conta: <strong class="font-medium text-gefinc-text">{{ goal.linkedAccountName }}</strong></span>
-                          @if (goal.linkedAccountIncludeInBalance === false) {
-                            <span
-                              class="inline-flex items-center rounded-full border border-gefinc-border px-2 py-0.5 text-[11px] font-medium"
-                              data-testid="outside-balance-badge"
-                            >
-                              Fora do Saldo Geral
-                            </span>
-                          }
-                        </p>
-                      }
                     </div>
                   </div>
 
                   <gef-action-menu
+                    class="shrink-0"
                     [label]="'Ações da meta ' + goal.name"
                     [items]="menuItems(goal)"
                     (selected)="onMenuAction(goal, $event)"
@@ -246,13 +312,14 @@ function newIdempotencyKey(): string | undefined {
                     [attr.aria-valuenow]="progressWidth(goal.progressPercent)"
                     aria-valuemin="0"
                     aria-valuemax="100"
+                    [attr.aria-valuetext]="valueText(goal)"
                     [attr.aria-label]="'Progresso da meta ' + goal.name"
                   >
                     <div
                       class="h-full rounded-full transition-all"
                       [style.width.%]="progressWidth(goal.progressPercent)"
                       [style.background]="goal.colorHex ?? null"
-                      [class.bg-gefinc-primary-fill]="!goal.colorHex"
+                      [class.bg-gefinc-primary]="!goal.colorHex"
                     ></div>
                   </div>
 
@@ -275,12 +342,13 @@ function newIdempotencyKey(): string | undefined {
                   </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2 pt-1">
+                <div class="mt-auto flex flex-wrap items-center gap-2 pt-1">
                   @if (goal.status === 'ACTIVE') {
                     <button
                       type="button"
-                      class="gef-btn-secondary gef-btn-sm"
+                      class="gef-btn-sm gef-btn-sm-primary shrink-0"
                       [attr.data-testid]="'contribute-goal-' + goal.id"
+                      [attr.aria-label]="'Aportar / Resgatar na meta ' + goal.name"
                       (click)="openContribute(goal)"
                     >
                       Aportar / Resgatar
@@ -288,8 +356,9 @@ function newIdempotencyKey(): string | undefined {
                   }
                   <button
                     type="button"
-                    class="gef-btn-sm"
+                    class="gef-btn-sm shrink-0"
                     [attr.data-testid]="'history-goal-' + goal.id"
+                    [attr.aria-label]="'Histórico da meta ' + goal.name"
                     (click)="openHistory(goal)"
                   >
                     Histórico
@@ -306,122 +375,132 @@ function newIdempotencyKey(): string | undefined {
     <gef-sheet
       [open]="formOpen()"
       [heading]="editing() ? 'Editar meta' : 'Nova meta'"
+      [dismissible]="!savingGoal()"
       (closed)="closeForm()"
     >
-      <form class="space-y-4" [formGroup]="goalForm" (ngSubmit)="saveGoal()">
-        @if (formError(); as err) {
-          <p class="gef-alert-error" role="alert">{{ err }}</p>
-        }
+      @if (formOpen()) {
+        <form class="space-y-4" [formGroup]="goalForm" (ngSubmit)="saveGoal()" novalidate>
+          @if (formError(); as err) {
+            <p class="gef-alert-error" role="alert">{{ err }}</p>
+          }
 
-        <div>
-          <label class="gef-label" for="goal-name">Nome da meta</label>
-          <input
-            id="goal-name"
-            type="text"
-            class="gef-input"
-            formControlName="name"
-            maxlength="80"
-            placeholder="Ex.: Reserva de emergência, Viagem…"
-          />
-        </div>
-
-        <div>
-          <label class="gef-label" for="goal-target">Valor-alvo</label>
-          <gef-money-input inputId="goal-target" formControlName="targetAmount" />
-        </div>
-
-        @if (!editing()) {
           <div>
-            <label class="gef-label" for="goal-initial">Valor inicial (opcional)</label>
-            <gef-money-input inputId="goal-initial" formControlName="initialAmount" />
-            <p class="mt-1 text-caption text-gefinc-muted">
-              Se você já tem parte do valor guardado, informe aqui para registrar o saldo inicial.
-            </p>
+            <label class="gef-label" for="goal-name">Nome da meta</label>
+            <input
+              id="goal-name"
+              type="text"
+              class="gef-input"
+              formControlName="name"
+              maxlength="80"
+              placeholder="Ex.: Reserva de emergência, Viagem…"
+              [attr.aria-invalid]="goalError('name') ? 'true' : null"
+              [attr.aria-describedby]="goalError('name') ? 'goal-name-error' : null"
+            />
+            @if (goalError('name'); as text) {
+              <p class="gef-field-error" id="goal-name-error" data-testid="error-name">{{ text }}</p>
+            }
           </div>
-        }
 
-        <div>
-          <label class="gef-label" for="goal-target-date">Prazo (opcional)</label>
-          <gef-date-field inputId="goal-target-date" label="Prazo" formControlName="targetDate" />
-        </div>
+          <div>
+            <gef-money-input label="Valor-alvo" formControlName="targetAmount" />
+            @if (goalError('targetAmount'); as text) {
+              <p class="gef-field-error" role="alert" data-testid="error-targetAmount">{{ text }}</p>
+            }
+          </div>
 
-        <div>
-          <label class="gef-label" for="goal-linked-account">Conta de reserva vinculada (opcional)</label>
-          <gef-select
-            inputId="goal-linked-account"
-            formControlName="linkedAccountId"
-            [options]="linkedAccountOptions()"
-          />
-          <p class="mt-1 text-caption text-gefinc-muted">
-            Vincule uma conta bancária ou dinheiro para gerar transferências automáticas nos aportes e resgates.
-          </p>
-        </div>
+          @if (!editing()) {
+            <div>
+              <gef-money-input label="Valor inicial (opcional)" formControlName="initialAmount" />
+              @if (goalError('initialAmount'); as text) {
+                <p class="gef-field-error" role="alert" data-testid="error-initialAmount">{{ text }}</p>
+              }
+              <p class="mt-1 text-caption text-gefinc-muted" data-testid="initial-amount-hint">
+                Se você já tem parte do valor guardado, informe aqui. Esse saldo inicial não sai de nenhuma conta e só pode
+                ser informado agora; depois, o dinheiro entra na meta por aportes de uma conta.
+              </p>
+            </div>
+          }
 
-        <div>
-          <span class="gef-label">Ícone</span>
-          <gef-icon-picker label="Ícone da meta" formControlName="icon" />
-        </div>
+          <div>
+            <gef-date-field
+              inputId="goal-target-date"
+              label="Prazo (opcional)"
+              formControlName="targetDate"
+              [describedBy]="goalError('targetDate') ? 'goal-target-date-error' : null"
+            />
+            @if (goalError('targetDate'); as text) {
+              <p class="gef-field-error" id="goal-target-date-error" data-testid="error-targetDate">{{ text }}</p>
+            }
+          </div>
 
-        <div>
-          <span class="gef-label">Cor</span>
-          <gef-color-swatch
-            label="Cor da meta"
-            defaultLabel="Usar cor padrão"
-            formControlName="colorHex"
-          />
-        </div>
+          <div>
+            <span class="gef-label" aria-hidden="true">Ícone</span>
+            <gef-icon-picker label="Ícone da meta" formControlName="icon" />
+            @if (goalError('icon'); as text) {
+              <p class="gef-field-error" role="alert" data-testid="error-icon">{{ text }}</p>
+            }
+          </div>
 
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" class="gef-btn-secondary" (click)="closeForm()">Cancelar</button>
-          <button type="submit" class="gef-btn-primary" [disabled]="savingGoal() || goalForm.invalid">
-            {{ savingGoal() ? 'Salvando…' : editing() ? 'Salvar alterações' : 'Criar meta' }}
-          </button>
-        </div>
-      </form>
+          <div>
+            <span class="gef-label" aria-hidden="true">Cor</span>
+            <gef-color-swatch
+              label="Cor da meta"
+              defaultLabel="Usar cor padrão"
+              formControlName="colorHex"
+            />
+            @if (goalError('colorHex'); as text) {
+              <p class="gef-field-error" role="alert" data-testid="error-colorHex">{{ text }}</p>
+            }
+          </div>
+
+          <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" class="gef-btn-secondary w-full sm:w-auto" [disabled]="savingGoal()" (click)="closeForm()">Cancelar</button>
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingGoal()">
+              {{ savingGoal() ? 'Salvando…' : editing() ? 'Salvar alterações' : 'Criar meta' }}
+            </button>
+          </div>
+        </form>
+      }
     </gef-sheet>
 
     <!-- Sheet de aporte / resgate rápido -->
     <gef-sheet
       [open]="contributeGoal() !== null"
       [heading]="contributeGoal() ? 'Movimentar: ' + contributeGoal()!.name : 'Movimentar meta'"
+      [dismissible]="!savingContribution()"
       (closed)="closeContribute()"
     >
       @if (contributeGoal(); as g) {
-        <form class="space-y-4" [formGroup]="contributionForm" (ngSubmit)="saveContribution()">
+        <form class="space-y-4" [formGroup]="contributionForm" (ngSubmit)="saveContribution()" novalidate>
           @if (contributionError(); as err) {
             <p class="gef-alert-error" role="alert">{{ err }}</p>
           }
 
-          <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de movimentação">
-            <button
-              type="button"
-              role="radio"
-              [attr.aria-checked]="contributionMode() === 'deposit'"
-              data-testid="mode-deposit"
-              class="rounded-lg border px-3 py-2 text-caption font-semibold"
-              [class.border-gefinc-primary]="contributionMode() === 'deposit'"
-              [class.bg-gefinc-primary/10]="contributionMode() === 'deposit'"
-              [class.text-gefinc-primary]="contributionMode() === 'deposit'"
-              [class.border-gefinc-border]="contributionMode() !== 'deposit'"
-              (click)="contributionMode.set('deposit')"
-            >
-              Aportar
-            </button>
-            <button
-              type="button"
-              role="radio"
-              [attr.aria-checked]="contributionMode() === 'withdraw'"
-              data-testid="mode-withdraw"
-              class="rounded-lg border px-3 py-2 text-caption font-semibold"
-              [class.border-gefinc-danger]="contributionMode() === 'withdraw'"
-              [class.bg-gefinc-danger/10]="contributionMode() === 'withdraw'"
-              [class.text-gefinc-danger]="contributionMode() === 'withdraw'"
-              [class.border-gefinc-border]="contributionMode() !== 'withdraw'"
-              (click)="contributionMode.set('withdraw')"
-            >
-              Resgatar
-            </button>
-          </div>
+          <fieldset class="relative">
+            <legend class="sr-only">Tipo de movimentação</legend>
+            <div class="flex gap-2">
+              <label class="gef-segment" data-testid="mode-deposit">
+                <input
+                  type="radio"
+                  name="goal-contribution-mode"
+                  value="deposit"
+                  [checked]="contributionMode() === 'deposit'"
+                  (change)="selectContributionMode('deposit')"
+                />
+                <gef-icon name="arrow-up" [size]="16" /><span>Aportar</span>
+              </label>
+              <label class="gef-segment" data-tone="danger" data-testid="mode-withdraw">
+                <input
+                  type="radio"
+                  name="goal-contribution-mode"
+                  value="withdraw"
+                  [checked]="contributionMode() === 'withdraw'"
+                  (change)="selectContributionMode('withdraw')"
+                />
+                <gef-icon name="arrow-down" [size]="16" /><span>Resgatar</span>
+              </label>
+            </div>
+          </fieldset>
 
           <p class="text-caption text-gefinc-muted">
             Acumulado atual: <strong class="financial-value text-gefinc-text">{{ money(g.currentAmount) }}</strong>
@@ -429,30 +508,63 @@ function newIdempotencyKey(): string | undefined {
           </p>
 
           <div>
-            <label class="gef-label" for="contrib-amount">Valor</label>
-            <gef-money-input inputId="contrib-amount" formControlName="amount" />
+            <gef-money-input label="Valor" formControlName="amount" />
+            @if (contributionFieldError('amount'); as text) {
+              <p class="gef-field-error" role="alert" data-testid="error-amount">{{ text }}</p>
+            }
           </div>
 
-          <div>
-            <label class="gef-label" for="contrib-date">Data</label>
-            <gef-date-field inputId="contrib-date" label="Data" formControlName="contributionDate" />
-          </div>
-
-          @if (g.linkedAccountId && transferAccountOptions(g).length > 1) {
-            <div>
-              <label class="gef-label" for="contrib-transfer-account">
-                {{ contributionMode() === 'deposit' ? 'Transferir da conta (opcional)' : 'Transferir para a conta (opcional)' }}
-              </label>
-              <gef-select
-                inputId="contrib-transfer-account"
-                formControlName="transferAccountId"
-                [options]="transferAccountOptions(g)"
-              />
-              <p class="mt-1 text-caption text-gefinc-muted">
-                Cria uma transferência automática com {{ g.linkedAccountName }} sem alterar receitas ou despesas.
+          @if (contributionMode() === 'withdraw' && isPositive(g.externalAmount)) {
+            <div class="gef-alert-warning space-y-2" role="note" data-testid="external-notice">
+              <p class="flex items-start gap-2">
+                <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
+                <span>
+                  <strong class="financial-value">{{ money(g.externalAmount!) }}</strong> desta meta nunca saiu de uma conta
+                  (é o saldo inicial ou uma anotação anterior). Ao resgatar, esse dinheiro <strong>entra na conta escolhida</strong>{{ externalBalanceNote() }}
+                  Se ele não existe de verdade, exclua o registro no histórico em vez de resgatar.
+                </span>
               </p>
+              <button
+                type="button"
+                class="gef-btn-sm w-full whitespace-normal text-center"
+                data-testid="external-open-history"
+                [disabled]="savingContribution()"
+                (click)="openHistoryFromContribute(g)"
+              >
+                Ver histórico para excluir o registro
+              </button>
             </div>
           }
+
+          <div>
+            @if (accountOptions().length === 0) {
+              <p class="gef-alert-warning flex items-start gap-2" role="note" data-testid="no-accounts">
+                <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
+                <span>Cadastre uma conta bancária ou em dinheiro ativa para aportar ou resgatar.</span>
+              </p>
+            } @else {
+              <gef-select
+                [label]="contributionMode() === 'deposit' ? 'Aportar da conta' : 'Resgatar para a conta'"
+                formControlName="accountId"
+                [options]="accountOptions()"
+                [invalid]="!!contributionFieldError('accountId')"
+                [describedBy]="contributionFieldError('accountId') ? 'contrib-account-error' : 'contrib-account-hint'"
+              />
+              @if (contributionFieldError('accountId'); as text) {
+                <p class="gef-field-error" id="contrib-account-error" data-testid="error-accountId">{{ text }}</p>
+              }
+              <p class="mt-1 text-caption text-gefinc-muted" id="contrib-account-hint" data-testid="contribution-account-hint">
+                @if (contributionMode() === 'deposit') {
+                  O valor sai da conta escolhida e fica guardado na meta. Não cria despesa nem transferência.
+                } @else {
+                  O valor sai da meta e entra na conta escolhida. Não cria receita nem transferência.
+                }
+              </p>
+            }
+            <p class="mt-1 text-caption text-gefinc-muted" data-testid="contribution-date-note">
+              Data: hoje ({{ formatDate(contributionDay()) }}).
+            </p>
+          </div>
 
           <div>
             <label class="gef-label" for="contrib-note">Observação (opcional)</label>
@@ -463,12 +575,17 @@ function newIdempotencyKey(): string | undefined {
               formControlName="note"
               maxlength="120"
               placeholder="Ex.: Aporte mensal, 13º salário…"
+              [attr.aria-invalid]="contributionFieldError('note') ? 'true' : null"
+              [attr.aria-describedby]="contributionFieldError('note') ? 'contrib-note-error' : null"
             />
+            @if (contributionFieldError('note'); as text) {
+              <p class="gef-field-error" id="contrib-note-error" data-testid="error-note">{{ text }}</p>
+            }
           </div>
 
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" class="gef-btn-secondary" (click)="closeContribute()">Cancelar</button>
-            <button type="submit" class="gef-btn-primary" [disabled]="savingContribution() || contributionForm.invalid">
+          <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" class="gef-btn-secondary w-full sm:w-auto" [disabled]="savingContribution()" (click)="closeContribute()">Cancelar</button>
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingContribution() || accountOptions().length === 0">
               {{ savingContribution() ? 'Registrando…' : contributionMode() === 'deposit' ? 'Registrar aporte' : 'Registrar resgate' }}
             </button>
           </div>
@@ -495,27 +612,37 @@ function newIdempotencyKey(): string | undefined {
       } @else {
         <ul class="divide-y divide-gefinc-border" data-testid="goal-history-list">
           @for (entry of historyItems(); track entry.id) {
-            <li class="flex items-start justify-between gap-3 py-3">
+            <li class="flex items-start justify-between gap-3 py-3" [attr.data-entry-id]="entry.id">
               <div class="min-w-0 space-y-0.5">
-                <p class="text-caption font-medium text-gefinc-text">
+                <p class="flex flex-wrap items-center gap-1.5 text-caption font-medium text-gefinc-text">
                   {{ formatDate(entry.contributionDate) }}
-                  @if (entry.transferId) {
-                    <span class="ml-1.5 rounded-full border border-gefinc-border px-1.5 py-0.5 text-[10px] text-gefinc-muted">
-                      Transferência
-                    </span>
+                  @if (originLabel(entry); as label) {
+                    <span class="gef-badge border-gefinc-border text-gefinc-muted">{{ label }}</span>
                   }
                 </p>
+                <p class="break-words text-caption text-gefinc-muted">{{ entryKind(entry) }}</p>
                 @if (entry.note) {
                   <p class="truncate text-caption text-gefinc-muted">{{ entry.note }}</p>
                 }
               </div>
-              <span
-                class="financial-value shrink-0 text-body-base font-bold"
-                [class.text-gefinc-primary]="!entry.amount.startsWith('-')"
-                [class.text-gefinc-danger]="entry.amount.startsWith('-')"
-              >
-                {{ entry.amount.startsWith('-') ? '-' + money(entry.amount.slice(1)) : '+' + money(entry.amount) }}
-              </span>
+              <div class="flex shrink-0 flex-col items-end gap-2">
+                <span
+                  class="financial-value text-body-base font-bold"
+                  [class.text-gefinc-primary]="!entry.amount.startsWith('-')"
+                  [class.text-gefinc-danger]="entry.amount.startsWith('-')"
+                >
+                  {{ entry.amount.startsWith('-') ? '-' + money(entry.amount.slice(1)) : '+' + money(entry.amount) }}
+                </span>
+                <button
+                  type="button"
+                  class="gef-btn-sm gef-btn-sm-danger"
+                  [attr.data-testid]="'delete-contribution-' + entry.id"
+                  [attr.aria-label]="entryDeleteLabel(entry)"
+                  (click)="askDeleteEntry(entry)"
+                >
+                  <gef-icon class="mr-1" name="trash" [size]="16" />Excluir
+                </button>
+              </div>
             </li>
           }
         </ul>
@@ -528,13 +655,31 @@ function newIdempotencyKey(): string | undefined {
       confirmLabel="Excluir"
       tone="danger"
       [busy]="deletingBusy()"
+      [error]="deleteError()"
+      [blocked]="goalDeleteBlocked()"
       (confirmed)="confirmDelete()"
-      (cancelled)="deletingGoal.set(null)"
+      (cancelled)="closeDelete()"
     >
       @if (deletingGoal(); as g) {
         <p>
-          A meta "{{ g.name }}" e todo o histórico de aportes/resgates serão removidos. Transferências já criadas nas contas permanecem preservadas.
+          A meta "{{ g.name }}" será excluída e some das listas e do painel. Os saldos das contas, atuais e passados, não mudam.
         </p>
+      }
+    </gef-confirm-dialog>
+
+    <gef-confirm-dialog
+      [open]="deletingEntry() !== null"
+      [heading]="entryDeleteHeading()"
+      [confirmLabel]="entryDeleteConfirmLabel()"
+      tone="danger"
+      [busy]="deletingEntryBusy()"
+      [error]="deleteEntryError()"
+      (confirmed)="confirmDeleteEntry()"
+      (cancelled)="closeDeleteEntry()"
+    >
+      @if (deletingEntry(); as entry) {
+        <p data-testid="delete-entry-effect">{{ entryDeleteEffect(entry) }}</p>
+        <p class="text-gefinc-muted">Aportes e resgates não podem ser editados: para corrigir, exclua e registre de novo.</p>
       }
     </gef-confirm-dialog>
   `,
@@ -545,6 +690,8 @@ export class GoalsPage {
   private readonly notices = inject(NoticeService);
   private readonly freshness = inject(DATA_FRESHNESS);
   private readonly fb = inject(FormBuilder);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly statusTabs: readonly { value: GoalStatus; label: string }[] = [
     { value: 'ACTIVE', label: 'Ativas' },
@@ -563,25 +710,25 @@ export class GoalsPage {
   protected readonly eligibleAccounts = computed(() =>
     this.refs.accounts().filter((a) => a.active && holdsBalance(a)),
   );
-  protected readonly linkedAccountOptions = computed<SelectOption[]>(() => [
-    { value: '', label: 'Sem conta vinculada' },
-    ...this.eligibleAccounts().map((a) => ({
+  /** Contas que podem dar ou receber o dinheiro da meta: bancárias ou em dinheiro, ativas. */
+  protected readonly accountOptions = computed<SelectOption[]>(() =>
+    this.eligibleAccounts().map((a) => ({
       value: String(a.id),
       label: a.includeInBalance ? a.name : `${a.name} (Fora do Saldo Geral)`,
     })),
-  ]);
+  );
 
   // Sheet criação / edição
   protected readonly formOpen = signal(false);
   protected readonly editing = signal<Goal | null>(null);
   protected readonly savingGoal = signal(false);
   protected readonly formError = signal<string | null>(null);
+  private readonly goalServerErrors = signal<Record<string, string>>({});
   protected readonly goalForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(80)]],
     targetAmount: ['', [positiveAmount]],
     initialAmount: [''],
     targetDate: [''],
-    linkedAccountId: [''],
     icon: [null as AccountIcon | null],
     colorHex: [null as string | null],
   });
@@ -591,11 +738,30 @@ export class GoalsPage {
   protected readonly contributionMode = signal<'deposit' | 'withdraw'>('deposit');
   protected readonly savingContribution = signal(false);
   protected readonly contributionError = signal<string | null>(null);
+  private readonly contributionServerErrors = signal<Record<string, string>>({});
+  /** Chave de idempotência da tentativa: reutilizada no reenvio do mesmo corpo, nova quando algo muda. */
+  private attempt: { key: string; fingerprint: string } | null = null;
   protected readonly contributionForm = this.fb.nonNullable.group({
     amount: ['', [positiveAmount]],
-    contributionDate: [todayIso(), [Validators.required]],
-    transferAccountId: [''],
+    accountId: ['', [Validators.required]],
     note: ['', [Validators.maxLength(120)]],
+  });
+  /** O aporte e o resgate são sempre de hoje: a tela mostra o dia, mas não envia data. */
+  protected readonly contributionDay = signal(todayIso());
+
+  /** Conta escolhida no formulário de aporte e resgate (acompanha o campo, que não é um signal). */
+  private readonly chosenAccountId = toSignal(this.contributionForm.controls.accountId.valueChanges, {
+    initialValue: '',
+  });
+  /** O aviso do resgate só afirma o efeito no Saldo Geral quando sabe qual conta foi escolhida. */
+  protected readonly externalBalanceNote = computed(() => {
+    const account = this.eligibleAccounts().find((a) => String(a.id) === this.chosenAccountId());
+    if (!account) {
+      return '.';
+    }
+    return account.includeInBalance
+      ? ' e passa a somar no Saldo Geral.'
+      : '. Essa conta está fora do Saldo Geral, então ele não soma lá.';
   });
 
   // Sheet histórico
@@ -604,11 +770,29 @@ export class GoalsPage {
   protected readonly historyLoading = signal(false);
   protected readonly historyError = signal<string | null>(null);
 
-  // Confirmação de exclusão
+  // Confirmação de exclusão da meta
   protected readonly deletingGoal = signal<Goal | null>(null);
   protected readonly deletingBusy = signal(false);
+  protected readonly deleteError = signal<string | null>(null);
+  /** Meta com dinheiro não é excluída: a confirmação vira uma explicação, sem ação destrutiva. */
+  protected readonly goalDeleteBlocked = computed(() => {
+    const goal = this.deletingGoal();
+    return goal && isPositive(goal.currentAmount) ? this.goalBalanceMessage(goal.currentAmount, goal.status) : null;
+  });
+
+  // Confirmação de exclusão de aporte ou resgate (no histórico)
+  protected readonly deletingEntry = signal<GoalContribution | null>(null);
+  protected readonly deletingEntryBusy = signal(false);
+  protected readonly deleteEntryError = signal<string | null>(null);
+  /** Chave de idempotência da exclusão: reutilizada no reenvio, nova quando a recusa foi definitiva. */
+  private entryAttempt: { key: string; fingerprint: string } | null = null;
+
+  /** Só a resposta da carga mais recente vale (troca rápida de aba ou de meta). */
+  private loadSeq = 0;
+  private historySeq = 0;
 
   protected readonly money = formatBRL;
+  protected readonly isPositive = isPositive;
   protected readonly formatDate = isoToBR;
   protected readonly sync = formatSyncedAt;
   protected readonly paceLabel = goalPaceLabel;
@@ -616,12 +800,32 @@ export class GoalsPage {
   protected readonly formatPct = formatGoalPercent;
 
   constructor() {
+    // O motivo dado pelo servidor vale para o valor enviado: ao editar o campo, ele sai da tela.
+    for (const [field, control] of Object.entries<AbstractControl>(this.goalForm.controls)) {
+      control.valueChanges
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => this.clearServerError(this.goalServerErrors, this.formError, field));
+    }
+    for (const [field, control] of Object.entries(this.contributionForm.controls)) {
+      control.valueChanges
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => this.clearServerError(this.contributionServerErrors, this.contributionError, field));
+    }
     if (!this.refs.accountsLoaded()) {
       this.refs.refresh();
     }
     effect(() => {
       const status = this.statusFilter();
-      untracked(() => this.load(status));
+      untracked(() => {
+        // Troca de aba: as metas da aba anterior saem da tela (volta o esqueleto).
+        this.summary.set(null);
+        this.load(status);
+      });
+    });
+    effect(() => {
+      if (this.notices.dataChangedCount() > 0) {
+        untracked(() => this.load());
+      }
     });
   }
 
@@ -630,16 +834,24 @@ export class GoalsPage {
   }
 
   protected load(status: GoalStatus = this.statusFilter()): void {
-    this.loading.set(true);
+    const seq = ++this.loadSeq;
+    // Recarga depois de uma ação mantém a lista na tela (e o foco no botão que abriu o painel).
+    this.loading.set(this.summary() === null);
     this.loadError.set(null);
     this.loadOffline.set(false);
     this.api.list(status).subscribe({
       next: (res) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         this.summary.set(res);
         this.staleAt.set(this.freshness());
         this.loading.set(false);
       },
       error: (err) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         const problem = toProblem(err);
         this.loadError.set(messageFor(problem));
         this.loadOffline.set(isOfflineProblem(problem));
@@ -704,6 +916,7 @@ export class GoalsPage {
         this.changeStatus(goal, 'ACTIVE', 'Meta reativada.');
         break;
       case 'delete':
+        this.deleteError.set(null);
         this.deletingGoal.set(goal);
         break;
     }
@@ -711,13 +924,14 @@ export class GoalsPage {
 
   protected startCreate(): void {
     this.editing.set(null);
+    this.message.set(null);
     this.formError.set(null);
+    this.goalServerErrors.set({});
     this.goalForm.reset({
       name: '',
       targetAmount: '',
       initialAmount: '',
       targetDate: '',
-      linkedAccountId: '',
       icon: 'piggy',
       colorHex: null,
     });
@@ -726,13 +940,14 @@ export class GoalsPage {
 
   protected startEdit(goal: Goal): void {
     this.editing.set(goal);
+    this.message.set(null);
     this.formError.set(null);
+    this.goalServerErrors.set({});
     this.goalForm.reset({
       name: goal.name,
       targetAmount: goal.targetAmount,
       initialAmount: '',
       targetDate: goal.targetDate ?? '',
-      linkedAccountId: goal.linkedAccountId ? String(goal.linkedAccountId) : '',
       icon: goal.icon,
       colorHex: goal.colorHex ?? null,
     });
@@ -740,17 +955,41 @@ export class GoalsPage {
   }
 
   protected closeForm(): void {
+    if (this.savingGoal()) {
+      return;
+    }
     this.formOpen.set(false);
     this.editing.set(null);
     this.formError.set(null);
   }
 
+  protected goalError(field: GoalField): string | null {
+    const server = this.goalServerErrors()[field];
+    if (server) {
+      return server;
+    }
+    const control = this.goalForm.controls[field];
+    if (!control.touched || control.valid) {
+      return null;
+    }
+    if (field === 'name') {
+      return 'Informe o nome da meta.';
+    }
+    // O campo de data mostra a própria mensagem de formato.
+    return field === 'targetAmount' ? 'Informe um valor maior que zero.' : null;
+  }
+
   protected saveGoal(): void {
-    if (this.goalForm.invalid || this.savingGoal()) {
+    if (this.savingGoal()) {
+      return;
+    }
+    if (this.goalForm.invalid) {
+      this.goalForm.markAllAsTouched();
       return;
     }
     this.savingGoal.set(true);
     this.formError.set(null);
+    this.goalServerErrors.set({});
     const v = this.goalForm.getRawValue();
     const editing = this.editing();
 
@@ -760,7 +999,6 @@ export class GoalsPage {
         targetAmount: v.targetAmount,
         ...(v.initialAmount && /[1-9]/.test(v.initialAmount) ? { initialAmount: v.initialAmount } : {}),
         ...(v.targetDate ? { targetDate: v.targetDate } : {}),
-        ...(v.linkedAccountId ? { linkedAccountId: Number(v.linkedAccountId) } : {}),
         ...(v.icon ? { icon: v.icon } : {}),
         ...(v.colorHex ? { colorHex: v.colorHex } : {}),
       };
@@ -773,7 +1011,7 @@ export class GoalsPage {
         },
         error: (err) => {
           this.savingGoal.set(false);
-          this.formError.set(messageFor(toProblem(err)));
+          this.showGoalProblem(toProblem(err));
         },
       });
       return;
@@ -788,12 +1026,8 @@ export class GoalsPage {
         : editing.targetDate
           ? { clearTargetDate: true }
           : {}),
-      ...(v.linkedAccountId
-        ? { linkedAccountId: Number(v.linkedAccountId) }
-        : editing.linkedAccountId
-          ? { clearLinkedAccount: true }
-          : {}),
-      ...(v.icon ? { icon: v.icon } : {}),
+      // "Usar ícone padrão" limpa o campo; sem enviar o padrão, a edição manteria o ícone anterior.
+      icon: v.icon ?? 'piggy',
       colorHex: v.colorHex ?? '',
     };
     this.api.patch(editing.id, patch).subscribe({
@@ -805,9 +1039,28 @@ export class GoalsPage {
       },
       error: (err) => {
         this.savingGoal.set(false);
-        this.formError.set(messageFor(toProblem(err)));
+        const problem = toProblem(err);
+        if (problem.code === ERROR_CODES.staleVersion) {
+          this.closeForm();
+          this.reloadStale();
+          return;
+        }
+        this.showGoalProblem(problem);
       },
     });
+  }
+
+  private showGoalProblem(problem: ApiProblem): void {
+    const visible: GoalField[] = ['name', 'targetAmount', 'targetDate', 'icon', 'colorHex'];
+    const feedback = fieldFeedback(problem, this.editing() ? visible : [...visible, 'initialAmount']);
+    this.goalServerErrors.set(feedback.fields);
+    this.formError.set(feedback.message);
+  }
+
+  /** Versão desatualizada: repetir o envio falharia sempre; a lista volta atualizada. */
+  private reloadStale(): void {
+    this.message.set('Esta meta foi alterada em outro dispositivo. Recarregamos a lista com a versão atual; tente de novo.');
+    this.load();
   }
 
   private changeStatus(goal: Goal, status: GoalStatus, toast: string): void {
@@ -818,9 +1071,22 @@ export class GoalsPage {
         this.load();
       },
       error: (err) => {
-        this.message.set(messageFor(toProblem(err)));
+        const problem = toProblem(err);
+        if (problem.code === ERROR_CODES.staleVersion) {
+          this.reloadStale();
+          return;
+        }
+        this.message.set(messageFor(problem));
       },
     });
+  }
+
+  protected closeDelete(): void {
+    if (this.deletingBusy()) {
+      return;
+    }
+    this.deletingGoal.set(null);
+    this.deleteError.set(null);
   }
 
   protected confirmDelete(): void {
@@ -829,6 +1095,7 @@ export class GoalsPage {
       return;
     }
     this.deletingBusy.set(true);
+    this.deleteError.set(null);
     this.api.delete(target.id).subscribe({
       next: () => {
         this.deletingBusy.set(false);
@@ -838,75 +1105,191 @@ export class GoalsPage {
       },
       error: (err) => {
         this.deletingBusy.set(false);
-        this.deletingGoal.set(null);
-        this.message.set(messageFor(toProblem(err)));
+        const problem = toProblem(err);
+        this.deleteError.set(
+          problem.code === ERROR_CODES.goalHasBalance && !problem.detail
+            ? this.goalBalanceMessage(String(problem.extras['currentAmount'] ?? target.currentAmount), target.status)
+            : messageFor(problem),
+        );
       },
     });
   }
 
-  protected transferAccountOptions(goal: Goal): SelectOption[] {
-    const others = this.eligibleAccounts().filter((a) => a.id !== goal.linkedAccountId);
-    return [
-      { value: '', label: 'Não movimentar saldo de conta' },
-      ...others.map((a) => ({ value: String(a.id), label: a.name })),
-    ];
+  /** Por que a meta não pode ser excluída com dinheiro: resgatar antes (e reativar, se não estiver ativa). */
+  private goalBalanceMessage(amount: string, status: GoalStatus): string {
+    const reactivate =
+      status === 'ACTIVE' ? '' : ` Como a meta está ${status === 'COMPLETED' ? 'concluída' : 'arquivada'}, reative a meta para poder resgatar.`;
+    return `A meta tem ${formatBRL(amount)} guardado e não pode ser excluída. Resgate o valor para uma conta antes de excluir.${reactivate}`;
+  }
+
+  protected valueText(goal: Goal): string {
+    const situation = goal.paceStatus
+      ? goalPaceLabel(goal.paceStatus)
+      : goal.remainingAmount === '0.00'
+        ? 'Meta atingida'
+        : 'Em andamento';
+    return `${formatGoalPercent(goal.progressPercent)} · ${situation}`;
+  }
+
+  protected paceIcon(pace: NonNullable<Goal['paceStatus']>): string {
+    if (pace === 'OVERDUE') {
+      return 'alert';
+    }
+    return pace === 'BEHIND' ? 'clock' : 'check';
   }
 
   protected openContribute(goal: Goal): void {
     this.contributeGoal.set(goal);
     this.contributionMode.set('deposit');
+    this.message.set(null);
     this.contributionError.set(null);
-    this.contributionForm.reset({
-      amount: '',
-      contributionDate: todayIso(),
-      transferAccountId: '',
-      note: '',
-    });
+    this.contributionServerErrors.set({});
+    this.contributionDay.set(todayIso());
+    this.contributionForm.reset({ amount: '', accountId: '', note: '' });
   }
 
   protected closeContribute(): void {
+    if (this.savingContribution()) {
+      return;
+    }
     this.contributeGoal.set(null);
     this.contributionError.set(null);
   }
 
+  protected selectContributionMode(mode: 'deposit' | 'withdraw'): void {
+    if (mode !== this.contributionMode()) {
+      // A conta de quem dá o dinheiro não é a de quem recebe: a escolha anterior não vale para o outro sentido.
+      this.contributionForm.controls.accountId.reset('');
+    }
+    this.contributionMode.set(mode);
+    this.contributionError.set(null);
+    this.contributionServerErrors.set({});
+  }
+
+  /** O alerta geral acompanha os erros de campo: sai junto com o último deles. */
+  private clearServerError(
+    fieldErrors: WritableSignal<Record<string, string>>,
+    alert: WritableSignal<string | null>,
+    field: string,
+  ): void {
+    const errors = fieldErrors();
+    if (!(field in errors)) {
+      return;
+    }
+    const rest = Object.fromEntries(Object.entries(errors).filter(([name]) => name !== field));
+    fieldErrors.set(rest);
+    if (Object.keys(rest).length === 0) {
+      alert.set(null);
+    }
+  }
+
+  protected contributionFieldError(field: ContributionField): string | null {
+    const server = this.contributionServerErrors()[field];
+    if (server) {
+      return server;
+    }
+    const control = this.contributionForm.controls[field];
+    if (!control.touched || control.valid) {
+      return null;
+    }
+    if (field === 'amount') {
+      return 'Informe um valor maior que zero.';
+    }
+    return field === 'accountId' ? 'Escolha a conta.' : null;
+  }
+
+  private keyFor(goalId: number, body: GoalContributionInput): string | undefined {
+    const fingerprint = JSON.stringify([goalId, body]);
+    if (!this.attempt || this.attempt.fingerprint !== fingerprint) {
+      const key = newIdempotencyKey();
+      this.attempt = key ? { key, fingerprint } : null;
+    }
+    return this.attempt?.key;
+  }
+
   protected saveContribution(): void {
     const goal = this.contributeGoal();
-    if (!goal || this.contributionForm.invalid || this.savingContribution()) {
+    if (!goal || this.savingContribution()) {
+      return;
+    }
+    if (this.contributionForm.invalid) {
+      this.contributionForm.markAllAsTouched();
       return;
     }
     this.savingContribution.set(true);
     this.contributionError.set(null);
+    this.contributionServerErrors.set({});
     const v = this.contributionForm.getRawValue();
-    const signedAmount = this.contributionMode() === 'withdraw' ? `-${v.amount}` : v.amount;
+    const mode = this.contributionMode();
     const input: GoalContributionInput = {
-      amount: signedAmount,
-      contributionDate: v.contributionDate,
+      amount: mode === 'withdraw' ? `-${v.amount}` : v.amount,
+      accountId: Number(v.accountId),
       ...(v.note.trim() ? { note: v.note.trim() } : {}),
-      ...(v.transferAccountId ? { transferAccountId: Number(v.transferAccountId) } : {}),
     };
 
-    this.api.addContribution(goal.id, input, newIdempotencyKey()).subscribe({
-      next: () => {
+    this.api.addContribution(goal.id, input, this.keyFor(goal.id, input)).subscribe({
+      next: (response) => {
+        this.attempt = null;
         this.savingContribution.set(false);
         this.closeContribute();
         this.notices.toast(
-          this.contributionMode() === 'deposit' ? 'Aporte registrado.' : 'Resgate registrado.',
+          contributionMessage(mode, response.headers.get('Idempotent-Replayed') === 'true'),
         );
         this.load();
       },
       error: (err) => {
         this.savingContribution.set(false);
-        this.contributionError.set(messageFor(toProblem(err)));
+        const problem = toProblem(err);
+        if (isDefinitiveRefusal(problem)) {
+          this.attempt = null;
+        }
+        const balance = this.balanceMessage(problem);
+        if (balance) {
+          this.contributionServerErrors.set({ accountId: balance });
+          this.contributionError.set(balance);
+          return;
+        }
+        const feedback = fieldFeedback(problem, ['amount', 'accountId', 'note']);
+        this.contributionServerErrors.set(feedback.fields);
+        this.contributionError.set(feedback.message);
       },
     });
   }
 
+  /**
+   * Recusa por saldo: o servidor manda o texto pronto ("há R$ X e são necessários R$ Y"); sem ele, a tela
+   * monta a frase com os números do problema.
+   */
+  private balanceMessage(problem: ApiProblem): string | null {
+    if (problem.code !== ERROR_CODES.insufficientBalance) {
+      return null;
+    }
+    if (problem.detail) {
+      return problem.detail;
+    }
+    const { available, required, subject, accountId } = problem.extras;
+    if (typeof available !== 'string' || typeof required !== 'string') {
+      return 'Saldo insuficiente para esta operação.';
+    }
+    const account = this.refs.accounts().find((a) => a.id === accountId);
+    const where = subject === 'GOAL' ? 'na meta' : account ? `na conta ${account.name}` : 'na conta';
+    return `Saldo insuficiente ${where}: há ${formatBRL(available)} e são necessários ${formatBRL(required)}.`;
+  }
+
+  /** Atalho do aviso de resgate: fecha o formulário e abre o histórico, onde o registro pode ser excluído. */
+  protected openHistoryFromContribute(goal: Goal): void {
+    this.closeContribute();
+    this.openHistory(goal);
+  }
+
   protected openHistory(goal: Goal): void {
+    this.historyItems.set([]);
     this.historyGoal.set(goal);
     this.loadHistory(goal.id);
   }
 
   protected closeHistory(): void {
+    this.historySeq++;
     this.historyGoal.set(null);
     this.historyItems.set([]);
     this.historyError.set(null);
@@ -919,18 +1302,192 @@ export class GoalsPage {
     }
   }
 
-  private loadHistory(goalId: number): void {
-    this.historyLoading.set(true);
+  /** `quiet`: recarga depois de uma exclusão, que mantém a lista na tela em vez de voltar ao esqueleto. */
+  private loadHistory(goalId: number, quiet = false, onSettled?: () => void): void {
+    const seq = ++this.historySeq;
+    this.historyLoading.set(!quiet || this.historyItems().length === 0);
     this.historyError.set(null);
     this.api.listContributions(goalId).subscribe({
       next: (list) => {
+        if (seq !== this.historySeq) {
+          return;
+        }
         this.historyItems.set(list);
         this.historyLoading.set(false);
+        onSettled?.();
       },
       error: (err) => {
+        if (seq !== this.historySeq) {
+          return;
+        }
         this.historyError.set(messageFor(toProblem(err)));
         this.historyLoading.set(false);
+        onSettled?.();
       },
     });
+  }
+  // Texto das movimentações do histórico
+
+  /** Nome da movimentação nas frases e nos rótulos: o saldo inicial e a anotação anterior não são "aporte". */
+  private entryNoun(entry: GoalContribution): string {
+    if (entry.origin === 'INITIAL') {
+      return 'saldo inicial';
+    }
+    if (entry.origin === 'LEGACY') {
+      return 'anotação anterior';
+    }
+    return isWithdrawal(entry) ? 'resgate' : 'aporte';
+  }
+
+  protected originLabel(entry: GoalContribution): string | null {
+    switch (entry.origin) {
+      case 'INITIAL':
+        return 'Saldo inicial';
+      case 'LEGACY':
+        return 'Anotação anterior';
+      case 'AUTOMATIC':
+        return 'Automático';
+      default:
+        return null;
+    }
+  }
+
+  /** Conta envolvida, dita em texto (a cor do valor não é a única pista de aporte ou resgate). */
+  protected entryKind(entry: GoalContribution): string {
+    if (hasNoAccount(entry)) {
+      return 'Sem conta';
+    }
+    return `${isWithdrawal(entry) ? 'Resgate' : 'Aporte'} · conta ${this.entryAccountName(entry)}`;
+  }
+
+  private entryAccountName(entry: GoalContribution): string {
+    return entry.accountName ?? this.refs.accounts().find((a) => a.id === entry.accountId)?.name ?? 'de origem';
+  }
+
+  private entryAmount(entry: GoalContribution): string {
+    return formatBRL(isWithdrawal(entry) ? entry.amount.slice(1) : entry.amount);
+  }
+
+  protected entryDeleteLabel(entry: GoalContribution): string {
+    return `Excluir ${this.entryNoun(entry)} de ${this.entryAmount(entry)} em ${isoToBR(entry.contributionDate)}`;
+  }
+
+  protected entryDeleteHeading(): string {
+    const entry = this.deletingEntry();
+    return entry ? `Excluir ${this.entryNoun(entry)}?` : 'Excluir movimentação?';
+  }
+
+  protected entryDeleteConfirmLabel(): string {
+    const entry = this.deletingEntry();
+    return entry ? `Excluir ${this.entryNoun(entry)}` : 'Excluir';
+  }
+
+  /** Diz para onde o dinheiro vai: a exclusão desfaz a movimentação, não faz um resgate novo. */
+  protected entryDeleteEffect(entry: GoalContribution): string {
+    const feminine = this.feminine(entry);
+    const what = `${feminine ? 'A' : 'O'} ${this.entryNoun(entry)} de ${this.entryAmount(entry)} (${isoToBR(entry.contributionDate)})`;
+    if (hasNoAccount(entry)) {
+      return `${what} será removid${feminine ? 'a' : 'o'} da meta. Nenhuma conta muda.`;
+    }
+    const account = this.entryAccountName(entry);
+    return isWithdrawal(entry)
+      ? `${what} será desfeito: o valor sai da conta ${account} e volta para a meta.`
+      : `${what} será desfeito: o valor volta para a conta ${account} e sai da meta.`;
+  }
+
+  // Exclusão de aporte ou resgate
+
+  protected askDeleteEntry(entry: GoalContribution): void {
+    this.deleteEntryError.set(null);
+    this.deletingEntry.set(entry);
+  }
+
+  protected closeDeleteEntry(): void {
+    if (this.deletingEntryBusy()) {
+      return;
+    }
+    this.deletingEntry.set(null);
+    this.deleteEntryError.set(null);
+  }
+
+  protected confirmDeleteEntry(): void {
+    const entry = this.deletingEntry();
+    const goal = this.historyGoal();
+    if (!entry || !goal || this.deletingEntryBusy()) {
+      return;
+    }
+    this.deletingEntryBusy.set(true);
+    this.deleteEntryError.set(null);
+    const fingerprint = JSON.stringify([goal.id, entry.id]);
+    if (!this.entryAttempt || this.entryAttempt.fingerprint !== fingerprint) {
+      const key = newIdempotencyKey();
+      this.entryAttempt = key ? { key, fingerprint } : null;
+    }
+    this.api.deleteContribution(goal.id, entry.id, this.entryAttempt?.key).subscribe({
+      next: () => {
+        this.entryAttempt = null;
+        this.deletingEntryBusy.set(false);
+        this.deletingEntry.set(null);
+        this.notices.toast(this.entryDeletedToast(entry));
+        this.reloadHistoryAfterRemoval(goal.id, entry);
+        this.load();
+      },
+      error: (err) => {
+        this.deletingEntryBusy.set(false);
+        const problem = toProblem(err);
+        if (isDefinitiveRefusal(problem)) {
+          this.entryAttempt = null;
+        }
+        if (problem.status === 404) {
+          // Já foi excluída (outro aparelho ou reenvio): fecha o diálogo e atualiza histórico e resumo.
+          this.entryAttempt = null;
+          this.deletingEntry.set(null);
+          this.notices.toast('Essa movimentação já havia sido excluída.');
+          this.reloadHistoryAfterRemoval(goal.id, entry);
+          this.load();
+          return;
+        }
+        this.deleteEntryError.set(this.balanceMessage(problem) ?? messageFor(problem));
+      },
+    });
+  }
+
+  /**
+   * Recarrega o histórico depois que `removed` saiu da lista e devolve o foco: o botão que abriu o diálogo
+   * deixou de existir, então o foco vai para a movimentação seguinte (ou a anterior) e, se não sobrar
+   * nenhuma, para o "Fechar" do painel.
+   */
+  private reloadHistoryAfterRemoval(goalId: number, removed: GoalContribution): void {
+    const before = this.historyItems();
+    const index = before.findIndex((e) => e.id === removed.id);
+    const neighbours = [...before.slice(index + 1), ...before.slice(0, Math.max(index, 0)).reverse()].map((e) => e.id);
+    this.loadHistory(goalId, true, () => {
+      afterNextRender(() => this.focusAfterRemoval(neighbours), { injector: this.injector });
+    });
+  }
+
+  private focusAfterRemoval(neighbours: number[]): void {
+    const root = this.host.nativeElement;
+    for (const id of neighbours) {
+      const button = root.querySelector<HTMLElement>(`[data-testid="delete-contribution-${id}"]`);
+      if (button) {
+        button.focus();
+        return;
+      }
+    }
+    const fallback =
+      root.querySelector<HTMLElement>('[data-testid^="delete-contribution-"]') ??
+      root.querySelector<HTMLElement>('[role="dialog"][aria-label^="Histórico"] button[aria-label="Fechar"]');
+    fallback?.focus();
+  }
+
+  private entryDeletedToast(entry: GoalContribution): string {
+    const noun = this.entryNoun(entry);
+    return `${noun.charAt(0).toUpperCase()}${noun.slice(1)} excluíd${this.feminine(entry) ? 'a' : 'o'}.`;
+  }
+
+  /** "Anotação anterior" é feminino; as demais movimentações são masculinas. */
+  private feminine(entry: GoalContribution): boolean {
+    return entry.origin === 'LEGACY';
   }
 }

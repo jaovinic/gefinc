@@ -22,6 +22,11 @@ export function blockedAccountMessage(name: string, usage: AccountUsage): string
   if (transferCount > 0) {
     parts.push(plural(transferCount, 'transferência', 'transferências'));
   }
+  // Aporte ou resgate de meta que passou pela conta: a conta só pode ser inativada (campo aditivo, como o anterior).
+  const goalMovementCount = usage.goalMovementCount ?? 0;
+  if (goalMovementCount > 0) {
+    parts.push(plural(goalMovementCount, 'movimentação de meta', 'movimentações de meta'));
+  }
   if (usage.linkedCards.length > 0) {
     const names = usage.linkedCards.map((card) => card.name).join(', ');
     parts.push(`${usage.linkedCards.length === 1 ? 'cartão vinculado' : 'cartões vinculados'} (${names})`);

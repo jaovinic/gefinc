@@ -16,6 +16,8 @@ export type Problem = Schemas['Problem'];
 export type ValidationProblem = Schemas['ValidationProblem'];
 export type DeletionPendingProblem = Schemas['DeletionPendingProblem'];
 export type InUseProblem = Schemas['InUseProblem'];
+export type InsufficientBalanceProblem = Schemas['InsufficientBalanceProblem'];
+export type GoalHasBalanceProblem = Schemas['GoalHasBalanceProblem'];
 
 export type RegisterRequest = Schemas['RegisterRequest'];
 export type Credentials = Schemas['Credentials'];
@@ -43,6 +45,8 @@ export type Goal = Schemas['Goal'];
 export type GoalsSummary = Schemas['GoalsSummary'];
 export type GoalInput = Schemas['GoalInput'];
 export type GoalPatch = Schemas['GoalPatch'];
+export type GoalFunding = Schemas['GoalFunding'];
+export type GoalContributionOrigin = Schemas['GoalContributionOrigin'];
 export type GoalContribution = Schemas['GoalContribution'];
 export type GoalContributionInput = Schemas['GoalContributionInput'];
 export type DashboardGoalItem = Schemas['DashboardGoalItem'];
@@ -165,6 +169,8 @@ export const ERROR_CODES = {
   accountInactive: 'ACCOUNT_INACTIVE',
   accountInUse: 'ACCOUNT_IN_USE',
   categoryInUse: 'CATEGORY_IN_USE',
+  goalHasBalance: 'GOAL_HAS_BALANCE',
+  insufficientBalance: 'INSUFFICIENT_BALANCE',
   invoiceBalanceViolation: 'INVOICE_BALANCE_VIOLATION',
   invalidResetToken: 'INVALID_RESET_TOKEN',
   staleVersion: 'STALE_VERSION',

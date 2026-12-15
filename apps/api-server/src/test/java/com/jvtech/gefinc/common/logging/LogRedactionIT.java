@@ -123,8 +123,7 @@ class LogRedactionIT extends IntegrationTestBase {
                 "/goals",
                 Map.of(
                     "name", GOAL_NAME,
-                    "targetAmount", GOAL_TARGET,
-                    "linkedAccountId", wallet)));
+                    "targetAmount", GOAL_TARGET)));
     long goalId = goal.get("id").asLong();
     api.call(
         user,
@@ -132,16 +131,15 @@ class LogRedactionIT extends IntegrationTestBase {
         "/goals/" + goalId + "/contributions",
         Map.of(
             "amount", GOAL_CONTRIBUTION,
-            "contributionDate", "2026-11-10",
-            "note", GOAL_NOTE,
-            "transferAccountId", checking));
+            "accountId", checking,
+            "note", GOAL_NOTE));
     api.call(
         user,
         HttpMethod.POST,
         "/goals/" + goalId + "/contributions",
         Map.of(
             "amount", "-99999.99",
-            "contributionDate", "2026-11-10",
+            "accountId", wallet,
             "note", GOAL_NOTE));
     api.call(user, HttpMethod.GET, "/goals", null);
     api.call(user, HttpMethod.GET, "/dashboard?month=2026-11", null);
