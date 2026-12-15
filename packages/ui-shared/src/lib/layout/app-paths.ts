@@ -5,9 +5,15 @@ export interface AppPaths {
   transactions: string;
   accounts: string;
   budgets?: string;
+  goals?: string;
 }
 
 export const APP_PATHS = new InjectionToken<AppPaths>('APP_PATHS', {
   providedIn: 'root',
-  factory: () => ({ transactions: '/transactions', accounts: '/accounts', budgets: '/budgets' }),
+  factory: () => ({
+    transactions: '/transactions',
+    accounts: '/accounts',
+    budgets: '/budgets',
+    goals: '/goals',
+  }),
 });

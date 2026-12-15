@@ -536,4 +536,41 @@ describe('DashboardPage', () => {
     http.expectOne((r) => r.url === `${API}/dashboard`).flush(full);
     http.expectNone((r) => r.url === `${API}/balances`);
   });
+
+  it('exibe o card de metas ativas quando goalsSummary está presente e omite quando ausente', async () => {
+    const withGoals = {
+      ...full,
+      goalsSummary: {
+        activeCount: 1,
+        totalTarget: '10000.00',
+        totalSaved: '4000.00',
+        overallProgressPercent: 40,
+        topGoals: [
+          {
+            id: 7,
+            name: 'Reserva',
+            icon: 'shield' as const,
+            colorHex: '#16A34A',
+            targetAmount: '10000.00',
+            currentAmount: '4000.00',
+            progressPercent: 40,
+            targetDate: '2027-06-30',
+            paceStatus: 'ON_TRACK' as const,
+          },
+        ],
+      },
+    };
+    const { el } = await setup(withGoals);
+    const card = el.querySelector('[data-testid="dashboard-goals"]');
+    expect(card).not.toBeNull();
+    expect(card?.textContent).toContain('Metas e Reservas');
+    expect(card?.textContent).toContain('Reserva');
+    expect(card?.textContent).toContain('40%');
+    expect(card?.querySelector('a[href="/goals"]')).not.toBeNull();
+  });
+
+  it('não quebra nem exibe card de metas quando goalsSummary está ausente (cache offline antigo)', async () => {
+    const { el } = await setup(full);
+    expect(el.querySelector('[data-testid="dashboard-goals"]')).toBeNull();
+  });
 });

@@ -40,6 +40,7 @@ export const appRoutes: Route[] = [
       { path: 'transferencias', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.TransfersPage) },
       { path: 'categorias', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.CategoriesPage) },
       { path: 'orcamentos', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.BudgetsPage) },
+      { path: 'metas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.GoalsPage) },
       // As demais telas (lançamentos, faturas, contas, categorias, fluxo de caixa e minha conta)
       // entram aqui, como rotas filhas, nas histórias seguintes.
     ],

@@ -19,6 +19,7 @@ tags:
   - name: Accounts
   - name: Categories
   - name: Budgets
+  - name: Goals
   - name: Transaction Groups
   - name: Transactions
   - name: Invoices
@@ -1431,6 +1432,132 @@ paths:
         '204': { description: Removido }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- Goals
+  /goals:
+    get:
+      tags: [Goals]
+      summary: Lista as metas financeiras do usuário com resumo consolidado das metas ativas
+      description: |
+        Retorna os totais consolidados das metas com status `ACTIVE` e a lista de metas filtrada por
+        `status` (ou todas as metas do usuário quando `status` é omitido).
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/GoalStatus' }
+      responses:
+        '200':
+          description: Resumo e lista de metas financeiras
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoalsSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Goals]
+      summary: Cria uma meta financeira ou caixinha de reserva
+      description: |
+        Cria a meta com status `ACTIVE`. Quando `initialAmount` é informado e maior que zero, registra
+        automaticamente um aporte inicial (`Saldo inicial`) na data atual. Se `linkedAccountId` for
+        informado, deve apontar para uma conta ativa do usuário que guarda saldo (`CHECKING` ou `CASH`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalInput' }
+      responses:
+        '201':
+          description: Meta criada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /goals/{goalId}:
+    parameters:
+      - name: goalId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [Goals]
+      summary: Atualiza parcialmente uma meta financeira (concorrência otimista por versão)
+      description: |
+        Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), conta vinculada
+        (ou removê-la com `clearLinkedAccount`), ícone, cor (string vazia remove a cor personalizada)
+        e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Responde `409` (`STALE_VERSION`) se `version`
+        estiver desatualizada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalPatch' }
+      responses:
+        '200':
+          description: Meta atualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Goals]
+      summary: Exclui uma meta financeira e todo o seu histórico de movimentações
+      responses:
+        '204': { description: Meta excluída }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /goals/{goalId}/contributions:
+    parameters:
+      - name: goalId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Goals]
+      summary: Lista o histórico de aportes e resgates de uma meta financeira
+      responses:
+        '200':
+          description: Movimentações da meta em ordem decrescente de data
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GoalContribution' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Goals]
+      summary: Registra um aporte (amount > 0) ou resgate (amount < 0) na meta
+      description: |
+        Apenas metas com status `ACTIVE` aceitam novas movimentações. Resgates não podem deixar o
+        saldo acumulado da meta negativo. Quando `transferAccountId` é informado, cria uma
+        transferência entre contas na mesma transação (`transferAccountId -> linkedAccountId` em
+        aportes; `linkedAccountId -> transferAccountId` em resgates) sem afetar receitas, despesas
+        ou categorias.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalContributionInput' }
+      responses:
+        '201':
+          description: Aporte ou resgate registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoalContribution' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   # --------------------------------------------------- Transaction groups
   /transaction-groups:
@@ -3122,6 +3249,113 @@ components:
           type: array
           items: { $ref: '#/components/schemas/CategoryBudgetItem' }
 
+    GoalStatus:
+      type: string
+      enum: [ACTIVE, COMPLETED, ARCHIVED]
+    GoalPaceStatus:
+      type: string
+      enum: [AHEAD, ON_TRACK, BEHIND, OVERDUE, COMPLETED]
+    Goal:
+      type: object
+      required:
+        - id
+        - name
+        - targetAmount
+        - currentAmount
+        - remainingAmount
+        - progressPercent
+        - icon
+        - status
+        - version
+        - createdAt
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        targetAmount: { $ref: '#/components/schemas/Money' }
+        currentAmount: { $ref: '#/components/schemas/Money' }
+        remainingAmount: { $ref: '#/components/schemas/Money' }
+        progressPercent: { type: number }
+        targetDate: { type: string, format: date }
+        linkedAccountId: { type: integer, format: int64 }
+        linkedAccountName: { type: string }
+        linkedAccountIncludeInBalance: { type: boolean }
+        icon: { $ref: '#/components/schemas/AccountIcon' }
+        colorHex: { type: string, pattern: '^#[0-9A-F]{6}$' }
+        status: { $ref: '#/components/schemas/GoalStatus' }
+        monthsRemaining: { type: integer, minimum: 0 }
+        suggestedMonthlyContribution: { $ref: '#/components/schemas/Money' }
+        paceStatus: { $ref: '#/components/schemas/GoalPaceStatus' }
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+    GoalsSummary:
+      type: object
+      required:
+        - activeCount
+        - totalTarget
+        - totalSaved
+        - totalRemaining
+        - overallProgressPercent
+        - items
+      properties:
+        activeCount: { type: integer, minimum: 0 }
+        totalTarget: { $ref: '#/components/schemas/Money' }
+        totalSaved: { $ref: '#/components/schemas/Money' }
+        totalRemaining: { $ref: '#/components/schemas/Money' }
+        overallProgressPercent: { type: number }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Goal' }
+    GoalInput:
+      type: object
+      required: [name, targetAmount]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        targetAmount: { $ref: '#/components/schemas/Money' }
+        initialAmount: { $ref: '#/components/schemas/Money' }
+        targetDate: { type: string, format: date }
+        linkedAccountId: { type: integer, format: int64 }
+        icon: { $ref: '#/components/schemas/AccountIcon' }
+        colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+    GoalPatch:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int64 }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        targetAmount: { $ref: '#/components/schemas/Money' }
+        targetDate: { type: string, format: date }
+        clearTargetDate: { type: boolean }
+        linkedAccountId: { type: integer, format: int64 }
+        clearLinkedAccount: { type: boolean }
+        icon: { $ref: '#/components/schemas/AccountIcon' }
+        colorHex: { type: string, pattern: '^(#[0-9A-Fa-f]{6})?$' }
+        status: { $ref: '#/components/schemas/GoalStatus' }
+    GoalContribution:
+      type: object
+      required: [id, goalId, amount, contributionDate, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        goalId: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Money' }
+        contributionDate: { type: string, format: date }
+        note: { type: string }
+        transferId: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+    GoalContributionInput:
+      type: object
+      required: [amount, contributionDate]
+      properties:
+        amount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Valor do aporte (> 0) ou resgate (< 0). Zero é recusado com 422.
+        contributionDate: { type: string, format: date }
+        note: { type: string, maxLength: 120 }
+        transferAccountId:
+          type: integer
+          format: int64
+          description: Conta de origem (aporte) ou destino (resgate) para gerar transferência atômica com a conta vinculada da meta.
+
     TransactionGroupInput:
       type: object
       required: [description, recurrenceType, totalAmount, accountId, categoryId, purchaseDate]
@@ -3451,6 +3685,34 @@ components:
           allOf:
             - $ref: '#/components/schemas/IncomeCommitment'
           description: Comprometimento da renda mensal por despesas fixas e parceladas e taxa de poupança
+        goalsSummary:
+          allOf:
+            - $ref: '#/components/schemas/DashboardGoalsSummary'
+          description: "Resumo consolidado das metas financeiras ativas. Campo aditivo: cópias locais antigas podem não trazê-lo."
+    DashboardGoalItem:
+      type: object
+      required: [id, name, icon, targetAmount, currentAmount, progressPercent]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        icon: { $ref: '#/components/schemas/AccountIcon' }
+        colorHex: { type: string, pattern: '^#[0-9A-F]{6}$' }
+        targetAmount: { $ref: '#/components/schemas/Money' }
+        currentAmount: { $ref: '#/components/schemas/Money' }
+        progressPercent: { type: number }
+        targetDate: { type: string, format: date }
+        paceStatus: { $ref: '#/components/schemas/GoalPaceStatus' }
+    DashboardGoalsSummary:
+      type: object
+      required: [activeCount, totalTarget, totalSaved, overallProgressPercent, topGoals]
+      properties:
+        activeCount: { type: integer, minimum: 0 }
+        totalTarget: { $ref: '#/components/schemas/Money' }
+        totalSaved: { $ref: '#/components/schemas/Money' }
+        overallProgressPercent: { type: number }
+        topGoals:
+          type: array
+          items: { $ref: '#/components/schemas/DashboardGoalItem' }
     DashboardComparison:
       type: object
       required: [previousMonthIncome, previousMonthExpense, threeMonthAvgIncome, threeMonthAvgExpense]

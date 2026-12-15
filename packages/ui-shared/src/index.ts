@@ -41,3 +41,4 @@ export * from './lib/password-field/password-field';
 export * from './lib/password-field/password-hints';
 export * from './lib/budgets/budget-status';
 export * from './lib/budgets/budget-hint';
+export * from './lib/goals/goal-pace';

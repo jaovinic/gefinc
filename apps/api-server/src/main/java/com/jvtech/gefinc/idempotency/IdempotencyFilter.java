@@ -44,7 +44,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
           "POST",
           Pattern.compile(
               "^/(transaction-groups|transfers|transactions/\\d+/(pay|unpay)"
-                  + "|transaction-groups/\\d+/(amount-changes|end))$"),
+                  + "|transaction-groups/\\d+/(amount-changes|end)|goals/\\d+/contributions)$"),
           "PATCH",
           Pattern.compile("^/transactions/\\d+$"),
           "PUT",

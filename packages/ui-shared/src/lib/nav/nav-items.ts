@@ -17,5 +17,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'transfers', label: 'Transferências', icon: 'transfer', web: '/transfers', app: '/transferencias' },
   { key: 'categories', label: 'Categorias', icon: 'tag', web: '/categories', app: '/categorias' },
   { key: 'budgets', label: 'Orçamentos', icon: 'target', web: '/budgets', app: '/orcamentos' },
+  { key: 'goals', label: 'Metas', icon: 'piggy', web: '/goals', app: '/metas' },
   { key: 'settings', label: 'Minha conta', icon: 'user', web: '/settings', app: '/minha-conta' },
 ];

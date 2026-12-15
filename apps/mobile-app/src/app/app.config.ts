@@ -23,7 +23,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(appRoutes, withComponentInputBinding()),
     provideHttpClient(withInterceptors([authInterceptor, offlineInterceptor])),
     { provide: LOCALE_ID, useValue: 'pt-BR' },
-    { provide: APP_PATHS, useValue: { transactions: '/lancamentos', accounts: '/contas', budgets: '/orcamentos' } },
+    { provide: APP_PATHS, useValue: { transactions: '/lancamentos', accounts: '/contas', budgets: '/orcamentos', goals: '/metas' } },
     provideSession(),
     { provide: THEME_CHROME, useFactory: systemBarsChrome },
     provideTheme(),

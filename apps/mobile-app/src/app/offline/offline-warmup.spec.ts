@@ -93,6 +93,7 @@ describe('OfflineWarmup (aquece a cópia local com a rede)', () => {
     `/dashboard?month=${month}`,
     `/dashboard/history?months=6&until=${month}`,
     `/budgets?month=${month}`,
+    '/goals?status=ACTIVE',
     `/transactions?month=${month}&page=0&size=25`,
     `/transfers?month=${month}&page=0&size=25`,
     `/cashflow?from=${month}&months=12`,
