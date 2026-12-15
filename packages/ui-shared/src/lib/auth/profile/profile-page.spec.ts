@@ -5,9 +5,12 @@ import { API, configureAuthTesting, type } from '../testing/auth-testing';
 import { ProfilePage } from './profile-page';
 
 describe('ProfilePage (Minha conta)', () => {
-  async function setup(name: string | null = 'Ana Souza') {
+  async function setup(name: string | null = 'Ana Souza', inputs: { appearance?: boolean | undefined } = {}) {
     const ctx = configureAuthTesting();
     const fixture = TestBed.createComponent(ProfilePage);
+    for (const [key, value] of Object.entries(inputs)) {
+      fixture.componentRef.setInput(key, value);
+    }
     fixture.detectChanges();
     ctx.http.expectOne(`${API}/auth/me`).flush({ id: 1, email: 'ana@example.com', name, createdAt: '2026-01-01T00:00:00Z' });
     fixture.detectChanges();
@@ -35,6 +38,16 @@ describe('ProfilePage (Minha conta)', () => {
     const glass = section.querySelector('input[role="switch"]') as HTMLInputElement;
     expect(glass.closest('label')?.textContent).toContain('Desfoque (vidro)');
     expect(glass.checked).toBe(true);
+  });
+
+  it('mostra a seção Aparência quando a rota entrega o input vazio (withComponentInputBinding)', async () => {
+    const { el } = await setup('Ana Souza', { appearance: undefined });
+    expect(el.querySelector('section[aria-labelledby="appearance-title"]')).not.toBeNull();
+  });
+
+  it('esconde a seção Aparência quando quem usa a tela a desliga (app móvel)', async () => {
+    const { el } = await setup('Ana Souza', { appearance: false });
+    expect(el.querySelector('section[aria-labelledby="appearance-title"]')).toBeNull();
   });
 
   it('sem nome cadastrado usa a inicial do e-mail', async () => {
