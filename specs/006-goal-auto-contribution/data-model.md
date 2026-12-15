@@ -9,8 +9,8 @@ faturas, categorias e usuários não mudam.
 |---|---|---|
 | `deleted_at` | `TIMESTAMPTZ` anulável | exclusão lógica; preenchida = meta invisível em listas, painel e operações |
 
-`linked_account_id` (V27) permanece na tabela, sem leitura nem escrita pela aplicação (a entidade deixa de mapeá-la). Não é usada na
-conversão: pode ter sido trocada depois do aporte.
+`linked_account_id` (V27) **permanece na tabela**, sem leitura nem escrita pela aplicação (a entidade deixa de mapeá-la), com a
+FK e o índice atuais. Ver "Colunas antigas mantidas" abaixo.
 
 ## `goal_contributions` (alterada, V28): a razão
 
@@ -22,16 +22,14 @@ conversão: pode ter sido trocada depois do aporte.
 
 | `funding` | Quando | `account_id` | Efeito no saldo |
 |---|---|---|---|
-| `ACCOUNT` | movimentações novas e antigas convertidas | conta debitada (aporte) ou creditada (resgate); na antiga, a de reserva | **sim**: `saldo -= amount` |
-| `EXTERNAL` | saldo inicial e antigas não convertidas | `NULL` | não |
+| `ACCOUNT` | aporte e resgate novos (manual ou automático) | conta debitada (aporte) ou creditada (resgate) | **sim**: `saldo -= amount` |
+| `EXTERNAL` | saldo inicial (`INITIAL`) e linhas preexistentes (`LEGACY`) | `NULL` | não |
 
-`transfer_id` (V27) só existe em linhas `LEGACY`, convertidas ou não, e sustenta a regra "excluir um lado exclui o outro".
-
-Restrições:
+Restrições e índices:
 
 - `ck_gc_funding_account`: `(funding = 'EXTERNAL') = (account_id IS NULL)`.
-- `ck_gc_transfer_legacy`: `transfer_id IS NULL OR origin = 'LEGACY'`.
-- `uq_gc_transfer`: índice único parcial em `transfer_id WHERE transfer_id IS NOT NULL` (cada aporte criou a própria transferência).
+- `ck_gc_origin_funding`: liga `origin` a `funding`: `origin IN ('MANUAL','AUTOMATIC')` ⇒ `funding = 'ACCOUNT'`;
+  `origin IN ('INITIAL','LEGACY')` ⇒ `funding = 'EXTERNAL'`; e `origin = 'AUTOMATIC'` ⇒ `amount > 0` (o automático só aporta).
 - `ix_gc_user_account_date`: `(user_id, account_id, contribution_date) WHERE account_id IS NOT NULL`.
 - `uq_gc_id_user`: `UNIQUE (id, user_id)` (criada na V29, alvo da FK das execuções).
 
@@ -39,94 +37,55 @@ Restrições:
 
 ### V28: preenchimento (colunas anuláveis, `UPDATE`, `NOT NULL` e restrições)
 
-Todas as linhas existentes: `funding = 'EXTERNAL'`, `account_id = NULL`, `origin = 'LEGACY'`. `transfer_id` não é tocado.
-A V28 sozinha **não muda saldo**; a passagem para a meta é a conversão abaixo, feita em Java.
+Todas as linhas existentes (só podem ser dados de teste ou desenvolvimento, porque ninguém usou metas): `funding = 'EXTERNAL'`,
+`account_id = NULL`, `origin = 'LEGACY'`. Nenhuma linha vira `ACCOUNT`; por isso a V28 **não muda saldo de conta nem total de
+meta**, e não toca em nenhuma transferência. Não há conversão em Java, marca de execução nem tabela técnica.
 
-## `data_conversions` (nova, V28)
+### Colunas antigas mantidas (decisão)
 
-| Coluna | Tipo | Regras |
-|---|---|---|
-| `name` | `VARCHAR(60)` | **PK** |
-| `executed_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+`goal_contributions.transfer_id` e `financial_goals.linked_account_id` **ficam na tabela**, sem uso. Motivos:
 
-Tabela técnica, sem dado de usuário: marca conversões de dados já executadas. Linha usada: `goal-legacy-transfers`.
+- Nenhum DDL destrutivo: a V28 só acrescenta colunas e preenche; apagar coluna é irreversível sem restaurar o backup.
+- Nenhuma das duas bloqueia nada: a FK `fk_gc_transfer` usa `ON DELETE SET NULL (transfer_id)` e a `fk_fg_linked_account` usa
+  `ON DELETE SET NULL (linked_account_id)`, então excluir uma transferência ou uma conta antiga continua funcionando. O
+  Hibernate com `ddl-auto: validate` ignora colunas que a entidade não mapeia.
+- Linhas de teste preexistentes com `transfer_id` simplesmente deixam de ter significado: a transferência fica independente.
 
-## Conversão dos aportes antigos (uma vez, no arranque da API)
-
-Uma única transação para todos os usuários:
-
-1. `INSERT` da marca com `ON CONFLICT DO NOTHING`. Zero linhas inseridas: nada a fazer. Num banco novo (inclusive o de teste) a
-   marca é gravada na primeira subida da aplicação, antes de qualquer dado existir: um teste que semeia depois da subida precisa
-   apagar a marca e chamar o método da conversão diretamente.
-2. Para cada usuário com linhas `LEGACY` com `transfer_id` (por id): `BalanceService.balances(userId)` (liquida receitas vencidas e
-   devolve o saldo realizado hoje de cada conta, a mesma regra da tela). `disponível[c] = max(0, saldo[c])`.
-3. Para cada meta desse usuário, por `(created_at, id)`: `teto` = total atual da meta (todas as linhas, inclusive sem
-   transferência).
-4. Para cada conta de reserva `P` da meta, por id crescente. O grupo são as linhas com transferência cuja ponta de reserva é `P`
-   (`to_account_id` se `amount > 0`, senão `from_account_id`, valores **atuais** da transferência):
-   - entram os resgates do grupo **com data até hoje**; resgate com data futura nunca é convertido (fica `EXTERNAL`, com
-     `transfer_id` intacto), mas continua contado no `teto`, que é o total da meta com todas as linhas. Sem isso, aporte e resgate
-     convertidos com datas diferentes tirariam da visão, até a data do resgate, um dinheiro que a meta já não tem;
-   - os aportes são percorridos por `(contribution_date, id)` e cada um entra **inteiro** se, somado ao que já entrou, o líquido
-     não passar de `teto` e a parte com data até hoje não passar de `disponível[P]`; o que não couber é pulado;
-   - se o líquido final (total ou a parte até hoje) ficar negativo, **nada** do grupo é convertido;
-   - senão as linhas escolhidas viram `ACCOUNT` com `account_id = P`; `teto -= líquido`; `disponível[P] -= líquido até hoje`.
-
-Consequências: nenhum total de meta muda; `P` cai exatamente o líquido até hoje; aporte com data futura não exige saldo (a razão e
-a transferência se anulam na data); a parte externa de cada meta começa em geral maior ou igual a zero (`Σ convertido <= total`). Exceção rara: resgate com data
-anterior ao aporte que ele consumiria; então `E` fica negativa e `externalAmount` mostra 0.
-Contas inativas e metas concluídas ou arquivadas também são convertidas (**Pendência de produto**, ver spec).
-
-Exemplos com `disponível = 300`: aporte único de 500 não entra; aportes 200 e 300 convertem o de 200; aporte 500 com resgate 200
-converte os dois (líquido 300). Aporte antigo de 500 (passado) com resgate antigo de 500 por transferência `P` para `A` com data
-futura: total e `teto` são 0, o resgate futuro não é convertido e o aporte de 500 excede o `teto`, então nada converte (nenhum
-dinheiro some da visão até a data). Aporte com data futura continua convertendo (a razão e a transferência se anulam na data).
-
-Vale o valor e a data da **movimentação** (o que está na meta), mesmo que a transferência tenha sido editada depois.
-
-Reversão de emergência: voltar as linhas `LEGACY` para `EXTERNAL` e `account_id = NULL` devolve os saldos ao estado anterior
-**somente se feita antes de qualquer operação nova** (aporte, resgate, exclusão ou automático). Depois disso ela cria dinheiro: os
-resgates novos já creditaram contas e os aportes novos já debitaram, e o `LEGACY` deixaria de ser a única linha a desfazer. Depois
-de qualquer operação nova, o caminho é restaurar o backup.
-
-Reverter a **versão da API** depois da V28 também exige restaurar o backup do banco: `funding` e `origin` são `NOT NULL` sem valor
-padrão e a versão anterior não as grava. Falha da conversão que impede a subida da API é troca aceita (nunca atender com dado
-convertido pela metade), sem escape por usuário.
+Contrapartida: duas colunas mortas (e o índice `ix_fg_user_linked_account`), removíveis por migração futura quando o dono do
+repositório quiser. Nenhuma restrição nova envolve `transfer_id`.
 
 ## Saldo por conta (derivado, sem coluna nova)
 
 `saldo = (fórmula atual) − Σ goal_contributions.amount (funding='ACCOUNT', account_id = conta, contribution_date <= data)`
 
-Aporte (`amount > 0`) debita; resgate (`amount < 0`) credita. A soma **inclui** metas excluídas logicamente.
+Aporte (`amount > 0`) debita; resgate (`amount < 0`) credita. A soma **inclui** metas excluídas logicamente. Como aporte e resgate
+são sempre de hoje, nunca há linha `ACCOUNT` com data futura.
 
-## Total e partes de uma meta
+## Total e saldo inicial restante de uma meta
 
 - `total` = soma de todas as movimentações (nunca negativo).
-- Partes por **ordem cronológica** `(contribution_date, id)`, com dois montantes, `conta` (`C`) e `externa` (`E`), ambos começando
-  em 0. Para cada linha, em ordem:
-  - `amount > 0` e `ACCOUNT` (aporte novo ou antigo convertido): `C += amount`;
-  - `amount > 0` e `EXTERNAL` (saldo inicial, antigo não convertido): `E += amount`;
-  - `amount < 0` (resgate, de qualquer `funding`): consome `C` primeiro, até zerá-la, e o que sobrar sai de `E`. `E` pode ficar
-    negativa quando não há com que cobrir o resgate; `C` nunca fica negativa.
-  Assim `C + E = total`, `C >= 0` e `E <= total`. O resgate é sempre uma linha `ACCOUNT` no destino, mesmo quando o dinheiro da
-  meta era externo (D4), mas a parte externa **baixa** quando ele a consome.
-- `externalAmount` (exposto na API) = `max(0, E)` ao fim da ordem: o que ainda nunca saiu de conta. É o aviso da tela de resgate.
-  Sequência: saldo inicial 500, resgate de 500 (`E = 0`), aporte novo de 300 da conta A: `E = 0` e sem aviso, porque os 300 saíram
-  da conta A.
+- `externalAmount` (exposto na API, aviso da tela de resgate) = `max(0, Σ linhas EXTERNAL com amount > 0 + Σ linhas com amount < 0)`:
+  o saldo inicial (e anotações preexistentes) ainda não consumido por resgates. Os resgates consomem **primeiro** o saldo inicial.
+  É uma fórmula sem ordem e sem estado: recalculada a cada leitura. Como `Σ EXTERNAL positivas + Σ negativas <= total`, nunca excede
+  o total da meta.
+  - saldo inicial 500, resgate de 500, aporte novo de 300 da conta A: `externalAmount = 0`, sem aviso;
+  - saldo inicial 500, aporte de 300 da conta A: `externalAmount = 500`; depois de resgatar 300: `200`;
+  - excluir o resgate devolve o valor ao `externalAmount`.
 
-Resgate: exige `valor <= total` e grava **uma** linha `ACCOUNT`, `amount < 0`, `account_id` = destino. Não verifica saldo.
+A exclusão só precisa do total da meta e do saldo da conta; o aviso é só informativo.
+
+Resgate: exige `valor <= total` e grava **uma** linha `ACCOUNT`, `amount < 0`, `account_id` = destino, datada de hoje. Não verifica saldo.
+Mesmo quando o dinheiro da meta é o saldo inicial, o dinheiro **entra** na conta (D2).
 
 ## Exclusão de uma movimentação
 
 Recusada (`INSUFFICIENT_BALANCE`) se qualquer condição falhar, com `v` = `amount` da linha:
 
-1. `total − v >= min(0, total)`;
-2. linha `EXTERNAL`: `E_sem >= min(0, E)`, com `E` a parte externa acima (cronológica) e `E_sem` a mesma conta refeita **sem a
-   linha**. Como o resgate consumiu primeiro a parte de conta e depois a externa, apagar o saldo inicial de um valor já resgatado
-   deixa `E_sem` negativa e é recusado, mesmo que um aporte novo tenha reabastecido o total da meta;
-3. para cada conta, `delta` = reversão da razão (`+v` na `account_id`, se `contribution_date <= hoje`) mais remoção da
-   transferência ligada, com contas, valor e data **atuais** dela e só se `transfer_date <= hoje` (`+valor` na origem, `−valor` no
-   destino). Somente quando `delta < 0`: `saldo realizado da conta >= −delta`.
+1. `total − v >= 0` (só pode falhar ao excluir um aporte ou o saldo inicial); `subject = GOAL`;
+2. só para resgate `ACCOUNT` (que debita a conta ao ser desfeito): saldo realizado da conta `>= −v`; `subject = ACCOUNT`.
+
+Excluir um aporte `ACCOUNT` credita a conta de origem: não verifica saldo. Linhas `EXTERNAL` (saldo inicial ou anotação
+preexistente) verificam só o item 1 e não mexem em conta.
 
 ## `goal_schedules` (nova, V29)
 
