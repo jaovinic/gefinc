@@ -53,6 +53,29 @@ class BudgetIT extends IntegrationTestBase {
   }
 
   @Test
+  void recusaMesForaDaFaixaAceita() throws Exception {
+    for (String month : new String[] {"1899-12", "2201-01"}) {
+      api.call(ana, HttpMethod.GET, "/budgets?month=" + month, null)
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[0].field").value("month"));
+      api.call(
+              ana,
+              HttpMethod.PUT,
+              "/budgets/" + food + "?month=" + month,
+              budgetBody("10.00", null))
+          .andExpect(status().isUnprocessableEntity());
+      api.call(ana, HttpMethod.PUT, "/budgets/" + food, budgetBody("10.00", month))
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[0].field").value("referenceMonth"));
+      api.call(ana, HttpMethod.DELETE, "/budgets/" + food + "?month=" + month, null)
+          .andExpect(status().isUnprocessableEntity());
+    }
+    for (String month : new String[] {"1900-01", "2200-12"}) {
+      api.call(ana, HttpMethod.GET, "/budgets?month=" + month, null).andExpect(status().isOk());
+    }
+  }
+
+  @Test
   void gerenciaOrcamentoPadraoOverrideMensalEStatusDeConsumo() throws Exception {
     // Sem orçamentos ainda: resumo zerado.
     api.call(ana, HttpMethod.GET, "/budgets?month=2026-11", null)

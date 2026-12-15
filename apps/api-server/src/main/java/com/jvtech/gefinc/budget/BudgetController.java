@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.budget;
 
+import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.security.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -35,6 +36,12 @@ public class BudgetController {
     }
   }
 
+  /** Mesma faixa das datas de metas e transferências. */
+  private static final int MIN_YEAR = 1900;
+
+  private static final int MAX_YEAR = 2200;
+  private static final String MONTH_RANGE_MESSAGE = "O mês deve estar entre os anos 1900 e 2200.";
+
   private final BudgetService service;
 
   public BudgetController(BudgetService service) {
@@ -43,6 +50,7 @@ public class BudgetController {
 
   @GetMapping
   public BudgetService.BudgetsSummary list(@RequestParam YearMonth month) {
+    requireSupportedMonth(month, "month");
     return service.summary(CurrentUser.id(), month);
   }
 
@@ -51,6 +59,8 @@ public class BudgetController {
       @PathVariable("categoryId") long categoryId,
       @RequestParam(required = false) YearMonth month,
       @Valid @RequestBody BudgetInput body) {
+    requireSupportedMonth(month, "month");
+    requireSupportedMonth(body.referenceMonth(), "referenceMonth");
     return service.upsert(
         CurrentUser.id(), categoryId, body.limitAmount(), body.referenceMonth(), month);
   }
@@ -60,6 +70,13 @@ public class BudgetController {
   public void delete(
       @PathVariable("categoryId") long categoryId,
       @RequestParam(required = false) YearMonth month) {
+    requireSupportedMonth(month, "month");
     service.delete(CurrentUser.id(), categoryId, month);
+  }
+
+  private static void requireSupportedMonth(YearMonth month, String field) {
+    if (month != null && (month.getYear() < MIN_YEAR || month.getYear() > MAX_YEAR)) {
+      throw ApiException.validation(MONTH_RANGE_MESSAGE).withFieldError(field, MONTH_RANGE_MESSAGE);
+    }
   }
 }

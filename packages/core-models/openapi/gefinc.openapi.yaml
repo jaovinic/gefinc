@@ -1416,6 +1416,7 @@ paths:
               schema: { $ref: '#/components/schemas/CategoryBudgetItem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
     delete:
       tags: [Budgets]
@@ -1432,6 +1433,7 @@ paths:
         '204': { description: Removido }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   # ---------------------------------------------------------------- Goals
   /goals:
