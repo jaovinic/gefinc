@@ -3,6 +3,7 @@ import { Injectable, Injector, computed, inject, signal } from '@angular/core';
 import type { Credentials, TokenResponse } from '@gefinc/core-models';
 import { Observable, catchError, finalize, firstValueFrom, map, of, shareReplay, tap } from 'rxjs';
 import { API_BASE_URL, CLIENT_KIND, LOGIN_REDIRECT, SESSION_ENDED, SessionEndReason } from './api.tokens';
+import { SkippedContributionAlert } from './skipped-contribution-alert';
 import { CurrentUser } from './current-user';
 import { DraftService } from './draft.service';
 import { ReferenceData } from './reference-data';
@@ -54,6 +55,7 @@ export class SessionService {
         tap((tokens) => {
           // Quem entra pode não ser quem estava antes: o perfil do atalho é buscado de novo.
           this.currentUser.clear();
+          this.resetSessionAlerts();
           this.accept(tokens);
         }),
       );
@@ -125,7 +127,17 @@ export class SessionService {
     } catch {
       // Idem: não impede de apagar os tokens e encerrar a sessão.
     }
+    this.resetSessionAlerts();
     void this.store.clear();
     this.authenticated.set(false);
+  }
+
+  /** O aviso do painel vale uma vez por sessão, e o de quem saiu não pode ficar na tela. */
+  private resetSessionAlerts(): void {
+    try {
+      this.injector.get(SkippedContributionAlert).reset();
+    } catch {
+      // Um aviso não pode impedir de entrar ou sair.
+    }
   }
 }

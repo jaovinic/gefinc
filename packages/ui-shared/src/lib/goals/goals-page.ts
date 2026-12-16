@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
   type WritableSignal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
@@ -20,6 +21,7 @@ import type {
   GoalContributionInput,
   GoalInput,
   GoalPatch,
+  GoalSkippedContribution,
   GoalStatus,
   GoalsSummary,
 } from '@gefinc/core-models';
@@ -46,7 +48,12 @@ import { Sheet } from '../layout/sheet';
 import { MoneyInput } from '../money-input/money-input';
 import { Select, type SelectOption } from '../select/select';
 import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
+import { autoSavedMessage } from './auto-contribution';
+import { AutoContributionCard } from './auto-contribution-card';
+import { AutoContributionSheet } from './auto-contribution-sheet';
+import { fieldFeedback } from './field-feedback';
 import { formatGoalPercent, goalPaceLabel, goalProgressWidth } from './goal-pace';
+import { serverTodayIso } from './server-today';
 
 function positiveAmount(control: AbstractControl): ValidationErrors | null {
   const value = control.value as string | null;
@@ -100,31 +107,12 @@ function isDefinitiveRefusal(problem: ApiProblem): boolean {
   );
 }
 
-/**
- * Separa os erros do servidor entre os campos que a tela mostra e o alerta geral. Sem campo
- * correspondente, o alerta leva a primeira mensagem; senão o texto genérico do problema.
- */
-function fieldFeedback(
-  problem: ApiProblem,
-  visible: readonly string[],
-  aliases: Readonly<Record<string, string>> = {},
-): { fields: Record<string, string>; message: string } {
-  const fields: Record<string, string> = {};
-  let unmatched: string | null = null;
-  for (const [field, message] of Object.entries(problem.fieldErrors)) {
-    const target = aliases[field] ?? field;
-    if (visible.includes(target)) {
-      fields[target] ??= message;
-    } else {
-      unmatched ??= message;
-    }
-  }
-  return { fields, message: unmatched ?? messageFor(problem) };
-}
+const CURRENT_TAB = '.gef-seg-btn[aria-pressed="true"]';
 
 /**
  * Metas financeiras e Caixinhas / Reservas: criação, edição, conclusão, arquivamento, exclusão, aportes e
- * resgates que movimentam uma conta (sem transferência) e histórico de movimentações, com exclusão.
+ * resgates que movimentam uma conta (sem transferência), histórico de movimentações, com exclusão, e aporte
+ * automático (criar, editar, pausar e remover).
  */
 @Component({
   selector: 'gef-goals-page',
@@ -132,6 +120,8 @@ function fieldFeedback(
   imports: [
     ReactiveFormsModule,
     ActionMenu,
+    AutoContributionCard,
+    AutoContributionSheet,
     ColorSwatch,
     ConfirmDialog,
     DateField,
@@ -157,6 +147,35 @@ function fieldFeedback(
           <gef-icon name="plus" [size]="18" />Nova meta
         </button>
       </header>
+
+      @if (skipped().length > 0) {
+        <ul class="space-y-2" aria-label="Avisos de aporte automático" data-testid="skipped-notices">
+          @for (notice of skipped(); track notice.goalId) {
+            <li class="gef-alert-warning space-y-2" [attr.data-testid]="'skipped-notice-' + notice.goalId">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
+                  <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
+                  <span class="min-w-0 break-words">{{ skippedText(notice) }}</span>
+                </p>
+                <button
+                  type="button"
+                  class="gef-btn-sm ml-auto shrink-0"
+                  [attr.data-testid]="'skipped-dismiss-' + notice.goalId"
+                  [attr.aria-label]="'Descartar aviso de aporte pulado da meta ' + notice.goalName"
+                  [attr.aria-busy]="dismissingId() === notice.goalId"
+                  [disabled]="dismissingId() !== null"
+                  (click)="dismissSkipped(notice)"
+                >
+                  {{ dismissingId() === notice.goalId ? 'Descartando…' : 'Descartar' }}
+                </button>
+              </div>
+              @if (dismissError()?.goalId === notice.goalId) {
+                <p class="text-caption text-gefinc-danger" role="alert">{{ dismissError()!.text }}</p>
+              }
+            </li>
+          }
+        </ul>
+      }
 
       <div class="gef-seg-track sm:max-w-md" role="group" aria-label="Filtrar metas por situação">
         @for (tab of statusTabs; track tab.value) {
@@ -342,6 +361,16 @@ function fieldFeedback(
                   </div>
                 </div>
 
+                @if (goal.autoContribution) {
+                  <gef-auto-contribution-card
+                    [goal]="goal"
+                    [busy]="togglingAutoId() !== null"
+                    (toggled)="toggleAuto(goal)"
+                    (edit)="openAuto(goal)"
+                    (remove)="askRemoveAuto(goal)"
+                  />
+                }
+
                 <div class="mt-auto flex flex-wrap items-center gap-2 pt-1">
                   @if (goal.status === 'ACTIVE') {
                     <button
@@ -363,6 +392,17 @@ function fieldFeedback(
                   >
                     Histórico
                   </button>
+                  @if (goal.status === 'ACTIVE' && !goal.autoContribution) {
+                    <button
+                      type="button"
+                      class="gef-btn-sm shrink-0"
+                      [attr.data-testid]="'auto-setup-' + goal.id"
+                      [attr.aria-label]="'Ligar automático na meta ' + goal.name"
+                      (click)="openAuto(goal)"
+                    >
+                      Ligar automático
+                    </button>
+                  }
                 </div>
               </li>
             }
@@ -537,7 +577,7 @@ function fieldFeedback(
           }
 
           <div>
-            @if (accountOptions().length === 0) {
+            @if (contributionAccountOptions().length === 0) {
               <p class="gef-alert-warning flex items-start gap-2" role="note" data-testid="no-accounts">
                 <gef-icon class="mt-0.5 shrink-0" name="alert" [size]="18" />
                 <span>Cadastre uma conta bancária ou em dinheiro ativa para aportar ou resgatar.</span>
@@ -546,7 +586,7 @@ function fieldFeedback(
               <gef-select
                 [label]="contributionMode() === 'deposit' ? 'Aportar da conta' : 'Resgatar para a conta'"
                 formControlName="accountId"
-                [options]="accountOptions()"
+                [options]="contributionAccountOptions()"
                 [invalid]="!!contributionFieldError('accountId')"
                 [describedBy]="contributionFieldError('accountId') ? 'contrib-account-error' : 'contrib-account-hint'"
               />
@@ -554,7 +594,10 @@ function fieldFeedback(
                 <p class="gef-field-error" id="contrib-account-error" data-testid="error-accountId">{{ text }}</p>
               }
               <p class="mt-1 text-caption text-gefinc-muted" id="contrib-account-hint" data-testid="contribution-account-hint">
-                @if (contributionMode() === 'deposit') {
+                @if (lockedDestination()) {
+                  Destino fixo: esta meta tem aporte automático (ligado ou pausado) nesta conta, então todo resgate vai
+                  para ela, inclusive o que veio de outras contas. Para escolher outra, remova o aporte automático.
+                } @else if (contributionMode() === 'deposit') {
                   O valor sai da conta escolhida e fica guardado na meta. Não cria despesa nem transferência.
                 } @else {
                   O valor sai da meta e entra na conta escolhida. Não cria receita nem transferência.
@@ -585,7 +628,7 @@ function fieldFeedback(
 
           <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" class="gef-btn-secondary w-full sm:w-auto" [disabled]="savingContribution()" (click)="closeContribute()">Cancelar</button>
-            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingContribution() || accountOptions().length === 0">
+            <button type="submit" class="gef-btn-primary sm:w-auto" [disabled]="savingContribution() || contributionAccountOptions().length === 0">
               {{ savingContribution() ? 'Registrando…' : contributionMode() === 'deposit' ? 'Registrar aporte' : 'Registrar resgate' }}
             </button>
           </div>
@@ -682,6 +725,35 @@ function fieldFeedback(
         <p class="text-gefinc-muted">Aportes e resgates não podem ser editados: para corrigir, exclua e registre de novo.</p>
       }
     </gef-confirm-dialog>
+
+    <gef-auto-contribution-sheet
+      (saved)="onAutoSaved($event)"
+      (stale)="reloadStale()"
+      (gone)="reloadAfterNotFound($event)"
+      (accountUnavailable)="reloadGoalsAndAccounts()"
+    />
+
+    <gef-confirm-dialog
+      [open]="removingAuto() !== null"
+      heading="Remover aporte automático?"
+      confirmLabel="Remover automático"
+      busyLabel="Removendo…"
+      tone="danger"
+      [busy]="removingAutoBusy()"
+      [error]="removeAutoError()"
+      (confirmed)="confirmRemoveAuto()"
+      (cancelled)="closeRemoveAuto()"
+    >
+      @if (removingAuto(); as g) {
+        <p>
+          Nenhum novo aporte automático será feito na meta "{{ g.name }}" e o destino do resgate volta a ser livre. Os
+          aportes já feitos continuam na meta.
+        </p>
+        @if (g.status === 'ACTIVE') {
+          <p class="text-gefinc-muted">Para só suspender os aportes, use Pausar.</p>
+        }
+      }
+    </gef-confirm-dialog>
   `,
 })
 export class GoalsPage {
@@ -706,6 +778,11 @@ export class GoalsPage {
   protected readonly loadOffline = signal(false);
   protected readonly staleAt = signal<Date | null>(null);
   protected readonly message = signal<string | null>(null);
+
+  /** Fora de `summary`: o aviso não some enquanto a troca de aba carrega. */
+  protected readonly skipped = signal<readonly GoalSkippedContribution[]>([]);
+  protected readonly dismissingId = signal<number | null>(null);
+  protected readonly dismissError = signal<{ goalId: number; text: string } | null>(null);
 
   protected readonly eligibleAccounts = computed(() =>
     this.refs.accounts().filter((a) => a.active && holdsBalance(a)),
@@ -741,6 +818,8 @@ export class GoalsPage {
   private readonly contributionServerErrors = signal<Record<string, string>>({});
   /** Chave de idempotência da tentativa: reutilizada no reenvio do mesmo corpo, nova quando algo muda. */
   private attempt: { key: string; fingerprint: string } | null = null;
+  /** Recusa por dados mudados em outro aparelho: o formulário aberto se atualiza quando a lista chegar. */
+  private pendingResync: { goalId: number; reason: string } | null = null;
   protected readonly contributionForm = this.fb.nonNullable.group({
     amount: ['', [positiveAmount]],
     accountId: ['', [Validators.required]],
@@ -786,6 +865,32 @@ export class GoalsPage {
   protected readonly deleteEntryError = signal<string | null>(null);
   /** Chave de idempotência da exclusão: reutilizada no reenvio, nova quando a recusa foi definitiva. */
   private entryAttempt: { key: string; fingerprint: string } | null = null;
+
+  // Aporte automático
+  private readonly autoSheet = viewChild.required(AutoContributionSheet);
+  protected readonly togglingAutoId = signal<number | null>(null);
+  protected readonly removingAuto = signal<Goal | null>(null);
+  protected readonly removingAutoBusy = signal(false);
+  protected readonly removeAutoError = signal<string | null>(null);
+
+  /** Conta obrigatória do resgate: a do automático (ligado ou pausado), enquanto ela puder ser usada. */
+  protected readonly lockedDestination = computed(() => {
+    const auto = this.contributeGoal()?.autoContribution;
+    if (this.contributionMode() !== 'withdraw' || !auto?.accountId) {
+      return null;
+    }
+    return auto.status === 'ACTIVE' || auto.status === 'PAUSED' ? auto : null;
+  });
+
+  /** A conta obrigatória aparece mesmo que a lista local ainda não a tenha. */
+  protected readonly contributionAccountOptions = computed<SelectOption[]>(() => {
+    const options = this.accountOptions();
+    const locked = this.lockedDestination();
+    if (!locked || options.some((o) => o.value === String(locked.accountId))) {
+      return options;
+    }
+    return [...options, { value: String(locked.accountId), label: locked.accountName ?? 'Conta do aporte automático' }];
+  });
 
   /** Só a resposta da carga mais recente vale (troca rápida de aba ou de meta). */
   private loadSeq = 0;
@@ -845,8 +950,10 @@ export class GoalsPage {
           return;
         }
         this.summary.set(res);
+        this.skipped.set(res.skippedContributions ?? []);
         this.staleAt.set(this.freshness());
         this.loading.set(false);
+        this.resyncContribution(res.items);
       },
       error: (err) => {
         if (seq !== this.loadSeq) {
@@ -857,6 +964,56 @@ export class GoalsPage {
         this.loadOffline.set(isOfflineProblem(problem));
         this.loading.set(false);
       },
+    });
+  }
+
+  protected skippedText({ goalName, count, lastDate }: GoalSkippedContribution): string {
+    const [year, month, day] = lastDate.split('-');
+    // O aviso fica até ser descartado: de um ano anterior, só dia e mês confundiriam.
+    const date = serverTodayIso().startsWith(year) ? `${day}/${month}` : isoToBR(lastDate);
+    return count > 1
+      ? `Aporte automático de ${goalName}: ${count} aportes pulados por falta de saldo, o mais recente em ${date}.`
+      : `Aporte automático de ${goalName} não aconteceu por falta de saldo em ${date}.`;
+  }
+
+  protected dismissSkipped(notice: GoalSkippedContribution): void {
+    const { goalId, lastDate } = notice;
+    if (this.dismissingId() !== null) {
+      return;
+    }
+    this.message.set(null);
+    this.dismissError.set(null);
+    this.dismissingId.set(goalId);
+    this.api.dismissSkippedContributions(goalId, lastDate).subscribe({
+      next: () => {
+        this.dismissingId.set(null);
+        const index = this.skipped().findIndex((n) => n.goalId === goalId);
+        this.skipped.update((list) => list.filter((n) => n.goalId !== goalId));
+        // O botão some com o aviso: o foco vai para o aviso vizinho ou, sem nenhum, para a aba atual.
+        const neighbour = this.skipped()[index] ?? this.skipped()[index - 1];
+        this.focusWhenRendered(
+          neighbour ? `[data-testid="skipped-dismiss-${neighbour.goalId}"]` : CURRENT_TAB,
+        );
+        this.notices.toast('Aviso descartado.');
+        this.load();
+      },
+      error: (err) => {
+        this.dismissingId.set(null);
+        const problem = toProblem(err);
+        if (problem.status === 404) {
+          this.reloadAfterNotFound(problem);
+          this.focusWhenRendered(CURRENT_TAB);
+          return;
+        }
+        this.dismissError.set({ goalId, text: messageFor(problem) });
+        this.focusWhenRendered(`[data-testid="skipped-dismiss-${goalId}"]`);
+      },
+    });
+  }
+
+  private focusWhenRendered(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
     });
   }
 
@@ -1045,6 +1202,11 @@ export class GoalsPage {
           this.reloadStale();
           return;
         }
+        if (problem.status === 404) {
+          this.closeForm();
+          this.reloadAfterNotFound(problem);
+          return;
+        }
         this.showGoalProblem(problem);
       },
     });
@@ -1058,8 +1220,19 @@ export class GoalsPage {
   }
 
   /** Versão desatualizada: repetir o envio falharia sempre; a lista volta atualizada. */
-  private reloadStale(): void {
+  protected reloadStale(): void {
     this.message.set('Esta meta foi alterada em outro dispositivo. Recarregamos a lista com a versão atual; tente de novo.');
+    this.load();
+  }
+
+  /** Meta ou conta excluída em outro aparelho: contas e metas voltam atualizadas. */
+  protected reloadAfterNotFound(problem: ApiProblem): void {
+    this.message.set(`${messageFor(problem)} Recarregamos a lista.`);
+    this.reloadGoalsAndAccounts();
+  }
+
+  protected reloadGoalsAndAccounts(): void {
+    this.refs.refresh();
     this.load();
   }
 
@@ -1074,6 +1247,10 @@ export class GoalsPage {
         const problem = toProblem(err);
         if (problem.code === ERROR_CODES.staleVersion) {
           this.reloadStale();
+          return;
+        }
+        if (problem.status === 404) {
+          this.reloadAfterNotFound(problem);
           return;
         }
         this.message.set(messageFor(problem));
@@ -1145,6 +1322,7 @@ export class GoalsPage {
     this.contributionError.set(null);
     this.contributionServerErrors.set({});
     this.contributionDay.set(todayIso());
+    this.contributionForm.controls.accountId.enable();
     this.contributionForm.reset({ amount: '', accountId: '', note: '' });
   }
 
@@ -1152,16 +1330,24 @@ export class GoalsPage {
     if (this.savingContribution()) {
       return;
     }
+    this.pendingResync = null;
     this.contributeGoal.set(null);
     this.contributionError.set(null);
   }
 
   protected selectContributionMode(mode: 'deposit' | 'withdraw'): void {
+    const account = this.contributionForm.controls.accountId;
     if (mode !== this.contributionMode()) {
       // A conta de quem dá o dinheiro não é a de quem recebe: a escolha anterior não vale para o outro sentido.
-      this.contributionForm.controls.accountId.reset('');
+      account.enable();
+      account.reset('');
     }
     this.contributionMode.set(mode);
+    const locked = this.lockedDestination();
+    if (locked) {
+      account.setValue(String(locked.accountId));
+      account.disable();
+    }
     this.contributionError.set(null);
     this.contributionServerErrors.set({});
   }
@@ -1189,7 +1375,8 @@ export class GoalsPage {
       return server;
     }
     const control = this.contributionForm.controls[field];
-    if (!control.touched || control.valid) {
+    // Campo desabilitado (destino fixo) não é "válido" para o Angular, mas também não tem erro.
+    if (control.disabled || !control.touched || control.valid) {
       return null;
     }
     if (field === 'amount') {
@@ -1252,8 +1439,39 @@ export class GoalsPage {
         const feedback = fieldFeedback(problem, ['amount', 'accountId', 'note']);
         this.contributionServerErrors.set(feedback.fields);
         this.contributionError.set(feedback.message);
+        // A conta, a meta ou o destino do automático mudou em outro aparelho: sem recarregar, o destino do
+        // resgate segue travado.
+        const refusedDestination = mode === 'withdraw' ? problem.fieldErrors['accountId'] : undefined;
+        if (refusedDestination || problem.code === ERROR_CODES.accountInactive || problem.status === 404) {
+          this.pendingResync = { goalId: goal.id, reason: refusedDestination ?? messageFor(problem) };
+          this.reloadGoalsAndAccounts();
+        }
       },
     });
+  }
+
+  /** Troca a meta do formulário pela recém-carregada e refaz a escolha da conta, que foi recusada. */
+  private resyncContribution(items: Goal[]): void {
+    const pending = this.pendingResync;
+    if (!pending) {
+      return;
+    }
+    this.pendingResync = null;
+    if (this.contributeGoal()?.id !== pending.goalId) {
+      return;
+    }
+    const fresh = items.find((g) => g.id === pending.goalId);
+    if (!fresh) {
+      this.contributeGoal.set(null);
+      this.message.set(`${pending.reason} Recarregamos a lista.`);
+      return;
+    }
+    this.contributeGoal.set(fresh);
+    const account = this.contributionForm.controls.accountId;
+    account.enable();
+    account.reset('');
+    this.selectContributionMode(this.contributionMode());
+    this.contributionError.set(pending.reason);
   }
 
   /**
@@ -1274,6 +1492,114 @@ export class GoalsPage {
     const account = this.refs.accounts().find((a) => a.id === accountId);
     const where = subject === 'GOAL' ? 'na meta' : account ? `na conta ${account.name}` : 'na conta';
     return `Saldo insuficiente ${where}: há ${formatBRL(available)} e são necessários ${formatBRL(required)}.`;
+  }
+
+  // Aporte automático
+
+  protected openAuto(goal: Goal): void {
+    this.message.set(null);
+    this.autoSheet().open(goal);
+  }
+
+  protected onAutoSaved(goal: Goal): void {
+    // O botão "Ligar automático" deixa de existir depois de salvar: o foco vai para o "Editar" do cartão.
+    this.applyGoal(goal, autoSavedMessage(goal), `auto-edit-${goal.id}`);
+  }
+
+  /** Pausar e retomar reenviam a agenda gravada, mudando só se está ligada. */
+  protected toggleAuto(goal: Goal): void {
+    const auto = goal.autoContribution;
+    if (!auto?.accountId || this.togglingAutoId() !== null) {
+      return;
+    }
+    this.message.set(null);
+    this.togglingAutoId.set(goal.id);
+    this.api
+      .saveAutoContribution(goal.id, {
+        accountId: auto.accountId,
+        amount: auto.amount,
+        frequency: auto.frequency,
+        startDate: auto.startDate,
+        active: !auto.active,
+        version: auto.version,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.togglingAutoId.set(null);
+          // Pausado com a conta inativa não há "Retomar": o foco vai para o "Editar" do cartão.
+          const next = updated.autoContribution;
+          const action = next?.status === 'ACCOUNT_INACTIVE' && !next.active ? 'edit' : 'toggle';
+          this.applyGoal(updated, autoSavedMessage(updated), `auto-${action}-${goal.id}`);
+        },
+        error: (err) => {
+          this.togglingAutoId.set(null);
+          const problem = toProblem(err);
+          if (problem.code === ERROR_CODES.staleVersion) {
+            this.reloadStale();
+            return;
+          }
+          if (problem.status === 404) {
+            this.reloadAfterNotFound(problem);
+            return;
+          }
+          this.message.set(messageFor(problem));
+          if (problem.code === ERROR_CODES.accountInactive) {
+            this.reloadGoalsAndAccounts();
+          }
+        },
+      });
+  }
+
+  protected askRemoveAuto(goal: Goal): void {
+    this.message.set(null);
+    this.removeAutoError.set(null);
+    this.removingAuto.set(goal);
+  }
+
+  protected closeRemoveAuto(): void {
+    if (this.removingAutoBusy()) {
+      return;
+    }
+    this.removingAuto.set(null);
+    this.removeAutoError.set(null);
+  }
+
+  protected confirmRemoveAuto(): void {
+    const goal = this.removingAuto();
+    if (!goal || this.removingAutoBusy()) {
+      return;
+    }
+    this.removingAutoBusy.set(true);
+    this.removeAutoError.set(null);
+    const removed = (toast: string) => {
+      this.removingAutoBusy.set(false);
+      this.removingAuto.set(null);
+      const focus = goal.status === 'ACTIVE' ? `auto-setup-${goal.id}` : `history-goal-${goal.id}`;
+      this.applyGoal({ ...goal, autoContribution: undefined }, toast, focus);
+    };
+    this.api.removeAutoContribution(goal.id).subscribe({
+      next: () => removed('Aporte automático removido.'),
+      error: (err) => {
+        const problem = toProblem(err);
+        if (problem.status === 404) {
+          removed('O aporte automático já havia sido removido.');
+          return;
+        }
+        this.removingAutoBusy.set(false);
+        this.removeAutoError.set(messageFor(problem));
+      },
+    });
+  }
+
+  /**
+   * Mostra já a meta atualizada, leva o foco ao controle que sobrou no cartão e recarrega a lista (um aporte
+   * feito ao salvar muda os totais).
+   */
+  private applyGoal(goal: Goal, toast: string, focusTestId: string): void {
+    this.summary.update((s) => s && { ...s, items: s.items.map((g) => (g.id === goal.id ? goal : g)) });
+    this.notices.toast(toast);
+    this.focusWhenRendered(`[data-testid="${focusTestId}"]`);
+    this.load();
   }
 
   /** Atalho do aviso de resgate: fecha o formulário e abre o histórico, onde o registro pode ser excluído. */

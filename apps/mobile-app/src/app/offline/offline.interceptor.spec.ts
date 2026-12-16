@@ -630,6 +630,47 @@ describe('offlineInterceptor', () => {
       backend.verify();
       expect(queue.enqueue).not.toHaveBeenCalled();
     });
+
+    it('ligar, pausar e remover o aporte automático vão direto ao servidor com conexão', () => {
+      http.put(`${API}/goals/10/auto-contribution`, { accountId: 1 }).subscribe();
+      backend.expectOne((r) => r.method === 'PUT' && r.url === `${API}/goals/10/auto-contribution`).flush({ id: 10 });
+
+      http.delete(`${API}/goals/10/auto-contribution`).subscribe();
+      backend
+        .expectOne((r) => r.method === 'DELETE' && r.url === `${API}/goals/10/auto-contribution`)
+        .flush(null, { status: 204, statusText: 'No Content' });
+
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('sem conexão, ligar, pausar e remover o aporte automático são recusados e não entram na fila', async () => {
+      online.set(false);
+
+      for (const call of [
+        () => http.put(`${API}/goals/10/auto-contribution`, { accountId: 1, active: false }),
+        () => http.delete(`${API}/goals/10/auto-contribution`),
+      ]) {
+        const error = await new Promise<{ error: { code: string } }>((resolve) => call().subscribe({ error: resolve }));
+        expect(error.error.code).toBe('OFFLINE_REQUIRES_CONNECTION');
+      }
+      backend.verify();
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('descartar o aviso de aporte pulado vai direto ao servidor com conexão; sem ela é recusado, sem fila', async () => {
+      const url = `${API}/goals/10/skipped-contributions/dismiss`;
+      http.post(url, { through: '2026-12-01' }).subscribe();
+      backend.expectOne(url).flush(null, { status: 204, statusText: 'No Content' });
+
+      online.set(false);
+      const error = await new Promise<{ error: { code: string } }>((resolve) =>
+        http.post(url, { through: '2026-12-01' }).subscribe({ error: resolve }),
+      );
+
+      expect(error.error.code).toBe('OFFLINE_REQUIRES_CONNECTION');
+      backend.verify();
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
   });
 
   describe('editar e excluir (fase B)', () => {

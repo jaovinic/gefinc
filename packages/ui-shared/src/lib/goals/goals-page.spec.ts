@@ -1,9 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
-import type { Account, Goal, GoalContribution, GoalsSummary } from '@gefinc/core-models';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import type { Account, Goal, GoalAutoContribution, GoalContribution, GoalsSummary } from '@gefinc/core-models';
+import { isoToBR } from '@gefinc/utils';
 import { API_BASE_URL, NoticeService } from '../api';
+import { AutoContributionSheet } from './auto-contribution-sheet';
 import { GoalsPage } from './goals-page';
+import { serverTodayIso } from './server-today';
 
 const BASE = 'http://api.test';
 
@@ -1101,6 +1105,1063 @@ describe('GoalsPage', () => {
       expect(page.deletingGoal()).not.toBeNull();
       expect(el.querySelector('[data-testid="confirm-error"]')?.textContent).toContain('R$ 300,00');
       expect(el.querySelector('[data-testid="confirm-error"]')?.textContent).toContain('Resgate');
+    });
+  });
+
+  describe('aporte automático', () => {
+    const TODAY = serverTodayIso();
+    const PAST = '2020-01-10';
+    const FUTURE = '2099-01-10';
+    const AUTO_URL = `${BASE}/goals/10/auto-contribution`;
+    const LIST = `${BASE}/goals?status=ACTIVE`;
+
+    const SCHEDULE: GoalAutoContribution = {
+      accountId: 1,
+      accountName: 'Conta Principal',
+      amount: '10.00',
+      frequency: 'DAILY',
+      startDate: PAST,
+      active: true,
+      status: 'ACTIVE',
+      nextOccurrence: FUTURE,
+      version: 3,
+    };
+
+    const withAuto = (auto: Partial<GoalAutoContribution> = {}, goal: Partial<Goal> = {}): Goal => ({
+      ...ACTIVE_GOAL,
+      ...goal,
+      autoContribution: { ...SCHEDULE, ...auto },
+    });
+
+    const summaryOf = (goal: Goal): GoalsSummary => ({ ...SUMMARY, items: [goal] });
+
+    function open(goal: Goal = ACTIVE_GOAL) {
+      const fixture = TestBed.createComponent(GoalsPage);
+      fixture.detectChanges();
+      http.expectOne(`${BASE}/accounts?includeInactive=true`).flush(ACCOUNTS);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush(summaryOf(goal));
+      fixture.detectChanges();
+      return {
+        fixture,
+        el: fixture.nativeElement as HTMLElement,
+        page: fixture.componentInstance as unknown as Page,
+      };
+    }
+
+    type SheetInternals = {
+      form: {
+        patchValue: (v: Record<string, unknown>) => void;
+        getRawValue: () => Record<string, unknown>;
+        invalid: boolean;
+      };
+      accountOptions: () => { value: string | number; label: string }[];
+    };
+
+    const sheetOf = (fixture: ComponentFixture<GoalsPage>) =>
+      fixture.debugElement.query(By.directive(AutoContributionSheet)).componentInstance as unknown as SheetInternals;
+
+    const byId = <T extends HTMLElement = HTMLElement>(el: HTMLElement, id: string) =>
+      el.querySelector<T>(`[data-testid="${id}"]`);
+
+    function click(fixture: ComponentFixture<GoalsPage>, id: string): void {
+      const button = byId(fixture.nativeElement, id);
+      expect(button).not.toBeNull();
+      button?.click();
+      fixture.detectChanges();
+    }
+
+    function submit(fixture: ComponentFixture<GoalsPage>): void {
+      click(fixture, 'auto-save');
+    }
+
+    const startInput = (el: HTMLElement) => el.querySelector('#auto-start-date') as HTMLInputElement;
+
+    function typeStartDate(fixture: ComponentFixture<GoalsPage>, text: string): void {
+      const input = startInput(fixture.nativeElement);
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+    }
+
+    /** Responde o envio com a meta devolvida e a recarga da lista. */
+    function respond(fixture: ComponentFixture<GoalsPage>, goal: Goal): void {
+      http.expectOne(AUTO_URL).flush(goal);
+      http.expectOne(LIST).flush(summaryOf(goal));
+      fixture.detectChanges();
+    }
+
+    const lastToast = () => TestBed.inject(NoticeService).toasts().at(-1)?.message ?? '';
+
+    it('sem agenda (inclusive em cópia local antiga) oferece ligar e não mostra o bloco', () => {
+      const { el } = open();
+      expect(byId(el, 'auto-card-10')).toBeNull();
+      const button = byId(el, 'auto-setup-10') as HTMLElement;
+      expect(button.textContent).toContain('Ligar automático');
+      expect(button.getAttribute('aria-label')).toContain('Ligar automático');
+      expect(button.getAttribute('aria-label')).toContain('Reserva de Emergência');
+    });
+
+    it('cria com a conta PF ou PJ, sem versão, e informa o próximo aporte', () => {
+      const { fixture, el } = open();
+      click(fixture, 'auto-setup-10');
+      const sheet = sheetOf(fixture);
+      expect(sheet.accountOptions().map((o) => o.label)).toEqual([
+        'Conta Principal · PF',
+        'Caixinha CDB · PF (Fora do Saldo Geral)',
+      ]);
+      expect(startInput(el).value).toBe(isoToBR(TODAY));
+
+      sheet.form.patchValue({ amount: '10.00', frequency: 'BIWEEKLY', accountId: '1' });
+      submit(fixture);
+
+      const req = http.expectOne(AUTO_URL);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ accountId: 1, amount: '10.00', frequency: 'BIWEEKLY', startDate: TODAY, active: true });
+      const saved = withAuto({ frequency: 'BIWEEKLY', startDate: TODAY, nextOccurrence: FUTURE, version: 0 });
+      req.flush(saved);
+      http.expectOne(LIST).flush(summaryOf(saved));
+      fixture.detectChanges();
+
+      expect(lastToast()).toBe(`Aporte automático salvo. Próximo aporte: ${isoToBR(FUTURE)}.`);
+      expect(el.querySelector('[role="dialog"][aria-label^="Aporte automático"]')).toBeNull();
+      expect(byId(el, 'auto-card-10')?.textContent).toContain('A cada 15 dias');
+      expect(byId(el, 'auto-setup-10')).toBeNull();
+      // O botão que abriu o formulário saiu da tela: o foco vai para o cartão do automático.
+      expect(document.activeElement).toBe(byId(el, 'auto-edit-10'));
+    });
+
+    it('não envia sem valor, frequência, data e conta', () => {
+      const { fixture, el } = open();
+      click(fixture, 'auto-setup-10');
+      sheetOf(fixture).form.patchValue({ startDate: '' });
+      typeStartDate(fixture, '');
+      submit(fixture);
+      expect(byId(el, 'auto-error-amount')).not.toBeNull();
+      expect(byId(el, 'auto-error-accountId')).not.toBeNull();
+      expect(byId(el, 'auto-error-startDate')?.textContent).toContain('Informe a data de início');
+      http.expectNone(AUTO_URL);
+    });
+
+    it.each([
+      [{ date: TODAY, result: 'EXECUTED' as const }, 'O aporte de hoje já foi feito.'],
+      [{ date: TODAY, result: 'INSUFFICIENT_BALANCE' as const }, 'Sem saldo hoje: tentaremos de hora em hora até o fim do dia.'],
+    ])('depois de salvar não afirma que aportou agora (%j)', (lastRun, expected) => {
+      const { fixture } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      submit(fixture);
+      const nextOccurrence = lastRun.result === 'EXECUTED' ? FUTURE : TODAY;
+      respond(fixture, withAuto({ lastRun, nextOccurrence, version: 4 }));
+      expect(lastToast()).toBe(`Aporte automático salvo. ${expected}`);
+      expect(lastToast()).not.toContain('agora');
+    });
+
+    it('edita mantendo o início já passado e envia a versão', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      expect(startInput(el).value).toBe(isoToBR(PAST));
+      expect(sheetOf(fixture).form.invalid).toBe(false);
+
+      sheetOf(fixture).form.patchValue({ amount: '25.00' });
+      submit(fixture);
+      const req = http.expectOne(AUTO_URL);
+      expect(req.request.body).toEqual({ accountId: 1, amount: '25.00', frequency: 'DAILY', startDate: PAST, active: true, version: 3 });
+      req.flush(withAuto({ amount: '25.00', version: 4 }));
+      http.expectOne(LIST).flush(summaryOf(withAuto({ amount: '25.00', version: 4 })));
+    });
+
+    it('recusa na tela um novo início no passado diferente do gravado', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      typeStartDate(fixture, '11/01/2020');
+      submit(fixture);
+      expect(byId(el, 'auto-error-startDate')?.textContent).toContain('hoje ou uma data futura');
+      http.expectNone(AUTO_URL);
+
+      typeStartDate(fixture, '09/01/2020');
+      expect(el.textContent).toContain('Escolha hoje ou uma data futura (ou mantenha 10/01/2020).');
+      expect(el.textContent).not.toContain('não pode ser anterior');
+      submit(fixture);
+      http.expectNone(AUTO_URL);
+    });
+
+    it('data inválida, fechar e reabrir não trava o formulário', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      typeStartDate(fixture, '99/99/9999');
+      expect(sheetOf(fixture).form.invalid).toBe(true);
+      click(fixture, 'auto-cancel');
+      expect(el.querySelector('#auto-start-date')).toBeNull();
+
+      click(fixture, 'auto-edit-10');
+      expect(startInput(el).value).toBe(isoToBR(PAST));
+      expect(sheetOf(fixture).form.invalid).toBe(false);
+      submit(fixture);
+      respond(fixture, withAuto({ version: 4 }));
+    });
+
+    it('mostra os erros do servidor no campo (início e conta inativa)', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      submit(fixture);
+      http.expectOne(AUTO_URL).flush(
+        ...problem(422, { detail: 'Há campos inválidos.', errors: [{ field: 'startDate', message: 'Escolha hoje ou depois.' }] }),
+      );
+      fixture.detectChanges();
+      expect(byId(el, 'auto-error-startDate')?.textContent).toContain('Escolha hoje ou depois.');
+
+      sheetOf(fixture).form.patchValue({ startDate: FUTURE });
+      submit(fixture);
+      http.expectOne(AUTO_URL).flush(...problem(422, { code: 'ACCOUNT_INACTIVE', detail: 'A conta Conta Principal está inativa.' }));
+      flushReload(fixture, summaryOf(withAuto()));
+      expect(byId(el, 'auto-error-accountId')?.textContent).toContain('está inativa');
+    });
+
+    it('sem conexão mostra que precisa de conexão e mantém o formulário aberto', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      submit(fixture);
+      http.expectOne(AUTO_URL).flush(...problem(503, { code: 'OFFLINE_REQUIRES_CONNECTION' }));
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Esta ação precisa de conexão');
+      expect(el.querySelector('#auto-start-date')).not.toBeNull();
+    });
+
+    it('com versão desatualizada fecha, avisa e recarrega', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-edit-10');
+      submit(fixture);
+      http.expectOne(AUTO_URL).flush(...problem(409, { code: 'STALE_VERSION' }));
+      http.expectOne(LIST).flush(summaryOf(withAuto({ version: 9 })));
+      fixture.detectChanges();
+      expect(el.querySelector('#auto-start-date')).toBeNull();
+      expect(el.textContent).toContain('alterada em outro dispositivo');
+    });
+
+    it('pausar reenvia os mesmos dados desligados e retomar religa', () => {
+      const { fixture, el } = open(withAuto());
+      expect(byId(el, 'auto-toggle-10')?.textContent).toContain('Pausar');
+      click(fixture, 'auto-toggle-10');
+
+      const pause = http.expectOne(AUTO_URL);
+      expect(pause.request.method).toBe('PUT');
+      expect(pause.request.body).toEqual({ accountId: 1, amount: '10.00', frequency: 'DAILY', startDate: PAST, active: false, version: 3 });
+      const paused = withAuto({ active: false, status: 'PAUSED', nextOccurrence: undefined, version: 4 });
+      pause.flush(paused);
+      http.expectOne(LIST).flush(summaryOf(paused));
+      fixture.detectChanges();
+      expect(lastToast()).toBe('Aporte automático pausado.');
+      expect(byId(el, 'auto-toggle-10')?.textContent).toContain('Retomar');
+      expect(document.activeElement).toBe(byId(el, 'auto-toggle-10'));
+
+      click(fixture, 'auto-toggle-10');
+      const resume = http.expectOne(AUTO_URL);
+      expect(resume.request.body).toMatchObject({ active: true, version: 4, startDate: PAST });
+      resume.flush(withAuto({ version: 5 }));
+      http.expectOne(LIST).flush(summaryOf(withAuto({ version: 5 })));
+    });
+
+    it('pausar com versão desatualizada recarrega; outra recusa vira mensagem', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-toggle-10');
+      http.expectOne(AUTO_URL).flush(...problem(409, { code: 'STALE_VERSION' }));
+      http.expectOne(LIST).flush(summaryOf(withAuto()));
+      fixture.detectChanges();
+      expect(el.textContent).toContain('alterada em outro dispositivo');
+
+      click(fixture, 'auto-toggle-10');
+      http.expectOne(AUTO_URL).flush(...problem(503, { code: 'OFFLINE_REQUIRES_CONNECTION' }));
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Esta ação precisa de conexão');
+    });
+
+    it('remover é outra ação: confirma explicando que o resgate fica livre', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-remove-10');
+      const dialog = el.querySelector('[role="alertdialog"]') as HTMLElement;
+      expect(dialog.textContent).toContain('Remover aporte automático?');
+      expect(dialog.textContent).toContain('resgate volta a ser livre');
+      http.expectNone(AUTO_URL);
+
+      click(fixture, 'confirm-confirm');
+      const req = http.expectOne(AUTO_URL);
+      expect(req.request.method).toBe('DELETE');
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne(LIST).flush(summaryOf(ACTIVE_GOAL));
+      fixture.detectChanges();
+
+      expect(lastToast()).toBe('Aporte automático removido.');
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(byId(el, 'auto-card-10')).toBeNull();
+      expect(document.activeElement).toBe(byId(el, 'auto-setup-10'));
+    });
+
+    it('404 ao remover é tratado como já removido', () => {
+      const { fixture, el } = open(withAuto());
+      click(fixture, 'auto-remove-10');
+      click(fixture, 'confirm-confirm');
+      http.expectOne(AUTO_URL).flush(...problem(404, { code: 'NOT_FOUND' }));
+      http.expectOne(LIST).flush(summaryOf(ACTIVE_GOAL));
+      fixture.detectChanges();
+      expect(lastToast()).toBe('O aporte automático já havia sido removido.');
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    });
+
+    it('em meta concluída só permite remover', () => {
+      const done = withAuto({ active: false, status: 'PAUSED', nextOccurrence: undefined }, { status: 'COMPLETED' });
+      const { fixture, el } = open(done);
+      expect(byId(el, 'auto-toggle-10')).toBeNull();
+      expect(byId(el, 'auto-edit-10')).toBeNull();
+      expect(byId(el, 'auto-setup-10')).toBeNull();
+      expect(byId(el, 'auto-card-10')?.textContent).toContain('a meta não está ativa');
+
+      click(fixture, 'auto-remove-10');
+      click(fixture, 'confirm-confirm');
+      http.expectOne(AUTO_URL).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne(LIST).flush(summaryOf({ ...ACTIVE_GOAL, status: 'COMPLETED' }));
+      fixture.detectChanges();
+      expect(byId(el, 'auto-setup-10')).toBeNull();
+    });
+
+    it.each<[string, Partial<GoalAutoContribution>, string, string]>([
+      [
+        'sem saldo hoje',
+        { nextOccurrence: TODAY, lastRun: { date: TODAY, result: 'INSUFFICIENT_BALANCE' } },
+        'no-balance',
+        'tentaremos de hora em hora',
+      ],
+      ['pausado', { active: false, status: 'PAUSED', nextOccurrence: undefined }, 'paused', 'pausado'],
+      ['conta inativa', { status: 'ACCOUNT_INACTIVE', nextOccurrence: undefined }, 'account-inactive', 'A conta Conta Principal está inativa'],
+      [
+        'conta removida',
+        { status: 'ACCOUNT_REMOVED', accountId: undefined, accountName: undefined, nextOccurrence: undefined },
+        'account-removed',
+        'foi removida',
+      ],
+    ])('avisa com ícone e texto: %s', (_name, auto, kind, text) => {
+      const { el } = open(withAuto(auto));
+      const notices = el.querySelectorAll('[data-testid="auto-card-10"] [data-notice]');
+      expect(notices).toHaveLength(1);
+      expect(notices[0].getAttribute('data-notice')).toBe(kind);
+      expect(notices[0].textContent).toContain(text);
+      expect(notices[0].querySelector('gef-icon')).not.toBeNull();
+    });
+
+    it('o dia pulado não é repetido no cartão: o aviso fica no topo da tela, até ser descartado', () => {
+      const { el } = open(withAuto({ lastRun: { date: PAST, result: 'INSUFFICIENT_BALANCE' } }));
+      expect(el.querySelector('[data-testid="auto-card-10"] [data-notice]')).toBeNull();
+      expect(el.querySelector('[data-testid="skipped-notices"]')).toBeNull();
+    });
+
+    it('sem pendência não mostra aviso', () => {
+      const { el } = open(withAuto({ lastRun: { date: TODAY, result: 'EXECUTED' } }));
+      expect(el.querySelector('[data-notice]')).toBeNull();
+    });
+
+    it('com a conta removida não oferece pausar nem retomar, e o formulário pede outra conta', () => {
+      const gone = open(withAuto({ status: 'ACCOUNT_REMOVED', accountId: undefined, accountName: undefined }));
+      expect(byId(gone.el, 'auto-toggle-10')).toBeNull();
+      click(gone.fixture, 'auto-edit-10');
+      expect(sheetOf(gone.fixture).form.getRawValue()['accountId']).toBe('');
+    });
+
+    const ACCOUNTS_URL = `${BASE}/accounts?includeInactive=true`;
+
+    /** Responde a recarga de contas e metas pedida depois de uma recusa por dados de outro aparelho. */
+    function flushReload(fixture: ComponentFixture<GoalsPage>, summary: GoalsSummary, accounts: Account[] = ACCOUNTS): void {
+      http.expectOne(ACCOUNTS_URL).flush(accounts);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush(summary);
+      fixture.detectChanges();
+    }
+
+    const pageMessage = (el: HTMLElement) => el.textContent ?? '';
+
+    describe('conta do automático indisponível em outro aparelho', () => {
+      const trigger = (el: HTMLElement) =>
+        el.querySelector<HTMLButtonElement>('form gef-select button[aria-haspopup="dialog"]') as HTMLButtonElement;
+      const accountIdOf = (page: Page) => page.contributionForm.getRawValue().accountId;
+      const INACTIVE_ACCOUNTS = ACCOUNTS.map((a) => (a.id === 1 ? { ...a, active: false } : a));
+      const REMOVED_ACCOUNTS = ACCOUNTS.filter((a) => a.id !== 1);
+
+      it.each<[string, number, Record<string, unknown>, Partial<GoalAutoContribution>, Account[]]>([
+        [
+          '422 ACCOUNT_INACTIVE',
+          422,
+          {
+            code: 'ACCOUNT_INACTIVE',
+            detail: 'A conta selecionada está inativa.',
+            errors: [{ field: 'accountId', message: 'A conta selecionada está inativa.' }],
+          },
+          { status: 'ACCOUNT_INACTIVE', nextOccurrence: undefined },
+          INACTIVE_ACCOUNTS,
+        ],
+        [
+          '404 de conta',
+          404,
+          { code: 'NOT_FOUND', detail: 'Conta não encontrada.' },
+          { status: 'ACCOUNT_REMOVED', accountId: undefined, accountName: undefined, nextOccurrence: undefined },
+          REMOVED_ACCOUNTS,
+        ],
+      ])('resgate recusado com %s recarrega e libera o destino', (_name, status, body, auto, accounts) => {
+        const { fixture, el, page } = open(withAuto());
+        click(fixture, 'contribute-goal-10');
+        page.selectContributionMode('withdraw');
+        page.contributionForm.patchValue({ amount: '50.00' });
+        page.saveContribution();
+        http.expectOne(CONTRIBUTIONS).flush(...problem(status, body));
+        flushReload(fixture, summaryOf(withAuto(auto)), accounts);
+
+        expect(trigger(el).disabled).toBe(false);
+        expect(accountIdOf(page)).toBe('');
+        expect(el.querySelector('form .gef-alert-error')?.textContent).toContain(body['detail'] as string);
+
+        page.contributionForm.patchValue({ accountId: '2' });
+        page.saveContribution();
+        const req = http.expectOne(CONTRIBUTIONS);
+        expect(req.request.body).toEqual({ amount: '-50.00', accountId: 2 });
+        req.flush({});
+        http.expectOne(LIST).flush(summaryOf(withAuto(auto)));
+      });
+
+      it('conta do automático trocada em outro aparelho: o resgate recarrega e trava na nova', () => {
+        const { fixture, el, page } = open(withAuto());
+        click(fixture, 'contribute-goal-10');
+        page.selectContributionMode('withdraw');
+        page.contributionForm.patchValue({ amount: '50.00' });
+        page.saveContribution();
+        const reason = 'Esta meta tem aporte automático: o resgate vai para a conta Reserva.';
+        http.expectOne(CONTRIBUTIONS).flush(
+          ...problem(422, { detail: 'Há campos inválidos.', errors: [{ field: 'accountId', message: reason }] }),
+        );
+        const swapped = withAuto({ accountId: 2, accountName: 'Reserva', version: 4 });
+        flushReload(fixture, summaryOf(swapped));
+
+        expect(accountIdOf(page)).toBe('2');
+        expect(trigger(el).disabled).toBe(true);
+        expect(el.querySelector('form .gef-alert-error')?.textContent).toContain(reason);
+
+        page.saveContribution();
+        const req = http.expectOne(CONTRIBUTIONS);
+        expect(req.request.body).toEqual({ amount: '-50.00', accountId: 2 });
+        req.flush({});
+        http.expectOne(LIST).flush(summaryOf(swapped));
+      });
+
+      it('aporte recusado tira a conta indisponível da escolha', () => {
+        const { fixture, page } = open();
+        click(fixture, 'contribute-goal-10');
+        page.contributionForm.patchValue({ amount: '50.00', accountId: '1' });
+        page.saveContribution();
+        http.expectOne(CONTRIBUTIONS).flush(...problem(422, { code: 'ACCOUNT_INACTIVE', detail: 'Inativa.' }));
+        flushReload(fixture, SUMMARY, INACTIVE_ACCOUNTS);
+        expect(accountIdOf(page)).toBe('');
+      });
+
+      it('meta excluída em outro aparelho fecha o formulário e avisa', () => {
+        const { fixture, el, page } = open();
+        click(fixture, 'contribute-goal-10');
+        page.contributionForm.patchValue({ amount: '50.00', accountId: '1' });
+        page.saveContribution();
+        http.expectOne(CONTRIBUTIONS).flush(...problem(404, { code: 'NOT_FOUND', detail: 'Meta não encontrada.' }));
+        flushReload(fixture, { ...SUMMARY, items: [] });
+        expect(el.querySelector('[role="dialog"][aria-label^="Movimentar"]')).toBeNull();
+        expect(pageMessage(el)).toContain('Meta não encontrada. Recarregamos a lista.');
+      });
+
+      it('fechar antes da recarga chegar não reabre o formulário', () => {
+        const { fixture, el, page } = open();
+        click(fixture, 'contribute-goal-10');
+        page.contributionForm.patchValue({ amount: '50.00', accountId: '1' });
+        page.saveContribution();
+        http.expectOne(CONTRIBUTIONS).flush(...problem(422, { code: 'ACCOUNT_INACTIVE', detail: 'Inativa.' }));
+        page.closeContribute();
+        flushReload(fixture, SUMMARY);
+        expect(el.querySelector('[role="dialog"][aria-label^="Movimentar"]')).toBeNull();
+      });
+
+      it('retomar recusado com ACCOUNT_INACTIVE recarrega e o cartão deixa de oferecer a ação', () => {
+        const paused = withAuto({ active: false, status: 'PAUSED', nextOccurrence: undefined });
+        const { fixture, el } = open(paused);
+        click(fixture, 'auto-toggle-10');
+        http.expectOne(AUTO_URL).flush(...problem(422, { code: 'ACCOUNT_INACTIVE', detail: 'A conta selecionada está inativa.' }));
+        const inactive = withAuto({ active: false, status: 'ACCOUNT_INACTIVE', nextOccurrence: undefined });
+        flushReload(fixture, summaryOf(inactive), INACTIVE_ACCOUNTS);
+
+        expect(el.querySelector('[data-notice="account-inactive"]')).not.toBeNull();
+        expect(byId(el, 'auto-toggle-10')).toBeNull();
+        expect(pageMessage(el)).toContain('A conta selecionada está inativa.');
+      });
+    });
+
+    describe('meta ou conta não encontrada ao salvar', () => {
+      const GONE = { code: 'NOT_FOUND', detail: 'Meta não encontrada.' };
+      const EMPTY: GoalsSummary = { ...SUMMARY, items: [] };
+
+      it('salvar o automático fecha o formulário, recarrega e avisa', () => {
+        const { fixture, el } = open(withAuto());
+        click(fixture, 'auto-edit-10');
+        submit(fixture);
+        http.expectOne(AUTO_URL).flush(...problem(404, GONE));
+        flushReload(fixture, EMPTY);
+        expect(el.querySelector('#auto-start-date')).toBeNull();
+        expect(byId(el, 'auto-card-10')).toBeNull();
+        expect(pageMessage(el)).toContain('Meta não encontrada. Recarregamos a lista.');
+      });
+
+      it('pausar recarrega e avisa', () => {
+        const { fixture, el } = open(withAuto());
+        click(fixture, 'auto-toggle-10');
+        http.expectOne(AUTO_URL).flush(...problem(404, GONE));
+        flushReload(fixture, EMPTY);
+        expect(byId(el, 'auto-card-10')).toBeNull();
+        expect(pageMessage(el)).toContain('Meta não encontrada. Recarregamos a lista.');
+      });
+
+      it('salvar a edição da meta fecha o formulário, recarrega e avisa', () => {
+        const { fixture, el, page } = open();
+        page.startEdit(ACTIVE_GOAL);
+        page.saveGoal();
+        http.expectOne(`${BASE}/goals/10`).flush(...problem(404, GONE));
+        flushReload(fixture, EMPTY);
+        expect(page.formOpen()).toBe(false);
+        expect(pageMessage(el)).toContain('Meta não encontrada. Recarregamos a lista.');
+      });
+
+      it('mudar o status da meta recarrega e avisa', () => {
+        const { fixture, el, page } = open();
+        page.onMenuAction(ACTIVE_GOAL, 'archive');
+        http.expectOne(`${BASE}/goals/10`).flush(...problem(404, GONE));
+        flushReload(fixture, EMPTY);
+        expect(pageMessage(el)).toContain('Meta não encontrada. Recarregamos a lista.');
+      });
+    });
+
+    it('durante um pausar, os botões dos automáticos das outras metas ficam desabilitados', () => {
+      const other = withAuto({}, { id: 11, name: 'Viagem' });
+      const fixture = TestBed.createComponent(GoalsPage);
+      fixture.detectChanges();
+      http.expectOne(ACCOUNTS_URL).flush(ACCOUNTS);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      const both: GoalsSummary = { ...SUMMARY, activeCount: 2, items: [withAuto(), other] };
+      http.expectOne(LIST).flush(both);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const buttons = ['auto-toggle-11', 'auto-edit-11', 'auto-remove-11'];
+      const disabled = () => buttons.map((id) => byId<HTMLButtonElement>(el, id)?.disabled);
+
+      click(fixture, 'auto-toggle-10');
+      expect(disabled()).toEqual([true, true, true]);
+
+      http.expectOne(AUTO_URL).flush(withAuto({ active: false, status: 'PAUSED', version: 4 }));
+      http.expectOne(LIST).flush(both);
+      fixture.detectChanges();
+      expect(disabled()).toEqual([false, false, false]);
+    });
+
+    it('o formulário só oferece contas ativas, bancárias ou em dinheiro', () => {
+      const [base] = ACCOUNTS;
+      const fixture = TestBed.createComponent(GoalsPage);
+      fixture.detectChanges();
+      http.expectOne(ACCOUNTS_URL).flush([
+        { ...base, id: 1, name: 'Conta PF', holderType: 'PF' },
+        { ...base, id: 2, name: 'Conta PJ', holderType: 'PJ' },
+        { ...base, id: 3, name: 'Conta Encerrada', active: false },
+        { ...base, id: 4, name: 'Cartão', type: 'CREDIT_CARD' },
+        { ...base, id: 5, name: 'Crediário', type: 'STORE_CREDIT' },
+        { ...base, id: 6, name: 'Carteira', type: 'CASH' },
+      ]);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush(SUMMARY);
+      fixture.detectChanges();
+
+      click(fixture, 'auto-setup-10');
+      expect(sheetOf(fixture).accountOptions().map((o) => o.label)).toEqual([
+        'Conta PF · PF',
+        'Conta PJ · PJ',
+        'Carteira · PF',
+      ]);
+    });
+
+    describe('conta do automático inativa', () => {
+      const INACTIVE = ACCOUNTS.map((a) => (a.id === 1 ? { ...a, active: false } : a));
+      const stopped = () => withAuto({ status: 'ACCOUNT_INACTIVE', nextOccurrence: undefined });
+      const pausedInactive = () =>
+        withAuto({ active: false, status: 'ACCOUNT_INACTIVE', nextOccurrence: undefined, version: 4 });
+
+      function openWith(goal: Goal, accounts: Account[] = INACTIVE) {
+        const fixture = TestBed.createComponent(GoalsPage);
+        fixture.detectChanges();
+        http.expectOne(ACCOUNTS_URL).flush(accounts);
+        http.expectOne(`${BASE}/categories`).flush([]);
+        http.expectOne(LIST).flush(summaryOf(goal));
+        fixture.detectChanges();
+        return { fixture, el: fixture.nativeElement as HTMLElement };
+      }
+
+      const card = (el: HTMLElement) => byId(el, 'auto-card-10')?.textContent ?? '';
+      const accountTrigger = (el: HTMLElement) =>
+        el.querySelectorAll('form gef-select button[aria-haspopup="dialog"]')[1];
+
+      function setActive(fixture: ComponentFixture<GoalsPage>, active: boolean): void {
+        sheetOf(fixture).form.patchValue({ active });
+        fixture.detectChanges();
+      }
+
+      it('ligado oferece Pausar, que reenvia a mesma conta e os mesmos dados', () => {
+        const { fixture, el } = openWith(stopped());
+        expect(card(el)).toContain('Aporte automático parado');
+        expect(card(el)).toContain('volta sozinho');
+        const toggle = byId(el, 'auto-toggle-10') as HTMLElement;
+        expect(toggle.textContent).toContain('Pausar');
+        expect(toggle.getAttribute('aria-label')).toContain('Pausar aporte automático');
+
+        click(fixture, 'auto-toggle-10');
+        const req = http.expectOne(AUTO_URL);
+        expect(req.request.method).toBe('PUT');
+        expect(req.request.body).toEqual({
+          accountId: 1, amount: '10.00', frequency: 'DAILY', startDate: PAST, active: false, version: 3,
+        });
+        req.flush(pausedInactive());
+        http.expectOne(LIST).flush(summaryOf(pausedInactive()));
+        fixture.detectChanges();
+
+        expect(lastToast()).toBe('Aporte automático pausado.');
+        expect(byId(el, 'auto-toggle-10')).toBeNull();
+        expect(document.activeElement).toBe(byId(el, 'auto-edit-10'));
+      });
+
+      it('pausado diz que está pausado e com a conta inativa, sem oferecer Retomar', () => {
+        const { el } = openWith(pausedInactive());
+        expect(card(el)).toContain('Aporte automático pausado');
+        expect(card(el)).toContain('A conta Conta Principal está inativa');
+        expect(card(el)).toContain('não religa');
+        expect(byId(el, 'auto-toggle-10')).toBeNull();
+        expect(byId(el, 'auto-edit-10')).not.toBeNull();
+        expect(byId(el, 'auto-remove-10')).not.toBeNull();
+      });
+
+      it('Editar ligado mostra a conta como inativa e não envia até desligar', () => {
+        const { fixture, el } = openWith(stopped());
+        click(fixture, 'auto-edit-10');
+        expect(sheetOf(fixture).form.getRawValue()['accountId']).toBe('1');
+        expect(accountTrigger(el).textContent).toContain('(inativa)');
+        expect(byId(el, 'auto-error-accountId')?.textContent).toContain('está inativa');
+        submit(fixture);
+        http.expectNone(AUTO_URL);
+
+        setActive(fixture, false);
+        expect(byId(el, 'auto-error-accountId')).toBeNull();
+        submit(fixture);
+        const req = http.expectOne(AUTO_URL);
+        expect(req.request.body).toMatchObject({ accountId: 1, active: false, version: 3 });
+        req.flush(pausedInactive());
+        http.expectOne(LIST).flush(summaryOf(pausedInactive()));
+      });
+
+      it('Editar desligado salva direto, e religar volta a exigir conta ativa', () => {
+        const { fixture, el } = openWith(pausedInactive());
+        click(fixture, 'auto-edit-10');
+        expect(byId(el, 'auto-error-accountId')).toBeNull();
+
+        setActive(fixture, true);
+        submit(fixture);
+        http.expectNone(AUTO_URL);
+        expect(byId(el, 'auto-error-accountId')?.textContent).toContain('está inativa');
+
+        sheetOf(fixture).form.patchValue({ accountId: '2' });
+        fixture.detectChanges();
+        expect(byId(el, 'auto-error-accountId')).toBeNull();
+
+        sheetOf(fixture).form.patchValue({ accountId: '1', active: false });
+        submit(fixture);
+        const req = http.expectOne(AUTO_URL);
+        expect(req.request.body).toMatchObject({ accountId: 1, active: false, version: 4 });
+        req.flush(pausedInactive());
+        http.expectOne(LIST).flush(summaryOf(pausedInactive()));
+      });
+
+      it('sem nenhuma outra conta ativa ainda dá para salvar desligado', () => {
+        const { fixture, el } = openWith(stopped(), [INACTIVE[0]]);
+        click(fixture, 'auto-edit-10');
+        expect(byId(el, 'auto-no-accounts')).not.toBeNull();
+        expect(byId<HTMLButtonElement>(el, 'auto-save')?.disabled).toBe(false);
+        setActive(fixture, false);
+        submit(fixture);
+        http.expectOne(AUTO_URL).flush(pausedInactive());
+        http.expectOne(LIST).flush(summaryOf(pausedInactive()));
+      });
+
+      it.each([409, 422])(
+        'salvar recusado com %s ACCOUNT_INACTIVE recarrega as contas e permite salvar desligado',
+        (status) => {
+          const { fixture, el } = openWith(withAuto(), ACCOUNTS);
+          click(fixture, 'auto-edit-10');
+          submit(fixture);
+          http.expectOne(AUTO_URL).flush(
+            ...problem(status, { code: 'ACCOUNT_INACTIVE', detail: 'A conta selecionada está inativa.' }),
+          );
+          flushReload(fixture, summaryOf(stopped()), INACTIVE);
+
+          expect(accountTrigger(el).textContent).toContain('(inativa)');
+          expect(byId(el, 'auto-error-accountId')?.textContent).toContain('está inativa');
+          submit(fixture);
+          http.expectNone(AUTO_URL);
+
+          setActive(fixture, false);
+          expect(el.querySelector('form .gef-alert-error')).toBeNull();
+          submit(fixture);
+          const req = http.expectOne(AUTO_URL);
+          expect(req.request.body).toMatchObject({ accountId: 1, active: false, version: 3 });
+          req.flush(pausedInactive());
+          http.expectOne(LIST).flush(summaryOf(pausedInactive()));
+        },
+      );
+
+      it('conta recém-escolhida que ficou inativa sai da escolha depois da recarga', () => {
+        const { fixture, el } = openWith(ACTIVE_GOAL, ACCOUNTS);
+        click(fixture, 'auto-setup-10');
+        sheetOf(fixture).form.patchValue({ amount: '10.00', accountId: '1' });
+        fixture.detectChanges();
+        submit(fixture);
+        http.expectOne(AUTO_URL).flush(
+          ...problem(422, { code: 'ACCOUNT_INACTIVE', detail: 'A conta selecionada está inativa.' }),
+        );
+        flushReload(fixture, SUMMARY, INACTIVE);
+
+        expect(sheetOf(fixture).form.getRawValue()['accountId']).toBe('');
+        expect(sheetOf(fixture).accountOptions().map((o) => o.value)).not.toContain('1');
+        expect(byId(el, 'auto-error-accountId')?.textContent).toContain('está inativa');
+      });
+    });
+
+    it('conta gravada fora da lista local aparece pelo nome no formulário e é mantida ao salvar', () => {
+      const goal = withAuto({ accountId: 7, accountName: 'Conta Nova' });
+      const { fixture, el } = open(goal);
+      click(fixture, 'auto-edit-10');
+      const triggers = el.querySelectorAll('form gef-select button[aria-haspopup="dialog"]');
+      expect(triggers[1].textContent).toContain('Conta Nova');
+
+      submit(fixture);
+      const req = http.expectOne(AUTO_URL);
+      expect(req.request.body).toMatchObject({ accountId: 7 });
+      req.flush(goal);
+      http.expectOne(LIST).flush(summaryOf(goal));
+    });
+
+    describe('erros do formulário', () => {
+      const errorRole = (el: HTMLElement, id: string) => byId(el, id)?.getAttribute('role');
+      const selects = (el: HTMLElement) =>
+        el.querySelectorAll<HTMLButtonElement>('form gef-select button[aria-haspopup="dialog"]');
+
+      it('anuncia os erros de frequência, início e conta e marca a data como inválida', () => {
+        const { fixture, el } = open();
+        click(fixture, 'auto-setup-10');
+        sheetOf(fixture).form.patchValue({ amount: '10.00', startDate: '' });
+        submit(fixture);
+
+        for (const id of ['auto-error-startDate', 'auto-error-accountId']) {
+          expect(errorRole(el, id)).toBe('alert');
+        }
+        expect(startInput(el).getAttribute('aria-invalid')).toBe('true');
+
+        // A frequência não fica vazia na tela: o erro dela só vem do servidor.
+        sheetOf(fixture).form.patchValue({ startDate: TODAY, accountId: '1' });
+        submit(fixture);
+        http.expectOne(AUTO_URL).flush(...problem(422, { errors: [{ field: 'frequency', message: 'Frequência inválida.' }] }));
+        fixture.detectChanges();
+        expect(errorRole(el, 'auto-error-frequency')).toBe('alert');
+        expect(document.activeElement).toBe(selects(el)[0]);
+      });
+
+      it.each<[string, Record<string, unknown>, (el: HTMLElement) => Element | null]>([
+        ['valor', { amount: '' }, (el) => el.querySelector('form gef-money-input input')],
+        ['início', { startDate: '' }, (el) => startInput(el)],
+        ['conta', { accountId: '' }, (el) => selects(el)[1]],
+      ])('leva o foco ao primeiro campo inválido: %s', (_name, invalid, target) => {
+        const { fixture, el } = open();
+        click(fixture, 'auto-setup-10');
+        sheetOf(fixture).form.patchValue({ amount: '10.00', accountId: '1', ...invalid });
+        submit(fixture);
+        http.expectNone(AUTO_URL);
+        expect(document.activeElement).toBe(target(el));
+      });
+
+      it('leva o foco ao campo recusado pelo servidor', () => {
+        const { fixture, el } = open(withAuto());
+        click(fixture, 'auto-edit-10');
+        submit(fixture);
+        http.expectOne(AUTO_URL).flush(...problem(422, { errors: [{ field: 'startDate', message: 'Escolha hoje ou depois.' }] }));
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(startInput(el));
+        expect(startInput(el).getAttribute('aria-invalid')).toBe('true');
+      });
+
+      it('a data fora do período também é anunciada', () => {
+        const { fixture, el } = open();
+        click(fixture, 'auto-setup-10');
+        typeStartDate(fixture, '09/01/2020');
+        const error = el.querySelector('gef-date-field .gef-field-error');
+        expect(error?.getAttribute('role')).toBe('alert');
+        expect(error?.textContent).toContain('Escolha hoje ou uma data futura.');
+      });
+    });
+
+    describe('o "hoje" é o do servidor (America/Sao_Paulo)', () => {
+      // 16/12 01:30 em UTC ainda é 15/12 22:30 em São Paulo.
+      beforeEach(() => jest.useFakeTimers({ advanceTimers: true, now: new Date('2026-12-16T01:30:00Z') }));
+      afterEach(() => jest.useRealTimers());
+
+      it('no cartão, no início sugerido e no calendário', () => {
+        const day = '2026-12-15';
+        const { fixture, el } = open(
+          withAuto({ nextOccurrence: day, lastRun: { date: day, result: 'INSUFFICIENT_BALANCE' } }),
+        );
+        expect(byId(el, 'auto-card-10')?.textContent).toContain('Próximo aporte: hoje');
+        expect(el.querySelector('[data-notice="no-balance"]')).not.toBeNull();
+
+        click(fixture, 'auto-edit-10');
+        sheetOf(fixture).form.patchValue({ startDate: day });
+        fixture.detectChanges();
+        expect(sheetOf(fixture).form.invalid).toBe(false);
+        (el.querySelector('button[aria-label="Abrir calendário"]') as HTMLButtonElement).click();
+        fixture.detectChanges();
+        expect(el.querySelector('[aria-current="date"]')?.getAttribute('data-day')).toBe(day);
+      });
+
+      it('o formulário novo começa em hoje de São Paulo', () => {
+        const { fixture, el } = open();
+        click(fixture, 'auto-setup-10');
+        expect(startInput(el).value).toBe('15/12/2026');
+      });
+    });
+
+    describe('destino do resgate', () => {
+      const accountIdOf = (page: Page) => page.contributionForm.getRawValue().accountId;
+      const trigger = (el: HTMLElement) =>
+        [...el.querySelectorAll<HTMLButtonElement>('form gef-select button[aria-haspopup="dialog"]')][0];
+
+      function withdraw(goal: Goal) {
+        const view = open(goal);
+        click(view.fixture, 'contribute-goal-10');
+        view.page.selectContributionMode('withdraw');
+        view.fixture.detectChanges();
+        return view;
+      }
+
+      it.each<[string, Partial<GoalAutoContribution>]>([
+        ['ativo', {}],
+        ['pausado', { active: false, status: 'PAUSED', nextOccurrence: undefined }],
+      ])('com o automático %s fica preso à conta dele, com o motivo em texto', (_name, auto) => {
+        const { fixture, el, page } = withdraw(withAuto(auto));
+        expect(accountIdOf(page)).toBe('1');
+        expect(trigger(el).disabled).toBe(true);
+        expect(trigger(el).textContent).toContain('Conta Principal');
+        const hint = el.querySelector(`#${trigger(el).getAttribute('aria-describedby')}`);
+        expect(hint?.textContent).toContain('Destino fixo');
+
+        page.saveContribution();
+        fixture.detectChanges();
+        expect(byId(el, 'error-accountId')).toBeNull();
+        http.expectNone(CONTRIBUTIONS);
+
+        page.contributionForm.patchValue({ amount: '50.00' });
+        page.saveContribution();
+        const req = http.expectOne(CONTRIBUTIONS);
+        expect(req.request.body).toEqual({ amount: '-50.00', accountId: 1 });
+        req.flush({});
+        http.expectOne(LIST).flush(summaryOf(withAuto(auto)));
+      });
+
+      it('voltar para aporte libera a escolha, e reabrir começa liberado', () => {
+        const { fixture, el, page } = withdraw(withAuto());
+        page.selectContributionMode('deposit');
+        fixture.detectChanges();
+        expect(trigger(el).disabled).toBe(false);
+        expect(accountIdOf(page)).toBe('');
+
+        page.selectContributionMode('withdraw');
+        page.closeContribute();
+        fixture.detectChanges();
+        click(fixture, 'contribute-goal-10');
+        expect(trigger(el).disabled).toBe(false);
+        expect(accountIdOf(page)).toBe('');
+      });
+
+      it('conta fora da lista local aparece pelo nome gravado na agenda', () => {
+        const { el, page } = withdraw(withAuto({ accountId: 7, accountName: 'Conta Nova' }));
+        expect(accountIdOf(page)).toBe('7');
+        expect(trigger(el).textContent).toContain('Conta Nova');
+      });
+
+      it.each<[string, Partial<GoalAutoContribution>]>([
+        ['inativa', { status: 'ACCOUNT_INACTIVE' }],
+        ['removida', { status: 'ACCOUNT_REMOVED', accountId: undefined }],
+      ])('com a conta do automático %s o destino é livre', (_name, auto) => {
+        const { el, page } = withdraw(withAuto(auto));
+        expect(trigger(el).disabled).toBe(false);
+        expect(accountIdOf(page)).toBe('');
+      });
+    });
+  });
+
+  describe('aviso de aporte automático pulado por falta de saldo', () => {
+    const YEAR = serverTodayIso().slice(0, 4);
+    const LAST = `${YEAR}-01-05`;
+    const SKIPPED = { goalId: 10, goalName: 'Reserva de Emergência', count: 1, lastDate: LAST };
+    const OTHER = { goalId: 11, goalName: 'Viagem', count: 3, lastDate: `${YEAR}-01-04` };
+    const LIST = `${BASE}/goals?status=ACTIVE`;
+    const DISMISS = `${BASE}/goals/10/skipped-contributions/dismiss`;
+    const ACCOUNTS_URL = `${BASE}/accounts?includeInactive=true`;
+
+    function open(skippedContributions: GoalsSummary['skippedContributions']) {
+      const fixture = TestBed.createComponent(GoalsPage);
+      fixture.detectChanges();
+      http.expectOne(ACCOUNTS_URL).flush(ACCOUNTS);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush({ ...SUMMARY, skippedContributions });
+      fixture.detectChanges();
+      return { fixture, el: fixture.nativeElement as HTMLElement };
+    }
+
+    const notices = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-testid^="skipped-notice-"]')];
+    const button = (el: HTMLElement, goalId: number) =>
+      el.querySelector<HTMLButtonElement>(`[data-testid="skipped-dismiss-${goalId}"]`) as HTMLButtonElement;
+
+    function dismiss(fixture: ComponentFixture<GoalsPage>, goalId = 10): void {
+      button(fixture.nativeElement, goalId).click();
+      fixture.detectChanges();
+    }
+
+    it('mostra um aviso por meta no topo, com ícone, texto e botão que diz de qual meta é', () => {
+      const { el } = open([SKIPPED, OTHER]);
+      const [first, second] = notices(el);
+      expect(notices(el)).toHaveLength(2);
+      expect(first.textContent).toContain('Aporte automático de Reserva de Emergência não aconteceu por falta de saldo em 05/01');
+      expect(second.textContent).toContain('Viagem');
+      expect(second.textContent).toContain('3 aportes pulados por falta de saldo, o mais recente em 04/01');
+      expect(first.querySelector('gef-icon')).not.toBeNull();
+      expect(first.classList).toContain('gef-alert-warning');
+      expect(button(el, 10).textContent?.trim()).toBe('Descartar');
+      expect(button(el, 10).getAttribute('aria-label')).toBe('Descartar aviso de aporte pulado da meta Reserva de Emergência');
+      // Antes das abas de situação.
+      const tabs = el.querySelector('[aria-label="Filtrar metas por situação"]') as HTMLElement;
+      expect(first.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('com falha de ano anterior a data leva o ano', () => {
+      const { el } = open([{ ...SKIPPED, lastDate: '2020-12-30' }]);
+      expect(notices(el)[0].textContent).toContain('em 30/12/2020');
+    });
+
+    it('sem o campo (cópia offline antiga) ou vazio não há bloco', () => {
+      const { el } = open(undefined);
+      expect(el.querySelector('[data-testid="skipped-notices"]')).toBeNull();
+    });
+
+    it('continua visível em outra aba, inclusive enquanto ela carrega', () => {
+      const { fixture, el } = open([SKIPPED]);
+      (el.querySelector('[data-testid="goals-tab-archived"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(notices(el)).toHaveLength(1);
+      http.expectOne(`${BASE}/goals?status=ARCHIVED`).flush({ ...SUMMARY, items: [], skippedContributions: [SKIPPED] });
+      fixture.detectChanges();
+      expect(notices(el)).toHaveLength(1);
+    });
+
+    it('descartar envia a data vista, fica ocupado, tira o aviso, confirma e recarrega', async () => {
+      const { fixture, el } = open([SKIPPED, OTHER]);
+      dismiss(fixture);
+
+      expect(button(el, 10).disabled).toBe(true);
+      expect(button(el, 11).disabled).toBe(true);
+      expect(button(el, 10).textContent?.trim()).toBe('Descartando…');
+      expect(button(el, 10).getAttribute('aria-busy')).toBe('true');
+
+      const req = http.expectOne(DISMISS);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ through: LAST });
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne(LIST).flush({ ...SUMMARY, skippedContributions: [OTHER] });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(notices(el)).toHaveLength(1);
+      expect(TestBed.inject(NoticeService).toasts().map((t) => t.message)).toContain('Aviso descartado.');
+      expect(document.activeElement).toBe(button(el, 11));
+    });
+
+    it('descartado o último aviso, o foco vai para a aba atual', async () => {
+      const { fixture, el } = open([SKIPPED]);
+      dismiss(fixture);
+      http.expectOne(DISMISS).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne(LIST).flush({ ...SUMMARY, skippedContributions: [] });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(el.querySelector('[data-testid="skipped-notices"]')).toBeNull();
+      expect(document.activeElement).toBe(el.querySelector('[data-testid="goals-tab-active"]'));
+    });
+
+    it('recusado (sem conexão), o aviso fica, com o motivo em texto e o foco de volta no botão', async () => {
+      const { fixture, el } = open([SKIPPED]);
+      dismiss(fixture);
+      http.expectOne(DISMISS).flush(
+        { code: 'OFFLINE_REQUIRES_CONNECTION', detail: 'Esta ação precisa de conexão com a internet.' },
+        { status: 503, statusText: 'Offline' },
+      );
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(notices(el)).toHaveLength(1);
+      expect(notices(el)[0].querySelector('[role="alert"]')?.textContent).toContain('precisa de conexão');
+      expect(button(el, 10).disabled).toBe(false);
+      expect(document.activeElement).toBe(button(el, 10));
+
+      // Nova tentativa limpa o erro anterior.
+      dismiss(fixture);
+      expect(el.querySelector('[data-testid="skipped-notices"] [role="alert"]')).toBeNull();
+      http.expectOne(DISMISS).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne(LIST).flush({ ...SUMMARY, skippedContributions: [] });
+    });
+
+    it('recarga com erro mantém os avisos', () => {
+      const { fixture, el } = open([SKIPPED]);
+      TestBed.inject(NoticeService).dataChanged();
+      fixture.detectChanges();
+      http.expectOne(LIST).flush({}, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-error')).not.toBeNull();
+      expect(notices(el)).toHaveLength(1);
+    });
+
+    it('404 no descarte manda o foco para a aba atual', async () => {
+      const { fixture, el } = open([SKIPPED]);
+      button(el, 10).focus();
+      dismiss(fixture);
+      http.expectOne(DISMISS).flush({ detail: 'Meta não encontrada.' }, { status: 404, statusText: 'Not Found' });
+      http.expectOne(ACCOUNTS_URL).flush(ACCOUNTS);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush({ ...SUMMARY, items: [], skippedContributions: [] });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(el.querySelector('[data-testid="goals-tab-active"]'));
+    });
+
+    it('meta que não existe mais (404) recarrega contas e metas', () => {
+      const { fixture, el } = open([SKIPPED]);
+      dismiss(fixture);
+      http.expectOne(DISMISS).flush({ detail: 'Meta não encontrada.' }, { status: 404, statusText: 'Not Found' });
+      http.expectOne(ACCOUNTS_URL).flush(ACCOUNTS);
+      http.expectOne(`${BASE}/categories`).flush([]);
+      http.expectOne(LIST).flush({ ...SUMMARY, items: [], skippedContributions: [] });
+      fixture.detectChanges();
+
+      expect(el.textContent).toContain('Recarregamos a lista.');
+      expect(notices(el)).toHaveLength(0);
     });
   });
 });

@@ -75,7 +75,7 @@ function pastedDate(text: string): string | null {
         [id]="fieldInputId()"
         [value]="text()"
         [disabled]="disabled()"
-        [attr.aria-invalid]="showError() ? 'true' : null"
+        [attr.aria-invalid]="showError() || invalid() ? 'true' : null"
         [attr.aria-describedby]="describedByIds()"
         (input)="onInput($event)"
         (blur)="onBlur()"
@@ -93,7 +93,7 @@ function pastedDate(text: string): string | null {
       </button>
     </div>
     @if (showError()) {
-      <p class="gef-field-error" [id]="errorId">{{ errorMessage() }}</p>
+      <p class="gef-field-error" role="alert" [id]="errorId">{{ errorMessage() }}</p>
     }
     <gef-sheet heading="Escolha a data" [open]="opened()" [initialFocus]="initialFocus" (closed)="close()">
       @if (opened()) {
@@ -151,6 +151,12 @@ export class DateField implements ControlValueAccessor, Validator {
   readonly max = input<string | null>(null);
   /** Id de um texto de apoio externo (ex.: a dica sob a data), somado ao `aria-describedby` do campo. */
   readonly describedBy = input<string | null>(null);
+  /** Marca o campo com `aria-invalid` por um erro que o formulário exibe fora daqui. */
+  readonly invalid = input(false);
+  /** Texto para data fora de `min`/`max`, no lugar do padrão. */
+  readonly rangeMessage = input<string | null>(null);
+  /** "Hoje" do calendário (ISO), quando não é o dia do aparelho. */
+  readonly currentDay = input<string | null>(null);
 
   protected readonly weekdays = WEEKDAYS;
   protected readonly initialFocus = 'button[data-day][tabindex="0"]';
@@ -197,6 +203,10 @@ export class DateField implements ControlValueAccessor, Validator {
   protected readonly errorMessage = computed(() => {
     if (this.evaluation().status !== 'out') {
       return 'Informe uma data válida no formato dd/mm/aaaa.';
+    }
+    const custom = this.rangeMessage();
+    if (custom) {
+      return custom;
     }
     const min = this.min();
     const max = this.max();
@@ -292,7 +302,7 @@ export class DateField implements ControlValueAccessor, Validator {
     if (this.disabled()) {
       return;
     }
-    this.today = todayIso();
+    this.today = this.currentDay() ?? todayIso();
     const current = this.isoValue();
     let start = current || this.today;
     const min = this.min();

@@ -2,6 +2,7 @@ import { HttpClient, HttpHeaders, HttpParams, type HttpResponse } from '@angular
 import { Injectable, inject } from '@angular/core';
 import type {
   Goal,
+  GoalAutoContributionInput,
   GoalContribution,
   GoalContributionInput,
   GoalInput,
@@ -63,5 +64,20 @@ export class GoalsApi {
     return this.http.delete<void>(`${this.base}/goals/${goalId}/contributions/${contributionId}`, {
       headers: idempotencyHeaders(idempotencyKey),
     });
+  }
+
+  /** Cria, altera, pausa ou retoma o aporte automático. Responde 200 mesmo sem saldo (`lastRun`). */
+  saveAutoContribution(goalId: number, input: GoalAutoContributionInput): Observable<Goal> {
+    return this.http.put<Goal>(`${this.base}/goals/${goalId}/auto-contribution`, input);
+  }
+
+  /** Remove a agenda (diferente de pausar): o destino do resgate volta a ser livre. */
+  removeAutoContribution(goalId: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/goals/${goalId}/auto-contribution`);
+  }
+
+  /** Descarta o aviso de aportes pulados até `through` (o dia mais recente que a pessoa viu). */
+  dismissSkippedContributions(goalId: number, through: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/goals/${goalId}/skipped-contributions/dismiss`, { through });
   }
 }

@@ -1,8 +1,9 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import type { Balances, BudgetsSummary, Dashboard, DashboardHistoryPoint } from '@gefinc/core-models';
-import { BalancesApi, BudgetsApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { BalancesApi, BudgetsApi, DASHBOARD_HISTORY_MONTHS, DATA_FRESHNESS, DashboardApi, HolderViewService, NoticeService, ReferenceData, SkippedContributionAlert, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { budgetProgressWidth, budgetStatusLabel } from '../budgets/budget-status';
 import { formatGoalPercent, goalPaceLabel, goalProgressWidth } from '../goals/goal-pace';
 import { BalancePanel } from '../balances/balance-panel';
@@ -468,6 +469,8 @@ export class DashboardPage {
   private readonly freshness = inject(DATA_FRESHNESS);
   private readonly document = inject(DOCUMENT);
   protected readonly paths = inject(APP_PATHS);
+  private readonly skippedAlert = inject(SkippedContributionAlert);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly month = signal(currentMonth());
   protected readonly budgets = signal<BudgetsSummary | null>(null);
@@ -532,6 +535,7 @@ export class DashboardPage {
 
   constructor() {
     this.reference.refresh();
+    this.checkSkippedContributions();
     effect(() => {
       this.holderView.effective();
       untracked(() => this.loadBalances());
@@ -559,9 +563,15 @@ export class DashboardPage {
           this.loadBalances();
           this.loadHistory();
           this.loadBudgets();
+          // A abertura pode ter vindo da cópia antiga, sem o aviso.
+          this.checkSkippedContributions();
         });
       }
     });
+  }
+
+  private checkSkippedContributions(): void {
+    this.skippedAlert.check().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
 
   protected loadBalances(): void {
