@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ERROR_CODES, type Account, type AccountUsage, type HolderType } from '@gefinc/core-models';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
-import { AccountsApi, BalancesApi, DATA_FRESHNESS, NoticeService, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { AccountsApi, BalancesApi, DATA_FRESHNESS, NoticeService, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { BalanceValue } from '../balances/balance-value';
 import { ConfirmDialog } from '../layout/confirm-dialog';
 import { Sheet } from '../layout/sheet';
@@ -257,6 +257,7 @@ export class AccountsPage implements OnInit {
   private readonly api = inject(AccountsApi);
   private readonly balancesApi = inject(BalancesApi);
   private readonly notices = inject(NoticeService);
+  private readonly reference = inject(ReferenceData);
   private readonly freshness = inject(DATA_FRESHNESS);
   protected readonly viewport = inject(Viewport);
 
@@ -319,7 +320,7 @@ export class AccountsPage implements OnInit {
     // Conflito de edição entre dispositivos: recarrega a lista com a versão mais recente.
     effect(() => {
       if (this.notices.staleVersionCount() > 0) {
-        untracked(() => this.load());
+        untracked(() => this.reloadAfterChange());
       }
     });
   }
@@ -382,6 +383,12 @@ export class AccountsPage implements OnInit {
     });
   }
 
+  /** A conta mudou: as listas compartilhadas (Metas e seletores) precisam acompanhar a desta tela. */
+  private reloadAfterChange(): void {
+    this.reference.refresh();
+    this.load();
+  }
+
   protected sync(date: Date): string {
     return formatSyncedAt(date);
   }
@@ -415,7 +422,7 @@ export class AccountsPage implements OnInit {
   protected onSaved(): void {
     const created = !this.editing();
     this.closeForm();
-    this.load();
+    this.reloadAfterChange();
     this.notices.toast(created ? 'Conta cadastrada.' : 'Conta atualizada.');
   }
 
@@ -517,7 +524,7 @@ export class AccountsPage implements OnInit {
       })
       .subscribe({
         next: (updated) => {
-          this.load();
+          this.reloadAfterChange();
           this.notices.toast(account.active ? 'Conta inativada.' : 'Conta reativada.', {
             undo: () => this.sendActive({ ...account, active: !account.active, version: updated.version }),
           });
@@ -543,7 +550,7 @@ export class AccountsPage implements OnInit {
         this.usageLoading.set(false);
         const problem = toProblem(e);
         if (problem.status === 404) {
-          this.load();
+          this.reloadAfterChange();
         }
         this.message.set(messageFor(problem));
       },
@@ -573,7 +580,7 @@ export class AccountsPage implements OnInit {
       next: () => {
         this.deleteBusy.set(false);
         this.deleting.set(null);
-        this.load();
+        this.reloadAfterChange();
         this.notices.toast('Conta excluída.');
       },
       error: (e: unknown) => {
@@ -581,7 +588,7 @@ export class AccountsPage implements OnInit {
         const problem = toProblem(e);
         if (problem.status === 404) {
           this.deleting.set(null);
-          this.load();
+          this.reloadAfterChange();
           this.notices.toast('A conta já havia sido excluída.');
         } else if (problem.code === ERROR_CODES.accountInUse) {
           this.refreshUsage(pending.account, messageFor(problem));
