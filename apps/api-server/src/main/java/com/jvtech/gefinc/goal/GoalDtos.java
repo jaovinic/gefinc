@@ -78,6 +78,47 @@ public final class GoalDtos {
     }
   }
 
+  /** Criação ou substituição do aporte automático. O dono nunca vem do corpo. */
+  public record GoalAutoContributionInput(
+      @NotNull(message = "Escolha a conta.") Long accountId,
+      @NotNull(message = "Informe o valor.")
+          @DecimalMin(value = "0.01", message = "O valor deve ser maior que zero.")
+          @Digits(integer = 17, fraction = 2, message = "Valor inválido.")
+          BigDecimal amount,
+      @NotNull(message = "Escolha a frequência.") GoalFrequency frequency,
+      @NotNull(message = "Informe a data de início.") LocalDate startDate,
+      @NotNull(message = "Informe se o aporte automático está ligado.") Boolean active,
+      Long version) {
+    @Override
+    public String toString() {
+      return "GoalAutoContributionInput[REDACTED]";
+    }
+  }
+
+  public record GoalAutoContributionLastRun(LocalDate date, GoalScheduleResult result) {
+    @Override
+    public String toString() {
+      return "GoalAutoContributionLastRun[REDACTED]";
+    }
+  }
+
+  public record GoalAutoContributionResponse(
+      Long accountId,
+      String accountName,
+      BigDecimal amount,
+      GoalFrequency frequency,
+      LocalDate startDate,
+      boolean active,
+      GoalScheduleStatus status,
+      LocalDate nextOccurrence,
+      GoalAutoContributionLastRun lastRun,
+      long version) {
+    @Override
+    public String toString() {
+      return "GoalAutoContributionResponse[REDACTED]";
+    }
+  }
+
   public record GoalResponse(
       long id,
       String name,
@@ -93,6 +134,7 @@ public final class GoalDtos {
       BigDecimal suggestedMonthlyContribution,
       GoalPaceStatus paceStatus,
       BigDecimal externalAmount,
+      GoalAutoContributionResponse autoContribution,
       long version,
       Instant createdAt) {
     @Override
@@ -107,10 +149,31 @@ public final class GoalDtos {
       BigDecimal totalSaved,
       BigDecimal totalRemaining,
       double overallProgressPercent,
-      List<GoalResponse> items) {
+      List<GoalResponse> items,
+      List<GoalSkippedContribution> skippedContributions) {
     @Override
     public String toString() {
       return "GoalsSummaryResponse[REDACTED]";
+    }
+  }
+
+  /** Dias de uma meta em que o aporte automático foi pulado e o aviso não foi descartado. */
+  public record GoalSkippedContribution(
+      long goalId, String goalName, long count, LocalDate lastDate) {
+    @Override
+    public String toString() {
+      return "GoalSkippedContribution[REDACTED]";
+    }
+  }
+
+  /**
+   * {@code through} é recebido sem tipo para que um valor ausente ou que não seja uma data responda
+   * {@code 422} no próprio campo, validado no serviço.
+   */
+  public record GoalSkippedDismissInput(Object through) {
+    @Override
+    public String toString() {
+      return "GoalSkippedDismissInput[REDACTED]";
     }
   }
 

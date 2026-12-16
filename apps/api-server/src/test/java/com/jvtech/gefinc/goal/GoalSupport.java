@@ -92,6 +92,21 @@ final class GoalSupport {
     return api.json(contribute(user, goalId, accountId, amount).andExpect(status().isCreated()));
   }
 
+  Map<String, Object> scheduleBody(
+      long accountId, String amount, String frequency, String startDate, boolean active) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("accountId", accountId);
+    body.put("amount", amount);
+    body.put("frequency", frequency);
+    body.put("startDate", startDate);
+    body.put("active", active);
+    return body;
+  }
+
+  ResultActions putSchedule(TestUser user, long goalId, Map<String, Object> body) throws Exception {
+    return api.call(user, HttpMethod.PUT, "/goals/" + goalId + "/auto-contribution", body);
+  }
+
   ResultActions removeContribution(TestUser user, long goalId, long contributionId)
       throws Exception {
     return api.call(
