@@ -9,13 +9,18 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * Livro-razão das solicitações de exclusão de conta (US10, V15). user_id, requested_by e
  * canceled_by NÃO têm FK: a linha sobrevive à exclusão da conta (D9). A justificativa em texto
  * livre NÃO fica aqui (vai apenas para audit_log.reason_text).
+ *
+ * <p>{@code @DynamicUpdate}: reenvio, descarte e expiração de avisos leem a linha sem trava e
+ * gravam só {@code notice_state}; regravar todas as colunas desfaria um cancelamento concorrente.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "account_deletion_requests")
 public class AccountDeletionRequest {
 

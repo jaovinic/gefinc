@@ -10,6 +10,9 @@ app:
     auto-contribution-cron: "-"
   # Valor fixo de teste (distinto do JWT); nunca usar em produção.
   pseudonym-secret: segredo-de-pseudonimizacao-so-para-testes-0123456789
+  account-deletion:
+    # Desligada nos testes: a rotina real apagaria contas no meio de um teste que avança o relógio.
+    cron: "-"
   mail:
     retry-backoff: 10ms
     outbox:

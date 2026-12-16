@@ -1,6 +1,8 @@
 package com.jvtech.gefinc.admin.deletion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jvtech.gefinc.auth.AccountDeletionJob;
 import com.jvtech.gefinc.support.AdminSeed.SeededUser;
@@ -9,9 +11,12 @@ import com.jvtech.gefinc.support.TestUsers;
 import com.jvtech.gefinc.support.TestUsers.TestUser;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 
 /**
  * Testes da rotina agendada de exclusão definitiva (T138): roda a cada 5 minutos sobre due_at <=
@@ -114,5 +119,103 @@ class AccountDeletionJobTest extends IntegrationTestBase {
   void execucaoEhIdempotenteQuandoNaoHaNadaParaExcluir() {
     job.run();
     job.run();
+  }
+
+  @Test
+  void pedidoVencidoSemExclusaoPendenteNaContaEhCanceladoSemApagar() throws Exception {
+    TestUser ana = users.registerAndLogin("orfao-vencido@job.com");
+    Instant now = clock.instant();
+    long orphanId = saveRequest(ana, now.minus(Duration.ofDays(1)));
+
+    job.run();
+
+    assertCanceledBySystem(ana, orphanId);
+    requestDeletion(ana);
+  }
+
+  @Test
+  void pedidoNaoVencidoSemExclusaoPendenteNaoBloqueiaNovoPedido() throws Exception {
+    TestUser ana = users.registerAndLogin("orfao-futuro@job.com");
+    long orphanId = saveRequest(ana, clock.instant().plus(Duration.ofDays(5)));
+
+    job.run();
+
+    assertCanceledBySystem(ana, orphanId);
+    requestDeletion(ana);
+  }
+
+  @Test
+  void contaApontandoParaOutroPedidoEncerradoEhLiberadaSemApagar() throws Exception {
+    TestUser ana = users.registerAndLogin("orfao-outro@job.com");
+    Instant now = clock.instant();
+    Instant dueAt = now.minus(Duration.ofDays(1));
+    long closedId = saveRequest(ana, dueAt);
+    jdbc.update(
+        "UPDATE account_deletion_requests SET status = 'CANCELED', canceled_at = ? WHERE id = ?",
+        java.sql.Timestamp.from(now),
+        closedId);
+    long orphanId = saveRequest(ana, dueAt);
+    jdbc.update(
+        "UPDATE users SET deletion_requested_at = ?, deletion_due_at = ?, deletion_origin = 'ADMIN',"
+            + " deletion_request_id = ? WHERE id = ?",
+        java.sql.Timestamp.from(now.minus(Duration.ofDays(6))),
+        java.sql.Timestamp.from(dueAt),
+        closedId,
+        ana.id());
+
+    job.run();
+
+    assertCanceledBySystem(ana, orphanId);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT deletion_request_id FROM users WHERE id = ?", Long.class, ana.id()))
+        .isNull();
+    String token = users.login(ana.email(), TestUsers.PASSWORD).get("accessToken").asText();
+    requestDeletion(new TestUser(ana.id(), ana.email(), token));
+  }
+
+  private long saveRequest(TestUser user, Instant dueAt) {
+    AccountDeletionRequest request =
+        AccountDeletionRequest.forAdmin(
+            user.id(),
+            "ref-orfao",
+            AccountDeletionRequest.MODE_GRACE,
+            5,
+            dueAt.minus(Duration.ofDays(5)),
+            dueAt,
+            admin.id(),
+            1L,
+            "Solicitação do titular dos dados",
+            "Mensagem genérica",
+            null);
+    return deletionRepo.save(request).getId();
+  }
+
+  private void assertCanceledBySystem(TestUser user, long requestId) {
+    assertThat(
+            jdbc.queryForObject("SELECT count(*) FROM users WHERE id = ?", Long.class, user.id()))
+        .isEqualTo(1);
+    Map<String, Object> request =
+        jdbc.queryForMap(
+            "SELECT status, canceled_at, canceled_by FROM account_deletion_requests WHERE id = ?",
+            requestId);
+    assertThat(request).containsEntry("status", "CANCELED").containsEntry("canceled_by", null);
+    assertThat(request.get("canceled_at")).isNotNull();
+    assertThat(
+            jdbc.queryForList(
+                "SELECT target_user_id FROM audit_log WHERE action = 'DELETION_CANCELED'"
+                    + " AND actor_kind = 'SYSTEM' AND actor_user_id IS NULL",
+                Long.class))
+        .containsExactly(user.id());
+  }
+
+  private void requestDeletion(TestUser user) throws Exception {
+    mockMvc
+        .perform(
+            post("/auth/account-deletion")
+                .header(HttpHeaders.AUTHORIZATION, user.bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("password", TestUsers.PASSWORD))))
+        .andExpect(status().isAccepted());
   }
 }

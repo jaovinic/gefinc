@@ -107,25 +107,58 @@ public class AccountErasureService {
   }
 
   /**
-   * Executa a remoção de todas as contas cuja exclusão agendada já venceu (due_at <= now).
-   * Idempotente, seguro contra concorrência e usado pelo AccountDeletionJob.
+   * Executa a remoção de todas as contas cuja exclusão agendada já venceu (due_at <= now). Só apaga
+   * a conta que aponta para o pedido; pedido órfão é cancelado pelo sistema, vencido ou não, para
+   * não bloquear um novo (ux_adr_active). Idempotente, seguro contra concorrência e usado pelo
+   * AccountDeletionJob.
    */
   @Transactional
   public int eraseExpiredDue() {
     Instant now = clock.instant();
-    List<AccountDeletionRequest> due = deletionRequests.findDueScheduled(now);
     int count = 0;
-    for (AccountDeletionRequest req : due) {
-      User user = users.findForUpdate(req.getUserId()).orElse(null);
-      if (user != null) {
+    for (long userId : deletionRequests.findUserIdsToResolve(now)) {
+      User user = users.findForUpdate(userId).orElse(null);
+      // Relida depois da trava do usuário (a mesma que o cancelamento toma primeiro): o pedido
+      // pode ter sido cancelado, substituído ou executado desde a listagem.
+      AccountDeletionRequest req =
+          deletionRequests.findActiveByUserIdForUpdate(userId).orElse(null);
+      if (req == null) {
+        continue;
+      }
+      if (user != null && !req.getId().equals(user.getDeletionRequestId())) {
+        cancelOrphan(user, req, now);
+      } else if (req.getDueAt().isAfter(now)) {
+        continue;
+      } else if (user != null) {
         erase(user, req, ActorKind.SYSTEM, null, null);
         count++;
       } else {
-        // Usuário já não existe no banco, apenas finaliza o livro-razão se ainda SCHEDULED
+        // Usuário já não existe no banco, apenas finaliza o livro-razão
         req.execute(now);
         deletionRequests.save(req);
       }
     }
     return count;
+  }
+
+  /**
+   * A conta não aponta para este pedido: cancela o pedido sem apagar nada. Se ela ficou pendente
+   * apontando para um pedido já encerrado (nenhum outro está ativo), é liberada.
+   */
+  private void cancelOrphan(User user, AccountDeletionRequest request, Instant now) {
+    request.cancel(now, null);
+    deletionRequests.save(request);
+    if (user.isDeletionPending()) {
+      user.cancelDeletion();
+    }
+    audit.record(
+        AuditEntry.builder(AuditAction.DELETION_CANCELED)
+            .actor(ActorKind.SYSTEM, null)
+            .target(user.getId())
+            .build());
+    log.warn(
+        "Pedido de exclusão órfão {} do usuário {} cancelado pelo sistema.",
+        request.getId(),
+        user.getId());
   }
 }

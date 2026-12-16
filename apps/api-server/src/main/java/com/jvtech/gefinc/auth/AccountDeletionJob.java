@@ -5,7 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Rotina diária que conclui as exclusões de conta cuja carência terminou. */
+/** Rotina que, a cada 5 minutos, conclui as exclusões de conta cuja carência terminou. */
 @Component
 public class AccountDeletionJob {
 
@@ -17,7 +17,7 @@ public class AccountDeletionJob {
     this.service = service;
   }
 
-  @Scheduled(cron = "0 */5 * * * *")
+  @Scheduled(cron = "${app.account-deletion.cron:0 */5 * * * *}")
   public void run() {
     int deleted = service.deleteExpired();
     if (deleted > 0) {
