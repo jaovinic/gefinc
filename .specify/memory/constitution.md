@@ -1,6 +1,14 @@
 <!--
 Sync Impact Report
-- Version change: 1.4.0 → 1.5.0 (MINOR: expansão material dos Princípios III e V, com o que o esquema já
+- Version change: 1.5.0 → 1.6.0 (MINOR: expansão material do Princípio III. A exceção do
+  `AccountDeletionJob` passa a descrever o comportamento da correção de concorrência entre o cancelamento
+  e a exclusão definitiva: a busca (`AccountDeletionRequestRepository.findUserIdsToResolve`, no lugar de
+  `findDueScheduled`) devolve só `userId` e inclui as solicitações órfãs; a conta só é apagada se aponta
+  para a solicitação e a carência terminou; a solicitação órfã de conta existente é cancelada pelo
+  sistema, com auditoria `DELETION_CANCELED`, liberando a conta que conste como pendente. Redação
+  aprovada pelo usuário. Nenhum outro princípio ou regra alterado. Origem: branch
+  `fix/account-deletion-cancel-race`, TASK-ACCOUNT-DELETION)
+- 1.4.0 → 1.5.0 (MINOR: expansão material dos Princípios III e V, com o que o esquema já
   tem e o texto omitia. III e V: passam a constar das listas de dados financeiros isolados por `user_id`
   `category_budgets` (V24, orçamentos por categoria), `financial_goals` (V27), `goal_contributions` (V27,
   razão de aportes e resgates desde a V28), `goal_schedules` e `goal_schedule_runs` (V29, agendas e
@@ -51,7 +59,7 @@ Sync Impact Report
 - 1.0.0 → 1.1.0 (MINOR: nova regra "Commits limpos" em Fluxo de Desenvolvimento,
   sem co-autoria nem menção a Claude/IA em commits e PRs)
 - Histórico: (template, não versionado) → 1.0.0
-- Princípios modificados na 1.5.0: III e V (nenhum renomeado)
+- Princípios modificados na 1.6.0: III (nenhum renomeado)
 - Princípios (definidos pela primeira vez na 1.0.0):
   - I. Monorepo Nx com Fronteiras Explícitas
   - II. Integridade Financeira (INEGOCIÁVEL)
@@ -60,9 +68,9 @@ Sync Impact Report
   - V. Esquema de Dados Versionado
   - VI. Experiência Orientada à Plataforma
   - VII. Simplicidade
-- Seções adicionadas: Restrições Tecnológicas, Fluxo de Desenvolvimento, Governança (1.5.0: nenhuma)
+- Seções adicionadas: Restrições Tecnológicas, Fluxo de Desenvolvimento, Governança (1.6.0: nenhuma)
 - Seções removidas: nenhuma
-- Templates (reverificados na emenda 1.5.0, nenhuma alteração necessária):
+- Templates (reverificados na emenda 1.6.0, nenhuma alteração necessária):
   - ✅ .specify/templates/plan-template.md (Constitution Check com portões concretos; "installments sum
     exactly to total" continua válido)
   - ✅ .specify/templates/tasks-template.md (testes obrigatórios para lógica financeira e segurança)
@@ -142,23 +150,28 @@ Todo dado financeiro pertence a um único usuário.
   removidas. Ela vale só para essa rotina e não se estende a outra busca, outro job ou outra rotina de
   sistema: qualquer novo caso exige emenda desta constituição.
 - **Exceção da exclusão definitiva vencida, restrita a uma rotina.** O job `AccountDeletionJob` roda
-  sem usuário autenticado e, só para concluir as exclusões de conta com a carência terminada, MAY, por
-  `AccountErasureService.eraseExpiredDue`, consultar as solicitações agendadas e vencidas de todos os
-  usuários (`AccountDeletionRequestRepository.findDueScheduled`, que devolve os registros completos) e
-  apagar a conta de cada dono. Para cada uma, a rotina carrega e trava o registro de `users`, copia o
-  e-mail para as comunicações pendentes (retenção de 30 dias), anula o destinatário em
-  `email_deliveries`, apaga a linha de `users`, marca a solicitação como executada e audita
-  `ACCOUNT_ERASED` (ator `SYSTEM`, identificando a conta só pelo `id`); se a conta já não existe,
-  apenas marca a solicitação como executada. A rotina MUST NOT ler dados das tabelas financeiras: eles
-  são removidos pela cascata do banco, junto dos demais registros vinculados à conta. Das referências
-  de autoria a ela em tabelas administrativas, ficam nulas apenas as que têm chave estrangeira
-  `ON DELETE SET NULL` (`system_parameters.updated_by`, `invitations.invited_by` e
-  `pending_email_changes.requested_by`); `account_deletion_requests.requested_by` e `canceled_by` e
-  `audit_log.actor_user_id` não têm chave estrangeira e mantêm o id numérico. Toda alteração feita pela
-  rotina MUST se limitar às contas cuja exclusão venceu. A rotina MUST devolver apenas a contagem de
-  contas apagadas e registrar no log apenas essa contagem e o identificador de cada conta. Ela vale só
-  para essa rotina e não se estende a outra busca, outro job ou outra rotina de sistema: qualquer novo
-  caso exige emenda desta constituição.
+  sem usuário autenticado e, só para concluir as exclusões de conta com a carência terminada e cancelar
+  pedidos órfãos, MAY, por `AccountErasureService.eraseExpiredDue`, consultar em
+  `AccountDeletionRequestRepository.findUserIdsToResolve` as solicitações agendadas de todos os usuários
+  que venceram ou cuja conta existe e não aponta para elas (a busca devolve apenas `userId`). Para cada
+  dono, MUST travar o registro de `users` e reler a solicitação ativa antes de agir, e MUST apagar a
+  conta somente se ela aponta para a solicitação (`users.deletion_request_id`) e a carência terminou.
+  Para apagar, a rotina copia o e-mail para as comunicações pendentes (retenção de 30 dias), anula o
+  destinatário em `email_deliveries`, apaga a linha de `users`, marca a solicitação como executada e
+  audita `ACCOUNT_ERASED` (ator `SYSTEM`, identificando a conta só pelo `id`); se a conta já não existe,
+  apenas marca a solicitação vencida como executada. Se a conta existe e não aponta para a solicitação,
+  vencida ou não, a rotina MUST NOT apagar nada: cancela a solicitação, audita `DELETION_CANCELED` (ator
+  `SYSTEM`) e, se a conta constar como pendente de exclusão, limpa as colunas de exclusão e incrementa
+  `token_version`. A rotina MUST NOT ler dados das tabelas financeiras: eles são removidos pela cascata
+  do banco, junto dos demais registros vinculados à conta. Das referências de autoria a ela em tabelas
+  administrativas, ficam nulas apenas as que têm chave estrangeira `ON DELETE SET NULL`
+  (`system_parameters.updated_by`, `invitations.invited_by` e `pending_email_changes.requested_by`);
+  `account_deletion_requests.requested_by` e `canceled_by` e `audit_log.actor_user_id` não têm chave
+  estrangeira e mantêm o id numérico. Toda alteração feita pela rotina MUST se limitar às contas cuja
+  exclusão venceu e às solicitações órfãs descritas acima. A rotina MUST devolver apenas a contagem de
+  contas apagadas e registrar no log apenas essa contagem, o identificador de cada conta e, no caso
+  órfão, o da solicitação. Ela vale só para essa rotina e não se estende a outra busca, outro job ou
+  outra rotina de sistema: qualquer novo caso exige emenda desta constituição.
 - **Perfil administrador.** O papel (`users.role`: `USER`, `ADMIN`, `ROOT`) MUST ser verificado no servidor
   a cada requisição, e `/admin/**` MUST ser fechado por padrão. O administrador administra **contas, não
   finanças**: nenhuma função administrativa MAY ler, listar, somar ou exportar dados das tabelas listadas
@@ -266,4 +279,4 @@ Esta constituição prevalece sobre quaisquer outras práticas do projeto.
 - **Orientação em execução**: o plano da funcionalidade corrente (referenciado em `CLAUDE.md`) e o `README.md`
   fornecem contexto operacional; em conflito, esta constituição prevalece.
 
-**Version**: 1.5.0 | **Ratified**: 2026-10-22 | **Last Amended**: 2026-12-15
+**Version**: 1.6.0 | **Ratified**: 2026-10-22 | **Last Amended**: 2026-12-16
