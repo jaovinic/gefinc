@@ -14,6 +14,7 @@ import {
   InvoicesApi,
   PROJECTION_MONTHS,
   SessionService,
+  TagsApi,
   TRANSACTIONS_PAGE_SIZE,
   TRANSFERS_PAGE_SIZE,
   TransactionsApi,
@@ -48,6 +49,7 @@ export class OfflineWarmup {
   private readonly scope = inject(UserScope);
   private readonly accountsApi = inject(AccountsApi);
   private readonly categoriesApi = inject(CategoriesApi);
+  private readonly tagsApi = inject(TagsApi);
   private readonly balancesApi = inject(BalancesApi);
   private readonly budgetsApi = inject(BudgetsApi);
   private readonly goalsApi = inject(GoalsApi);
@@ -144,6 +146,7 @@ export class OfflineWarmup {
       const accounts = await read(() => this.accountsApi.list(true));
       await read(() => this.accountsApi.list(false));
       await read(() => this.categoriesApi.list());
+      await read(() => this.tagsApi.list());
       await read(() => this.balancesApi.get());
       await read(() => this.dashboardApi.dashboard(month));
       await read(() => this.dashboardApi.history(DASHBOARD_HISTORY_MONTHS, month));

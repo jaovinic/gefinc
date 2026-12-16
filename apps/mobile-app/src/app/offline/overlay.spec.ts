@@ -584,4 +584,44 @@ describe('applyPending - dar baixa hoje na criação (payNow)', () => {
     expect(edited.content.map((t) => t.id)).toEqual([6]);
     expect(edited.totalElements).toBe(1);
   });
+
+  it('propaga notes e tags por groupId em EDIT_TX, cria grupo com tags/notes e filtra por tagIds e notes', () => {
+    const ctxWithTags = {
+      ...ctx,
+      tags: [
+        { id: 7, name: 'Viagem', colorHex: '#3B82F6' },
+        { id: 8, name: 'Reembolsável', colorHex: '#10B981' },
+      ],
+    };
+    const page = pageOf(
+      item({ id: 5, groupId: 50, description: 'Hotel', recurrenceType: 'INSTALLMENT', dueDate: '2026-11-10' }),
+      item({ id: 6, groupId: 50, description: 'Hotel', recurrenceType: 'INSTALLMENT', dueDate: '2026-12-10' }),
+    );
+    const edited = applyPending(
+      page,
+      [editTx(5, { notes: 'Congresso anual', tagIds: [7] })],
+      ctxWithTags,
+      { tagIds: [7] },
+    );
+    expect(edited.content).toHaveLength(2);
+    expect(edited.content.every((t) => t.notes === 'Congresso anual')).toBe(true);
+    expect(edited.content.every((t) => t.tags?.map((tg) => tg.id).join(',') === '7')).toBe(true);
+
+    const byNotes = applyPending(page, [editTx(5, { notes: 'Congresso anual' })], ctxWithTags, { q: 'congresso' });
+    expect(byNotes.content).toHaveLength(2);
+
+    const created = create({
+      ...base,
+      description: 'Passagem',
+      recurrenceType: 'VARIABLE',
+      totalAmount: '300.00',
+      firstDueDate: '2026-11-12',
+      notes: 'Voo ida e volta',
+      tagIds: [7, 8],
+    });
+    const matched = applyPending(empty(), [created], ctxWithTags, { month: '2026-11', tagIds: [8] });
+    expect(matched.content).toHaveLength(1);
+    expect(matched.content[0].notes).toBe('Voo ida e volta');
+    expect(matched.content[0].tags?.map((t) => t.id)).toEqual([7, 8]);
+  });
 });

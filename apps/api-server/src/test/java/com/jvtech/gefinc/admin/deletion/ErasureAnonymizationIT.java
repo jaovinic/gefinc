@@ -12,11 +12,13 @@ import com.jvtech.gefinc.support.IntegrationTestBase;
 import com.jvtech.gefinc.support.TestApi;
 import com.jvtech.gefinc.support.TestUsers;
 import com.jvtech.gefinc.support.TestUsers.TestUser;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 
 /**
@@ -55,9 +57,28 @@ class ErasureAnonymizationIT extends IntegrationTestBase {
   void aoExecutarExclusaoDadosFinanceirosESensiveisSomemERotuloViraAnonimo() throws Exception {
     TestUser vitima = testUsers.registerAndLogin("vitima-lgpd@teste.com");
 
-    // Semeia contas e finanças para a vítima
-    testApi.checking(vitima, "Conta Principal");
+    // Semeia contas, tags e finanças para a vítima
+    long accountId = testApi.checking(vitima, "Conta Principal");
     testApi.cash(vitima, "Carteira Principal");
+    long categoryId = testApi.category(vitima, "Alimentação");
+    long tagId =
+        testApi
+            .json(
+                testApi
+                    .call(
+                        vitima,
+                        HttpMethod.POST,
+                        "/tags",
+                        Map.of("name", "viagem-lgpd", "colorHex", "#3B82F6"))
+                    .andExpect(status().isCreated()))
+            .get("id")
+            .asLong();
+    Map<String, Object> txBody =
+        testApi.variableBody(
+            "Almoço viagem", "75.00", accountId, categoryId, "2026-11-10", "2026-11-10");
+    txBody.put("notes", "Nota confidencial da vítima");
+    txBody.put("tagIds", List.of(tagId));
+    testApi.createGroup(vitima, txBody);
 
     // Semeia envio de e-mail (para constar em email_deliveries com o e-mail dela)
     jdbc.update(
@@ -112,6 +133,16 @@ class ErasureAnonymizationIT extends IntegrationTestBase {
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM transaction_groups WHERE user_id = ?",
+                Long.class,
+                vitima.id()))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM tags WHERE user_id = ?", Long.class, vitima.id()))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM transaction_group_tags WHERE user_id = ?",
                 Long.class,
                 vitima.id()))
         .isZero();

@@ -34,6 +34,12 @@ export type Category = Schemas['Category'];
 export type CategoryUsage = Schemas['CategoryUsage'];
 export type CategoryInput = Schemas['CategoryInput'];
 
+export type Tag = Schemas['Tag'];
+export type TagInput = Schemas['TagInput'];
+export type TagPatch = Schemas['TagPatch'];
+export type TagSummaryItem = Schemas['TagSummaryItem'];
+export type TagSummary = Schemas['TagSummary'];
+
 export type BudgetStatus = Schemas['BudgetStatus'];
 export type BudgetScope = Schemas['BudgetScope'];
 export type CategoryBudgetInput = Schemas['CategoryBudgetInput'];
@@ -182,6 +188,7 @@ export const ERROR_CODES = {
   invoiceBalanceViolation: 'INVOICE_BALANCE_VIOLATION',
   invalidResetToken: 'INVALID_RESET_TOKEN',
   staleVersion: 'STALE_VERSION',
+  tagNameTaken: 'TAG_NAME_TAKEN',
 } as const;
 
 /** Códigos de erro do painel administrativo (`Problem.code`); recusas de regra nunca usam 401. */

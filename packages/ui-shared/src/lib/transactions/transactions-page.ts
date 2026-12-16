@@ -6,10 +6,11 @@ import { type Observable, type Subscription, TimeoutError, timeout } from 'rxjs'
 import type {
   CategoryType,
   GroupImpact,
+  TagSummary,
   Transaction,
   TransactionStatus,
 } from '@gefinc/core-models';
-import { DATA_FRESHNESS, HolderViewService, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { DATA_FRESHNESS, HolderViewService, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TagsApi, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
 import { HolderSwitch } from '../holder-switch/holder-switch';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
@@ -23,6 +24,9 @@ import { MoneyInput } from '../money-input/money-input';
 import { MonthPicker } from '../month-picker/month-picker';
 import { Select, type SelectOption } from '../select/select';
 import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
+import { TagChip } from '../tags/tag-chip';
+import { TagPicker } from '../tags/tag-picker';
+import { TagsManager } from '../tags/tags-manager';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { GroupForm } from './group-form';
@@ -53,7 +57,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet],
+  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, TagChip, TagPicker, TagsManager],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -71,12 +75,21 @@ export const IMPACT_WAIT_MS = 3_000;
                 }
               </button>
             }
+            <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="tagsOpen.set(true)">
+              Tags
+            </button>
             <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:flex-none md:w-auto" (click)="formOpen.set(true)">
               <gef-icon name="plus" [size]="18" />Novo lançamento
             </button>
           </div>
         </div>
       </header>
+
+      <gef-sheet heading="Gerenciar tags" [open]="tagsOpen()" (closed)="tagsOpen.set(false)">
+        @if (tagsOpen()) {
+          <gef-tags-manager (changed)="load()" />
+        }
+      </gef-sheet>
 
       @if (viewport.compact()) {
         <gef-sheet heading="Novo lançamento" [open]="formOpen()" (closed)="formOpen.set(false)">
@@ -104,8 +117,8 @@ export const IMPACT_WAIT_MS = 3_000;
           class="gef-input pl-10"
           [class.pr-11]="searchInput().length > 0"
           maxlength="120"
-          aria-label="Pesquisar por descrição"
-          placeholder="Pesquisar por descrição…"
+          aria-label="Pesquisar por descrição ou observação"
+          placeholder="Pesquisar por descrição ou observação…"
           [ngModel]="searchInput()"
           (ngModelChange)="onSearchInput($event)"
         />
@@ -144,8 +157,40 @@ export const IMPACT_WAIT_MS = 3_000;
           @if (periodActive() && !periodError()) {
             <p class="text-caption text-gefinc-muted">Com um período escolhido, o mês acima não é usado.</p>
           }
+          @if (reference.tags().length > 0 || selectedTagIds().length > 0) {
+            <gef-tag-picker
+              label="Filtrar por tags"
+              placeholder="Selecione tags para filtrar…"
+              [allowCreate]="false"
+              [ngModel]="selectedTagIds()"
+              (ngModelChange)="selectedTagIds.set($event)"
+            />
+          }
         </div>
       </ng-template>
+
+      @if (selectedTagIds().length > 0 && tagSummary(); as summary) {
+        <section class="gef-card p-4" aria-label="Resumo consolidado das tags selecionadas" data-testid="tag-summary-card">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-body-base font-semibold">Resumo das tags selecionadas</h2>
+            <span class="text-caption text-gefinc-muted">{{ summary.transactionCount }} lançamento(s)</span>
+          </div>
+          <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <p class="text-caption text-gefinc-muted">Entradas</p>
+              <p class="financial-value text-title-sm font-bold text-gefinc-primary">{{ money(summary.incomeTotal) }}</p>
+            </div>
+            <div>
+              <p class="text-caption text-gefinc-muted">Saídas</p>
+              <p class="financial-value text-title-sm font-bold text-gefinc-danger">{{ money(summary.expenseTotal) }}</p>
+            </div>
+            <div>
+              <p class="text-caption text-gefinc-muted">Saldo</p>
+              <p class="financial-value text-title-sm font-bold">{{ money(summary.balance) }}</p>
+            </div>
+          </div>
+        </section>
+      }
 
       @if (message(); as text) {
         <p class="gef-alert-error" role="alert">{{ text }}</p>
@@ -235,6 +280,25 @@ export const IMPACT_WAIT_MS = 3_000;
                 [ngModel]="editCategory()"
                 (ngModelChange)="editCategory.set($event); panelError.set(null)"
               />
+            </div>
+            <div>
+              <gef-tag-picker
+                label="Tags"
+                [ngModel]="editTagIds()"
+                (ngModelChange)="editTagIds.set($event); panelError.set(null)"
+              />
+            </div>
+            <div>
+              <label class="gef-label" for="editNotes">Observações</label>
+              <textarea
+                id="editNotes"
+                class="gef-input min-h-[4.5rem] resize-y"
+                maxlength="500"
+                rows="2"
+                placeholder="Detalhes livres sobre este lançamento…"
+                [ngModel]="editNotes"
+                (ngModelChange)="editNotes = $event; panelError.set(null)"
+              ></textarea>
             </div>
             @if (amountOnlyThis(p.tx)) {
               <p class="text-caption text-gefinc-muted" aria-live="polite">O novo valor vale só para esta {{ p.tx.recurrenceType === 'INSTALLMENT' ? 'parcela' : 'ocorrência' }}.</p>
@@ -370,6 +434,16 @@ export const IMPACT_WAIT_MS = 3_000;
                     <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
                     {{ reference.category(tx.categoryId)?.name }}
                   </p>
+                  @if (tx.notes) {
+                    <p class="mt-1 text-caption text-gefinc-muted line-clamp-2" data-testid="tx-notes">{{ tx.notes }}</p>
+                  }
+                  @if (tx.tags && tx.tags.length > 0) {
+                    <div class="mt-1.5 flex flex-wrap gap-1" data-testid="tx-tags">
+                      @for (tag of tx.tags; track tag.id) {
+                        <gef-tag-chip [tag]="tag" />
+                      }
+                    </div>
+                  }
                 </div>
                 <div class="shrink-0 text-right">
                   <p class="financial-value flex items-center justify-end gap-1 font-bold" [class.text-gefinc-primary]="isIncome(tx)" [class.text-gefinc-danger]="!isIncome(tx)" [attr.data-kind]="isIncome(tx) ? 'income' : 'expense'">
@@ -424,6 +498,16 @@ export const IMPACT_WAIT_MS = 3_000;
                       <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
                       {{ reference.category(tx.categoryId)?.name }}
                     </p>
+                    @if (tx.notes) {
+                      <p class="mt-1 max-w-md truncate text-caption text-gefinc-muted" [title]="tx.notes" data-testid="tx-notes">{{ tx.notes }}</p>
+                    }
+                    @if (tx.tags && tx.tags.length > 0) {
+                      <div class="mt-1 flex flex-wrap gap-1" data-testid="tx-tags">
+                        @for (tag of tx.tags; track tag.id) {
+                          <gef-tag-chip [tag]="tag" />
+                        }
+                      </div>
+                    }
                   </td>
                   <td class="max-w-56 px-3 py-3">
                     <gef-account-badge [account]="accountOf(tx)" [showHolder]="false" />
@@ -480,6 +564,7 @@ export const IMPACT_WAIT_MS = 3_000;
 })
 export class TransactionsPage implements OnInit {
   private readonly api = inject(TransactionsApi);
+  private readonly tagsApi = inject(TagsApi);
   private readonly notices = inject(NoticeService);
   protected readonly reference = inject(ReferenceData);
   protected readonly viewport = inject(Viewport);
@@ -500,6 +585,8 @@ export class TransactionsPage implements OnInit {
   protected readonly status = signal<TransactionStatus | ''>(this.initialStatus === 'PENDING' || this.initialStatus === 'PAID' ? this.initialStatus : '');
   protected readonly accountId = signal(0);
   protected readonly categoryId = signal(0);
+  protected readonly selectedTagIds = signal<number[]>([]);
+  protected readonly tagSummary = signal<TagSummary | null>(null);
   /** Período de vencimento (`AAAA-MM-DD`, inclusivo); vazio é sem limite. Com algum limite preenchido, o mês não é usado. */
   protected readonly dateFrom = signal('');
   protected readonly dateTo = signal('');
@@ -542,6 +629,7 @@ export class TransactionsPage implements OnInit {
   protected readonly message = signal<string | null>(null);
   protected readonly formOpen = signal(false);
   protected readonly filtersOpen = signal(false);
+  protected readonly tagsOpen = signal(false);
   protected readonly kindOptions: SelectOption[] = [
     { value: '', label: 'Receitas e despesas' },
     { value: 'EXPENSE', label: 'Despesas' },
@@ -564,7 +652,7 @@ export class TransactionsPage implements OnInit {
     ...this.reference.categories().map((c) => ({ value: c.id, label: c.name })),
   ]);
   protected readonly activeFilters = computed(
-    () => [this.kind() !== '', this.status() !== '', this.accountId() !== 0, this.categoryId() !== 0, this.periodActive()].filter(Boolean).length,
+    () => [this.kind() !== '', this.status() !== '', this.accountId() !== 0, this.categoryId() !== 0, this.selectedTagIds().length > 0, this.periodActive()].filter(Boolean).length,
   );
   protected readonly panel = signal<Panel | null>(null);
   /** Ação do painel em andamento: toques repetidos não registram a operação de novo. */
@@ -579,8 +667,10 @@ export class TransactionsPage implements OnInit {
   protected readonly payerAccounts = computed(() => transferableAccounts(this.reference.accounts()));
   protected editDescription = '';
   protected editDueDate = '';
+  protected editNotes = '';
   protected readonly editAmount = signal<string | null>(null);
   protected readonly editCategory = signal(0);
+  protected readonly editTagIds = signal<number[]>([]);
   /** Alcance do novo valor ou categoria: só a ocorrência (padrão) ou desta em diante. */
   protected readonly editScope = signal<'SINGLE' | 'NEXT'>('SINGLE');
   /** Só categorias do mesmo tipo (receita ou despesa) da atual. */
@@ -593,6 +683,7 @@ export class TransactionsPage implements OnInit {
   private readonly holderView = inject(HolderViewService);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSub: Subscription | null = null;
+  private summarySub: Subscription | null = null;
   private loadSeq = 0;
 
   private readonly incomeIds = computed(
@@ -603,6 +694,7 @@ export class TransactionsPage implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       this.clearSearchTimer();
       this.loadSub?.unsubscribe();
+      this.summarySub?.unsubscribe();
     });
     // Qualquer mudança de mês, busca ou filtro volta à primeira página e recarrega.
     effect(() => {
@@ -611,6 +703,7 @@ export class TransactionsPage implements OnInit {
       this.status();
       this.accountId();
       this.categoryId();
+      this.selectedTagIds();
       this.dateFrom();
       this.dateTo();
       this.searchQuery();
@@ -630,6 +723,7 @@ export class TransactionsPage implements OnInit {
 
   ngOnInit(): void {
     this.reference.refresh();
+    this.reference.refreshTags();
   }
 
   /** Limpa o período e volta ao mês atual. */
@@ -668,17 +762,21 @@ export class TransactionsPage implements OnInit {
   protected load(): void {
     this.loadSub?.unsubscribe();
     this.loadSub = null;
+    this.summarySub?.unsubscribe();
+    this.summarySub = null;
     if (this.periodError()) {
       // Período invertido: a tela avisa em vez de chamar o servidor.
       this.loading.set(false);
       this.loadError.set(null);
       this.items.set([]);
       this.total.set(0);
+      this.tagSummary.set(null);
       return;
     }
     this.loading.set(true);
     this.loadError.set(null);
     const seq = ++this.loadSeq;
+    const tagIds = this.selectedTagIds();
     this.loadSub = this.api
       .list({
         month: this.periodActive() ? undefined : this.month(),
@@ -689,6 +787,7 @@ export class TransactionsPage implements OnInit {
         accountId: this.accountId() || undefined,
         categoryId: this.categoryId() || undefined,
         holderType: this.holderView.effective() ?? undefined,
+        tagIds: tagIds.length > 0 ? tagIds : undefined,
         q: this.searchQuery() || undefined,
         page: this.page(),
         size: PAGE_SIZE,
@@ -713,6 +812,30 @@ export class TransactionsPage implements OnInit {
           this.loading.set(false);
         },
       });
+    if (tagIds.length > 0) {
+      this.summarySub = this.tagsApi
+        .summary({
+          month: this.periodActive() ? undefined : this.month(),
+          dateFrom: this.dateFrom() || undefined,
+          dateTo: this.dateTo() || undefined,
+          holderType: this.holderView.effective() ?? undefined,
+          tagIds,
+        })
+        .subscribe({
+          next: (summary) => {
+            if (seq === this.loadSeq) {
+              this.tagSummary.set(summary);
+            }
+          },
+          error: () => {
+            if (seq === this.loadSeq) {
+              this.tagSummary.set(null);
+            }
+          },
+        });
+    } else {
+      this.tagSummary.set(null);
+    }
   }
 
   protected goTo(page: number): void {
@@ -862,9 +985,21 @@ export class TransactionsPage implements OnInit {
     this.editAmount.set(tx.amount);
     this.editDueDate = tx.dueDate;
     this.editCategory.set(tx.categoryId);
+    this.editNotes = tx.notes ?? '';
+    this.editTagIds.set((tx.tags ?? []).map((t) => t.id));
     this.editScope.set('SINGLE');
     this.panelError.set(null);
     this.panel.set({ kind: 'edit', tx });
+  }
+
+  private notesChanged(tx: Transaction): boolean {
+    return this.editNotes.trim() !== (tx.notes ?? '').trim();
+  }
+
+  private tagsChanged(tx: Transaction): boolean {
+    const prev = (tx.tags ?? []).map((t) => t.id).sort((a, b) => a - b);
+    const next = [...this.editTagIds()].sort((a, b) => a - b);
+    return prev.length !== next.length || prev.some((id, idx) => id !== next[idx]);
   }
 
   protected amountChanged(tx: Transaction): boolean {
@@ -1001,6 +1136,8 @@ export class TransactionsPage implements OnInit {
         ...(financial && amount ? { amount } : {}),
         ...(financial && !this.isCard(tx) ? { dueDate: this.editDueDate } : {}),
         ...(this.categoryChanged(tx) ? { categoryId: this.editCategory() } : {}),
+        ...(this.notesChanged(tx) ? { notes: this.editNotes.trim() } : {}),
+        ...(this.tagsChanged(tx) ? { tagIds: this.editTagIds() } : {}),
         version: tx.version,
       }),
       'Lançamento atualizado.',
@@ -1022,6 +1159,8 @@ export class TransactionsPage implements OnInit {
       ...(description !== tx.description ? { description } : {}),
       ...(!amount && newAmount && this.amountChanged(tx) ? { amount: newAmount } : {}),
       ...(this.canEditFinancial(tx) && !this.isCard(tx) && this.editDueDate !== tx.dueDate ? { dueDate: this.editDueDate } : {}),
+      ...(this.notesChanged(tx) ? { notes: this.editNotes.trim() } : {}),
+      ...(this.tagsChanged(tx) ? { tagIds: this.editTagIds() } : {}),
     };
     const applied =
       amount && categoryId ? 'O valor e a categoria foram atualizados' : categoryId ? 'A categoria foi atualizada' : 'O valor foi atualizado';

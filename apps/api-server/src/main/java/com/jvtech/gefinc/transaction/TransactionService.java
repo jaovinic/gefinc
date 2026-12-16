@@ -7,6 +7,7 @@ import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
+import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.Patch;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionPage;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
@@ -36,6 +37,7 @@ public class TransactionService {
   private final CategoryRepository categories;
   private final CategorySwap categorySwap;
   private final IncomeSettlement incomeSettlement;
+  private final TagService tagService;
   private final Clock clock;
 
   TransactionService(
@@ -48,6 +50,7 @@ public class TransactionService {
       CategoryRepository categories,
       CategorySwap categorySwap,
       IncomeSettlement incomeSettlement,
+      TagService tagService,
       Clock clock) {
     this.transactions = transactions;
     this.groups = groups;
@@ -58,6 +61,7 @@ public class TransactionService {
     this.categories = categories;
     this.categorySwap = categorySwap;
     this.incomeSettlement = incomeSettlement;
+    this.tagService = tagService;
     this.clock = clock;
   }
 
@@ -74,8 +78,22 @@ public class TransactionService {
     if (filter.q() != null && filter.q().strip().length() > MAX_SEARCH_LENGTH) {
       throw new ApiException(ErrorCode.BAD_REQUEST, "Busca muito longa.");
     }
+    List<Long> cleanTagIds = TagService.sanitizeFilterTagIds(filter.tagIds());
+    TransactionSearch.Filter normalizedFilter =
+        new TransactionSearch.Filter(
+            filter.month(),
+            filter.accountId(),
+            filter.categoryId(),
+            filter.kind(),
+            filter.recurrenceType(),
+            filter.status(),
+            filter.holderType(),
+            filter.dateFrom(),
+            filter.dateTo(),
+            cleanTagIds,
+            filter.q());
     incomeSettlement.settleDue(userId);
-    TransactionSearch.Result result = search.search(userId, filter, page, size);
+    TransactionSearch.Result result = search.search(userId, normalizedFilter, page, size);
     return new TransactionPage(
         mapper.toResponses(
             result.rows().stream().map(TransactionSearch.Row::transaction).toList(),
@@ -106,6 +124,8 @@ public class TransactionService {
     boolean hasFinancialChange = patch.amount() != null || patch.dueDate() != null;
     boolean hasDescription = patch.description() != null;
     boolean hasCategory = patch.categoryId() != null;
+    boolean hasNotes = patch.notes() != null;
+    boolean hasTags = patch.tagIds() != null;
     boolean card =
         (hasFinancialChange || hasCategory)
             && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
@@ -113,8 +133,9 @@ public class TransactionService {
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
-    if (!hasFinancialChange && !hasDescription && !hasCategory) {
-      throw ApiException.validation("Informe a descrição, o valor, o vencimento ou a categoria.");
+    if (!hasFinancialChange && !hasDescription && !hasCategory && !hasNotes && !hasTags) {
+      throw ApiException.validation(
+          "Informe a descrição, o valor, o vencimento, a categoria, a observação ou as tags.");
     }
     if (hasFinancialChange && tx.isPaid() && !autoIncome) {
       throw new ApiException(
@@ -177,8 +198,14 @@ public class TransactionService {
     if (newDescription != null) {
       group.setDescription(newDescription);
     }
-    if (groupAbandoned || newDescription != null) {
+    if (hasNotes) {
+      group.setNotes(TagService.normalizeNotes(patch.notes()));
+    }
+    if (groupAbandoned || newDescription != null || hasNotes) {
       groups.saveAndFlush(group);
+    }
+    if (hasTags) {
+      tagService.syncGroupTags(userId, group.getId(), patch.tagIds());
     }
     return mapper.toResponse(tx, group);
   }

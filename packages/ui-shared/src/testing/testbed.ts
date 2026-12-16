@@ -37,6 +37,7 @@ export function configureHttpTesting() {
     flushReference() {
       http.expectOne((r) => r.url === `${API}/accounts`).flush(ACCOUNTS);
       http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     },
     expectGet(path: string): TestRequest {
       return http.expectOne((r) => r.method === 'GET' && r.url === `${API}${path}`);

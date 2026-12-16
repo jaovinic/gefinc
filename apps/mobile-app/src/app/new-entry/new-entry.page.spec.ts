@@ -66,6 +66,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -478,6 +479,7 @@ describe('NewEntryPage - parcelamento no cartão', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 

@@ -1,5 +1,7 @@
 package com.jvtech.gefinc.transaction;
 
+import com.jvtech.gefinc.common.validation.NoNul;
+import com.jvtech.gefinc.tag.TagDtos.TagResponse;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -36,7 +38,9 @@ public final class TransactionDtos {
       @NotNull(message = "Informe a data da compra.") LocalDate purchaseDate,
       LocalDate firstDueDate,
       Boolean payNow,
-      RecurrenceFrequency recurrenceFrequency) {
+      RecurrenceFrequency recurrenceFrequency,
+      @NoNul @Size(max = 500, message = "Observação muito longa.") String notes,
+      @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -49,6 +53,8 @@ public final class TransactionDtos {
           @Size(max = 120, message = "Descrição muito longa.")
           String description,
       @NotNull(message = "Informe a categoria.") Long categoryId,
+      @NoNul @Size(max = 500, message = "Observação muito longa.") String notes,
+      @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
@@ -87,6 +93,8 @@ public final class TransactionDtos {
           BigDecimal amount,
       LocalDate dueDate,
       Long categoryId,
+      @NoNul @Size(max = 500, message = "Observação muito longa.") String notes,
+      @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
@@ -111,6 +119,8 @@ public final class TransactionDtos {
       long accountId,
       long categoryId,
       String description,
+      String notes,
+      List<TagResponse> tags,
       RecurrenceType recurrenceType,
       RecurrenceFrequency recurrenceFrequency,
       int installmentNumber,
@@ -133,6 +143,8 @@ public final class TransactionDtos {
   public record GroupDetailResponse(
       long id,
       String description,
+      String notes,
+      List<TagResponse> tags,
       RecurrenceType recurrenceType,
       RecurrenceFrequency recurrenceFrequency,
       int totalInstallments,

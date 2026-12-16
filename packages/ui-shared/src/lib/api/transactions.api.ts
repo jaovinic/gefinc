@@ -30,7 +30,9 @@ export interface TransactionFilter {
   dateFrom?: string;
   /** Vencimento até esta data (`AAAA-MM-DD`, inclusiva). */
   dateTo?: string;
-  /** Busca literal por descrição (sem diferenciar maiúsculas e minúsculas). */
+  /** Filtra lançamentos associados a qualquer uma das tags informadas. */
+  tagIds?: number[];
+  /** Busca literal por descrição ou observação (sem diferenciar maiúsculas e minúsculas). */
   q?: string;
   page?: number;
   size?: number;
@@ -50,7 +52,13 @@ export class TransactionsApi {
   list(filter: TransactionFilter = {}): Observable<TransactionPage> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(filter)) {
-      if (value !== undefined && value !== null && value !== '') {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (item !== undefined && item !== null && item !== '') {
+            params = params.append(key, String(item));
+          }
+        }
+      } else if (value !== undefined && value !== null && value !== '') {
         params = params.set(key, String(value));
       }
     }

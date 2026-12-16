@@ -8,6 +8,7 @@ import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
+import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.AmountChange;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupImpact;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupInput;
@@ -49,6 +50,7 @@ public class TransactionGroupService {
   private final Clock clock;
   private final InvoiceBalanceGuard guard;
   private final IncomeSettlement incomeSettlement;
+  private final TagService tagService;
 
   public TransactionGroupService(
       TransactionGroupRepository groups,
@@ -59,6 +61,7 @@ public class TransactionGroupService {
       Clock clock,
       InvoiceBalanceGuard guard,
       IncomeSettlement incomeSettlement,
+      TagService tagService,
       PlatformTransactionManager transactionManager) {
     this.transaction = new TransactionTemplate(transactionManager);
     this.groups = groups;
@@ -69,6 +72,7 @@ public class TransactionGroupService {
     this.clock = clock;
     this.guard = guard;
     this.incomeSettlement = incomeSettlement;
+    this.tagService = tagService;
   }
 
   /** Grupo com as suas ocorrências. */
@@ -204,7 +208,9 @@ public class TransactionGroupService {
               input.purchaseDate(),
               input.firstDueDate(),
               input.payNow(),
-              input.recurrenceFrequency());
+              input.recurrenceFrequency(),
+              input.notes(),
+              input.tagIds());
       return createVariable(userId, account, single);
     }
     if (input.totalAmount().movePointRight(2).longValueExact() < installments) {
@@ -261,7 +267,7 @@ public class TransactionGroupService {
 
   private TransactionGroup saveGroup(
       long userId, GroupInput input, int installments, LocalDate firstDueDate) {
-    return groups.saveAndFlush(
+    TransactionGroup group =
         new TransactionGroup(
             userId,
             input.description().strip(),
@@ -273,7 +279,11 @@ public class TransactionGroupService {
             input.purchaseDate(),
             firstDueDate,
             frequencyOf(input),
-            clock.instant()));
+            clock.instant());
+    group.setNotes(TagService.normalizeNotes(input.notes()));
+    TransactionGroup saved = groups.saveAndFlush(group);
+    tagService.syncGroupTags(userId, saved.getId(), input.tagIds());
+    return saved;
   }
 
   /**
@@ -349,7 +359,13 @@ public class TransactionGroupService {
     Category target = categorySwap.require(userId, group.getCategoryId(), input.categoryId());
     group.setDescription(input.description().strip());
     group.setCategoryId(target.getId());
+    if (input.notes() != null) {
+      group.setNotes(TagService.normalizeNotes(input.notes()));
+    }
     groups.saveAndFlush(group);
+    if (input.tagIds() != null) {
+      tagService.syncGroupTags(userId, groupId, input.tagIds());
+    }
     transactions.reassignPendingOfGroup(groupId, userId, target.getId());
     return get(userId, groupId);
   }
