@@ -72,6 +72,8 @@ export type TransactionGroupDetail = Schemas['TransactionGroupDetail'];
 export type GroupImpact = Schemas['GroupImpact'];
 export type AnticipateInstallmentsRequest = Schemas['AnticipateInstallmentsRequest'];
 export type Transaction = Schemas['Transaction'];
+export type TransactionSplit = Schemas['TransactionSplit'];
+export type TransactionSplitInput = Schemas['TransactionSplitInput'];
 export type TransactionPatch = Schemas['TransactionPatch'];
 export type TransactionPage = Schemas['TransactionPage'];
 

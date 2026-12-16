@@ -1493,5 +1493,49 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
 
       expect(el.querySelector('gef-anticipate-panel')).toBeNull();
     });
+
+    it('exibe selo expansível de divisão em lançamento dividido e envia splits no PATCH ao editar', async () => {
+      const ctx = configureHttpTesting();
+      const splitTx = {
+        ...pending,
+        id: 77,
+        description: 'Supermercado Split',
+        amount: '150.00',
+        splits: [
+          { id: 1, categoryId: 1, amount: '60.00', note: 'Frutas' },
+          { id: 2, categoryId: 2, amount: '90.00' },
+        ],
+      };
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page([splitTx]));
+      ctx.flushReference();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      const badge = el.querySelector('[data-testid="split-badge"]') as HTMLButtonElement;
+      expect(badge).not.toBeNull();
+      expect(badge.textContent).toContain('2 categorias');
+      badge.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="split-details"]')?.textContent).toContain('Frutas');
+
+      chooseAction(fixture, el, 'Supermercado Split', 'Editar');
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="split-editor"]')).not.toBeNull();
+
+      clickButton(el, 'Salvar');
+      const patch = ctx.http.expectOne({ method: 'PATCH', url: `${API}/transactions/77` });
+      expect(patch.request.body).toMatchObject({
+        splits: [
+          { categoryId: 1, amount: '60.00', note: 'Frutas' },
+          { categoryId: 2, amount: '90.00' },
+        ],
+      });
+      patch.flush(splitTx);
+      ctx.http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transactions`).flush(page([splitTx]));
+    });
   });
 });

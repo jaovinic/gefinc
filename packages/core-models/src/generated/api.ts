@@ -6199,6 +6199,22 @@ export interface components {
             notes?: string;
             /** @description IDs das tags associadas ao lançamento (até 20). */
             tagIds?: number[];
+            /** @description Divisão do valor total entre 2 a 20 categorias do mesmo tipo (sem duplicatas). Permitido em `VARIABLE` e `INSTALLMENT` (rateado proporcionalmente entre as parcelas); em `FIXED` responde `422`. A soma das fatias deve ser exatamente igual a `totalAmount`. */
+            splits?: components["schemas"]["TransactionSplitInput"][];
+        };
+        TransactionSplitInput: {
+            /** Format: int64 */
+            categoryId: number;
+            amount: components["schemas"]["Money"];
+            note?: string;
+        };
+        TransactionSplit: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            categoryId: number;
+            amount: components["schemas"]["Money"];
+            note?: string;
         };
         TransactionGroupUpdate: {
             description: string;
@@ -6264,6 +6280,8 @@ export interface components {
             description: string;
             notes?: string;
             tags?: components["schemas"]["Tag"][];
+            /** @description Divisão do lançamento entre múltiplas categorias (omitido quando categoria única). */
+            splits?: components["schemas"]["TransactionSplit"][];
             recurrenceType?: components["schemas"]["RecurrenceType"];
             /** @description Presente só em lançamento `FIXED` */
             recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
@@ -6299,6 +6317,8 @@ export interface components {
             notes?: string;
             /** @description Se informado, substitui as tags do grupo (lista vazia remove todas). */
             tagIds?: number[];
+            /** @description Se informado com 2 a 20 itens, cria ou substitui a divisão do lançamento (soma deve ser igual ao valor final do lançamento). Lista vazia (`[]`) remove a divisão e volta para categoria única. */
+            splits?: components["schemas"]["TransactionSplitInput"][];
             /** Format: int64 */
             version: number;
         };

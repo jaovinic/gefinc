@@ -11,6 +11,7 @@ import com.jvtech.gefinc.support.TestApi;
 import com.jvtech.gefinc.support.TestUsers;
 import com.jvtech.gefinc.support.TestUsers.TestUser;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -260,5 +261,29 @@ class DashboardIT extends IntegrationTestBase {
     api.call(ana, HttpMethod.GET, "/dashboard", null).andExpect(status().isBadRequest());
     api.call(ana, HttpMethod.GET, "/dashboard?month=2026-13", null)
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void lancamentoDivididoAgregaPorCategoriaSemDuplicarTotaisGerais() throws Exception {
+    // Cria despesa dividida de R$ 200,00 no cartão: 120,00 Alimentação + 80,00 Compras
+    Map<String, Object> splitBody =
+        api.variableBody("Supermercado Split", "200.00", card, food, "2026-11-05", null);
+    splitBody.put(
+        "splits",
+        List.of(
+            Map.of("categoryId", food, "amount", "120.00"),
+            Map.of("categoryId", shopping, "amount", "80.00")));
+    api.createGroup(ana, splitBody);
+
+    JsonNode nov = dashboard("2026-11");
+    // Base do BeforeEach: 380.50 + 200.00 = 580.50 (zero dupla contagem)
+    assertThat(nov.get("totalMonth").asText()).isEqualTo("580.50");
+    // Alimentação: 150.00 (Mercado) + 90.50 (Luz) + 120.00 (split) = 360.50
+    // Compras: 100.00 (base) + 80.00 (split) = 180.00
+    Map<Long, String> byCat = new java.util.HashMap<>();
+    nov.get("byCategory")
+        .forEach(item -> byCat.put(item.get("categoryId").asLong(), item.get("amount").asText()));
+    assertThat(byCat.get(food)).isEqualTo("360.50");
+    assertThat(byCat.get(shopping)).isEqualTo("180.00");
   }
 }

@@ -870,7 +870,7 @@ describe('GroupForm - receita entra na conta', () => {
     expect(el.textContent).not.toContain('Data da compra');
     expect(el.textContent).not.toContain('Vencimento');
     expect(el.textContent).not.toContain('Já recebi');
-    expect(el.querySelector('.gef-switch')).toBeNull();
+    expect(el.querySelector('#payNow')).toBeNull();
   });
 
   it('o recebimento fixo chama a data de "Primeiro recebimento"', async () => {
@@ -1150,5 +1150,66 @@ describe('GroupForm - aviso de limite de crédito do cartão', () => {
     expect(hint).not.toBeNull();
     expect(hint.getAttribute('data-status')).toBe('EXCEEDED');
     expect(hint.textContent).toContain('ultrapassa o limite do cartão');
+  });
+});
+
+describe('GroupForm - divisão entre categorias (split)', () => {
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((r) => r.url === `${API}/budgets`)
+      .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
+    http.verify();
+  });
+
+  it('envia splits com categoria principal da maior fatia e oculta budget-hint quando ativo', async () => {
+    const ctx = configureHttpTesting();
+    const fixture = TestBed.createComponent(GroupForm);
+    fixture.detectChanges();
+    ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush([
+      { id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0 },
+    ]);
+    ctx.http.expectOne((r) => r.url === `${API}/categories`).flush([
+      { id: 10, name: 'Alimentação', type: 'EXPENSE', colorHex: '#22C55E', default: true },
+      { id: 11, name: 'Limpeza', type: 'EXPENSE', colorHex: '#3B82F6', default: false },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    type(el, '#description', 'Supermercado');
+    chooseAccount(fixture, el, '1');
+    type(el, 'gef-money-input input', '15000'); // R$ 150,00
+    fixture.detectChanges();
+
+    const toggle = el.querySelector('[data-testid="split-toggle"]') as HTMLInputElement;
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(el.querySelector('gef-budget-hint')).toBeNull();
+    expect(el.querySelector('[data-testid="split-editor"]')).not.toBeNull();
+
+    // Atualiza fatias pelo componente para simular seleção das 2 categorias
+    const cmp = fixture.componentInstance as unknown as { onSplitRowsChange(rows: unknown[]): void };
+    cmp.onSplitRowsChange([
+      { categoryId: 10, amount: '40.00', note: 'Frutas' },
+      { categoryId: 11, amount: '110.00', note: '' },
+    ]);
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const post = ctx.http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+    expect(post.request.body).toMatchObject({
+      description: 'Supermercado',
+      totalAmount: '150.00',
+      categoryId: 11,
+      splits: [
+        { categoryId: 10, amount: '40.00', note: 'Frutas' },
+        { categoryId: 11, amount: '110.00' },
+      ],
+    });
+    post.flush({}, { status: 201, statusText: 'Created' });
   });
 });

@@ -3901,6 +3901,30 @@ components:
           maxItems: 20
           items: { type: integer, format: int64 }
           description: IDs das tags associadas ao lançamento (até 20).
+        splits:
+          type: array
+          minItems: 2
+          maxItems: 20
+          items: { $ref: '#/components/schemas/TransactionSplitInput' }
+          description: >-
+            Divisão do valor total entre 2 a 20 categorias do mesmo tipo (sem duplicatas). Permitido em
+            `VARIABLE` e `INSTALLMENT` (rateado proporcionalmente entre as parcelas); em `FIXED` responde `422`.
+            A soma das fatias deve ser exatamente igual a `totalAmount`.
+    TransactionSplitInput:
+      type: object
+      required: [categoryId, amount]
+      properties:
+        categoryId: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: string, maxLength: 120 }
+    TransactionSplit:
+      type: object
+      required: [id, categoryId, amount]
+      properties:
+        id: { type: integer, format: int64 }
+        categoryId: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: string, maxLength: 120 }
     TransactionGroupUpdate:
       type: object
       required: [description, categoryId, version]
@@ -3986,6 +4010,10 @@ components:
         tags:
           type: array
           items: { $ref: '#/components/schemas/Tag' }
+        splits:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionSplit' }
+          description: Divisão do lançamento entre múltiplas categorias (omitido quando categoria única).
         recurrenceType: { $ref: '#/components/schemas/RecurrenceType' }
         recurrenceFrequency:
           allOf:
@@ -4031,6 +4059,13 @@ components:
           maxItems: 20
           items: { type: integer, format: int64 }
           description: Se informado, substitui as tags do grupo (lista vazia remove todas).
+        splits:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/TransactionSplitInput' }
+          description: >-
+            Se informado com 2 a 20 itens, cria ou substitui a divisão do lançamento (soma deve ser igual ao
+            valor final do lançamento). Lista vazia (`[]`) remove a divisão e volta para categoria única.
         version: { type: integer, format: int64 }
     TransactionPage:
       type: object

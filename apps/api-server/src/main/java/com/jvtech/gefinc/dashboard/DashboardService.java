@@ -217,7 +217,6 @@ public class DashboardService {
       }
 
       totalMonth = totalMonth.add(sum);
-      byCategory.merge(categoryId, sum, BigDecimal::add);
       if (account.isCreditCard()) {
         byCard.merge(accountId, sum, BigDecimal::add);
       } else if (account.isStoreCredit()) {
@@ -265,18 +264,28 @@ public class DashboardService {
     // Mesma regra de /balances: só receita em conta (não cartão); recebida = paga até hoje.
     BigDecimal totalIncome = BigDecimal.ZERO;
     BigDecimal totalReceived = BigDecimal.ZERO;
-    Map<Long, BigDecimal> byIncomeCategory = new HashMap<>();
     for (Object[] row : incomeRows(userId, first, today)) {
       Account account = accountsById.get((Long) row[0]);
       if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
         continue;
       }
-      long categoryId = (Long) row[1];
       BigDecimal sum = (BigDecimal) row[2];
-      byIncomeCategory.merge(categoryId, sum, BigDecimal::add);
       totalIncome = totalIncome.add(sum);
       totalReceived = totalReceived.add((BigDecimal) row[3]);
     }
+
+    // Agregação por categoria considerando splits quando presentes (zero dupla contagem).
+    accumulateCategoryTotals(
+        byCategory,
+        categoryRows(userId, first, CategoryType.EXPENSE, false),
+        holderType,
+        accountsById);
+    Map<Long, BigDecimal> byIncomeCategory = new HashMap<>();
+    accumulateCategoryTotals(
+        byIncomeCategory,
+        categoryRows(userId, first, CategoryType.INCOME, true),
+        holderType,
+        accountsById);
 
     InterHolderTransfers interHolder =
         holderType == null ? null : interHolderTransfers(userId, month, holderType, accountsById);
@@ -596,6 +605,76 @@ public class DashboardService {
         .setParameter("userId", userId)
         .setParameter("month", month)
         .getResultList();
+  }
+
+  private static void accumulateCategoryTotals(
+      Map<Long, BigDecimal> target,
+      List<Object[]> rows,
+      HolderType holderType,
+      Map<Long, Account> accountsById) {
+    for (Object[] row : rows) {
+      Account account = accountsById.get((Long) row[0]);
+      if (!AccountHolderResolver.matches(account, holderType, accountsById)) {
+        continue;
+      }
+      long categoryId = (Long) row[1];
+      BigDecimal sum = (BigDecimal) row[2];
+      target.merge(categoryId, sum, BigDecimal::add);
+    }
+  }
+
+  /**
+   * Totais por conta e categoria no mês usando {@code transaction_splits} quando a ocorrência é
+   * dividida e {@code transactions.category_id} quando não há divisão.
+   */
+  private List<Object[]> categoryRows(
+      long userId, LocalDate month, CategoryType type, boolean balanceAccountsOnly) {
+    String accountJoin = balanceAccountsOnly ? ", Account a" : "";
+    String accountFilter =
+        balanceAccountsOnly
+            ? " and a.id = t.accountId and a.userId = t.userId and a.type in (:balanceTypes)"
+            : "";
+
+    var unsplitQuery =
+        em.createQuery(
+                "select t.accountId, t.categoryId, sum(t.amount)"
+                    + " from Transaction t, Category c"
+                    + accountJoin
+                    + " where c.id = t.categoryId and c.userId = t.userId"
+                    + accountFilter
+                    + " and c.type = :type and t.userId = :userId and t.referenceMonth = :month"
+                    + " and not exists (select 1 from TransactionSplit s"
+                    + " where s.transactionId = t.id and s.userId = t.userId)"
+                    + " group by t.accountId, t.categoryId",
+                Object[].class)
+            .setParameter("type", type)
+            .setParameter("userId", userId)
+            .setParameter("month", month);
+
+    var splitQuery =
+        em.createQuery(
+                "select t.accountId, s.categoryId, sum(s.amount)"
+                    + " from TransactionSplit s, Transaction t, Category c"
+                    + accountJoin
+                    + " where s.transactionId = t.id and s.userId = t.userId"
+                    + " and c.id = s.categoryId and c.userId = s.userId"
+                    + accountFilter
+                    + " and c.type = :type and t.userId = :userId and t.referenceMonth = :month"
+                    + " group by t.accountId, s.categoryId",
+                Object[].class)
+            .setParameter("type", type)
+            .setParameter("userId", userId)
+            .setParameter("month", month);
+
+    if (balanceAccountsOnly) {
+      List<AccountType> balanceTypes = List.of(AccountType.CHECKING, AccountType.CASH);
+      unsplitQuery.setParameter("balanceTypes", balanceTypes);
+      splitQuery.setParameter("balanceTypes", balanceTypes);
+    }
+
+    List<Object[]> combined = new ArrayList<>(unsplitQuery.getResultList());
+    combined.addAll(splitQuery.getResultList());
+    return combined;
   }
 
   private static BigDecimal scale(BigDecimal value) {

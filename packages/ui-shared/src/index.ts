@@ -11,6 +11,8 @@ export * from './lib/layout/sheet';
 export * from './lib/layout/confirm-dialog';
 export * from './lib/transactions/pending-marker';
 export * from './lib/transactions/group-form';
+export * from './lib/transactions/split-editor';
+export * from './lib/transactions/split-badge';
 export * from './lib/transactions/income-hint';
 export * from './lib/transactions/installment-amount';
 export * from './lib/transactions/amount-mode-switch';

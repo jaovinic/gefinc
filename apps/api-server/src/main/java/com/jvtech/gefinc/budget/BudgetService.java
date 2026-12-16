@@ -250,38 +250,71 @@ public class BudgetService {
   }
 
   private Map<Long, BigDecimal> spentByCategory(long userId, LocalDate month) {
-    List<Object[]> rows =
+    List<Object[]> unsplitRows =
         em.createQuery(
                 "select t.categoryId, sum(t.amount)"
                     + " from Transaction t, Category c"
                     + " where c.id = t.categoryId and c.userId = t.userId"
                     + " and c.type = :expense and t.userId = :userId and t.referenceMonth = :month"
+                    + " and not exists (select 1 from TransactionSplit s"
+                    + " where s.transactionId = t.id and s.userId = t.userId)"
                     + " group by t.categoryId",
                 Object[].class)
             .setParameter("expense", CategoryType.EXPENSE)
             .setParameter("userId", userId)
             .setParameter("month", month)
             .getResultList();
+    List<Object[]> splitRows =
+        em.createQuery(
+                "select s.categoryId, sum(s.amount)"
+                    + " from TransactionSplit s, Transaction t, Category c"
+                    + " where s.transactionId = t.id and s.userId = t.userId"
+                    + " and c.id = s.categoryId and c.userId = s.userId"
+                    + " and c.type = :expense and t.userId = :userId and t.referenceMonth = :month"
+                    + " group by s.categoryId",
+                Object[].class)
+            .setParameter("expense", CategoryType.EXPENSE)
+            .setParameter("userId", userId)
+            .setParameter("month", month)
+            .getResultList();
     Map<Long, BigDecimal> result = new HashMap<>();
-    for (Object[] row : rows) {
-      result.put((Long) row[0], (BigDecimal) row[1]);
+    for (Object[] row : unsplitRows) {
+      result.merge((Long) row[0], (BigDecimal) row[1], BigDecimal::add);
+    }
+    for (Object[] row : splitRows) {
+      result.merge((Long) row[0], (BigDecimal) row[1], BigDecimal::add);
     }
     return result;
   }
 
   private BigDecimal spentForCategory(long userId, long categoryId, LocalDate month) {
-    BigDecimal sum =
+    BigDecimal unsplit =
         em.createQuery(
                 "select coalesce(sum(t.amount), 0)"
                     + " from Transaction t"
                     + " where t.userId = :userId and t.categoryId = :categoryId"
+                    + " and t.referenceMonth = :month"
+                    + " and not exists (select 1 from TransactionSplit s"
+                    + " where s.transactionId = t.id and s.userId = t.userId)",
+                BigDecimal.class)
+            .setParameter("userId", userId)
+            .setParameter("categoryId", categoryId)
+            .setParameter("month", month)
+            .getSingleResult();
+    BigDecimal split =
+        em.createQuery(
+                "select coalesce(sum(s.amount), 0)"
+                    + " from TransactionSplit s, Transaction t"
+                    + " where s.transactionId = t.id and s.userId = t.userId"
+                    + " and s.userId = :userId and s.categoryId = :categoryId"
                     + " and t.referenceMonth = :month",
                 BigDecimal.class)
             .setParameter("userId", userId)
             .setParameter("categoryId", categoryId)
             .setParameter("month", month)
             .getSingleResult();
-    return sum != null ? sum : BigDecimal.ZERO;
+    BigDecimal total = unsplit != null ? unsplit : BigDecimal.ZERO;
+    return split != null ? total.add(split) : total;
   }
 
   static CategoryBudgetItem toItem(

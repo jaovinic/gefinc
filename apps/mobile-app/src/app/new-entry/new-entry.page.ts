@@ -20,16 +20,20 @@ import {
   ReferenceData,
   Select,
   type SelectOption,
+  SplitEditor,
+  type SplitDraftRow,
   TagPicker,
   TransactionsApi,
   accountsFor,
   belowMinimumPerInstallment,
+  createDefaultSplitRows,
   effectiveTotal,
   holdsBalance,
   incomeDateHint,
   messageFor,
   reconcileAccount,
   toProblem,
+  validateSplitRows,
 } from '@gefinc/ui-shared';
 import { invoiceDueDate, isoToBR, scheduleInstallments, todayIso } from '@gefinc/utils';
 import { NetworkStatus } from '../offline/network-status';
@@ -54,6 +58,8 @@ interface Draft {
   payNow?: boolean;
   notes?: string;
   tagIds?: number[];
+  splitEnabled?: boolean;
+  splitRows?: SplitDraftRow[];
 }
 
 /** Máximo de parcelas oferecido na tela rápida (o servidor aceita até 120, no cadastro completo). */
@@ -76,7 +82,7 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
  */
 @Component({
   selector: 'gef-new-entry-page',
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select, TagPicker],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select, SplitEditor, TagPicker],
   template: `
     <div class="gef-screen">
       <header class="gef-app-header">
@@ -113,20 +119,44 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
             enterkeyhint="next"
           />
         </div>
-        <div>
-          <gef-select
-            label="Categoria"
-            placeholder="Escolha a categoria"
-            emptyMessage="Nenhuma categoria disponível."
-            formControlName="categoryId"
-            [options]="categoryOptions()"
-          />
-          <gef-budget-hint
-            [kind]="kind()"
-            [categoryId]="categoryId()"
-            [month]="budgetMonth()"
-            [pendingAmount]="budgetPendingAmount()"
-          />
+        <div class="space-y-3">
+          <label class="gef-switch-row">
+            <input
+              id="quickSplitEnabled"
+              type="checkbox"
+              role="switch"
+              class="gef-switch"
+              data-testid="split-toggle"
+              [checked]="splitEnabled()"
+              (change)="onSplitToggle($event)"
+            />
+            <span>Dividir entre categorias</span>
+          </label>
+          @if (splitEnabled()) {
+            <gef-split-editor
+              [totalAmount]="total()"
+              [categories]="categories()"
+              [value]="splitRows()"
+              [serverError]="splitError() ?? serverErrors()['splits'] ?? null"
+              (valueChange)="onSplitRowsChange($event)"
+            />
+          } @else {
+            <div>
+              <gef-select
+                label="Categoria"
+                placeholder="Escolha a categoria"
+                emptyMessage="Nenhuma categoria disponível."
+                formControlName="categoryId"
+                [options]="categoryOptions()"
+              />
+              <gef-budget-hint
+                [kind]="kind()"
+                [categoryId]="categoryId()"
+                [month]="budgetMonth()"
+                [pendingAmount]="budgetPendingAmount()"
+              />
+            </div>
+          }
         </div>
         <div>
           <gef-account-picker
@@ -269,6 +299,9 @@ export class NewEntryPage implements OnInit, OnDestroy {
   protected readonly serverErrors = signal<Record<string, string>>({});
   protected readonly accountNotice = signal('');
   protected readonly busy = signal(false);
+  protected readonly splitEnabled = signal(false);
+  protected readonly splitRows = signal<SplitDraftRow[]>([]);
+  protected readonly splitError = signal<string | null>(null);
 
   protected readonly kind = signal<CategoryType>(this.route.snapshot.queryParamMap.get('tipo') === 'receita' ? 'INCOME' : 'EXPENSE');
   protected readonly isIncome = computed(() => this.kind() === 'INCOME');
@@ -415,6 +448,10 @@ export class NewEntryPage implements OnInit, OnDestroy {
         this.amountMode.set(draft.amountMode ?? 'INSTALLMENT');
         this.count.set(draft.installments ?? 1);
         this.payNow.set(draft.payNow ?? true);
+        if (draft.splitEnabled && draft.splitRows && draft.splitRows.length >= 2) {
+          this.splitEnabled.set(true);
+          this.splitRows.set(draft.splitRows);
+        }
         this.resetInstallmentsIfNotApplicable();
         return;
       }
@@ -443,7 +480,14 @@ export class NewEntryPage implements OnInit, OnDestroy {
     this.reference.refreshTags();
     this.unregisterDraft = this.drafts.register(
       DRAFT_KEY,
-      (): Draft => ({ ...this.form.getRawValue(), installments: this.installments(), amountMode: this.amountMode(), payNow: this.payNow() }),
+      (): Draft => ({
+        ...this.form.getRawValue(),
+        installments: this.installments(),
+        amountMode: this.amountMode(),
+        payNow: this.payNow(),
+        splitEnabled: this.splitEnabled(),
+        splitRows: this.splitRows(),
+      }),
     );
   }
 
@@ -453,6 +497,20 @@ export class NewEntryPage implements OnInit, OnDestroy {
 
   protected onPayNow(event: Event): void {
     this.payNow.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected onSplitToggle(event: Event): void {
+    const enabled = (event.target as HTMLInputElement).checked;
+    this.splitEnabled.set(enabled);
+    this.splitError.set(null);
+    if (enabled && this.splitRows().length < 2) {
+      this.splitRows.set(createDefaultSplitRows(this.categoryId(), this.total()));
+    }
+  }
+
+  protected onSplitRowsChange(rows: SplitDraftRow[]): void {
+    this.splitRows.set(rows);
+    this.splitError.set(null);
   }
 
   protected setDay(offset: number): void {
@@ -495,6 +553,10 @@ export class NewEntryPage implements OnInit, OnDestroy {
   private onKindChange(kind: CategoryType): void {
     this.kind.set(kind);
     this.serverErrors.set({});
+    if (this.splitEnabled()) {
+      this.splitRows.update((rows) => rows.map((r) => ({ ...r, categoryId: 0 })));
+      this.splitError.set(null);
+    }
     this.resetInstallmentsIfNotApplicable();
     const resolved = this.defaults.resolve(this.reference.accounts(), this.reference.categories(), quickKind(kind));
     this.form.controls.categoryId.setValue(resolved.categoryId);
@@ -529,12 +591,11 @@ export class NewEntryPage implements OnInit, OnDestroy {
       this.error.set(income ? 'Informe a data do recebimento (dd/mm/aaaa).' : 'Informe a data da despesa (dd/mm/aaaa).');
       return;
     }
-    if (accountId === 0 || categoryId === 0) {
+    if (accountId === 0 || (!this.splitEnabled() && categoryId === 0)) {
       this.error.set(`Cadastre uma conta e escolha a categoria para lançar a ${income ? 'receita' : 'despesa'}.`);
       return;
     }
     const account = this.reference.accounts().find((a) => a.id === accountId);
-    const category = this.reference.categories().find((c) => c.id === categoryId);
     const count = this.installments();
     const installment = count >= 2;
     const totalAmount = installment ? effectiveTotal(value.amount, count, this.amountMode()) : value.amount;
@@ -542,6 +603,19 @@ export class NewEntryPage implements OnInit, OnDestroy {
       this.error.set(MIN_PER_INSTALLMENT_MESSAGE);
       return;
     }
+    let resolvedCategoryId = categoryId;
+    let splitsPayload: TransactionGroupInput['splits'];
+    if (this.splitEnabled()) {
+      const check = validateSplitRows(this.splitRows(), totalAmount);
+      if (!check.valid) {
+        this.splitError.set(check.error);
+        this.error.set(check.error);
+        return;
+      }
+      resolvedCategoryId = check.primaryCategoryId;
+      splitsPayload = check.inputs;
+    }
+    const category = this.reference.categories().find((c) => c.id === resolvedCategoryId);
     // O "hoje" é recalculado aqui: a tela pode ter ficado aberta na virada do dia.
     const payNow = this.payNow() && !income && !!account && holdsBalance(account) && !installment && value.date === todayIso();
     const notes = value.notes.trim();
@@ -552,7 +626,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
       totalAmount,
       ...(installment ? { totalInstallments: count } : {}),
       accountId,
-      categoryId,
+      categoryId: resolvedCategoryId,
       purchaseDate: value.date,
       // Receita tem uma só data (a do recebimento); despesa fora de cartão vence na data; cartão (inclusive
       // parcelado) segue o fechamento e o vencimento da fatura, sem firstDueDate.
@@ -560,15 +634,17 @@ export class NewEntryPage implements OnInit, OnDestroy {
       ...(payNow ? { payNow: true } : {}),
       ...(notes ? { notes } : {}),
       ...(tagIds.length > 0 ? { tagIds } : {}),
+      ...(splitsPayload ? { splits: splitsPayload } : {}),
     };
     this.error.set(null);
+    this.splitError.set(null);
     this.serverErrors.set({});
     this.busy.set(true);
     const queuedBefore = this.offline.queuedCount();
     this.api.createGroup(input).subscribe({
       next: () => {
         this.busy.set(false);
-        void this.defaults.remember(accountId, categoryId, quickKind(value.kind));
+        void this.defaults.remember(accountId, resolvedCategoryId, quickKind(value.kind));
         // Sem conexão (ou com a rede caindo no meio do envio) o lançamento só foi para a fila do aparelho.
         const savedOnDevice = !this.network.online() || this.offline.queuedCount() > queuedBefore;
         const inMaintenance = savedOnDevice && this.network.online() && this.offline.lastQueueReason() === 'maintenance';

@@ -278,7 +278,7 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
       expect(input?.checked).toBe(true);
       expect(input?.getAttribute('role')).toBe('switch');
       expect(input?.getAttribute('aria-describedby')).toBe('date-hint');
-      expect(el.querySelector('label.gef-switch-row')?.textContent).toContain('Já paguei, dar baixa hoje');
+      expect(input?.closest('label.gef-switch-row')?.textContent).toContain('Já paguei, dar baixa hoje');
 
       type(el, 'gef-money-input input', '2550');
       submit(el);
@@ -988,6 +988,51 @@ describe('NewEntryPage - parcelamento no cartão', () => {
       expect(hint).not.toBeNull();
       expect(hint.getAttribute('data-status')).toBe('EXCEEDED');
       expect(hint.textContent).toContain('ultrapassa o limite do cartão');
+    });
+  });
+
+  describe('divisão entre categorias (split)', () => {
+    it('ativa o editor de split, oculta budget-hint e envia splits com categoria principal da maior fatia', async () => {
+      const ctx = configureMobileTesting([
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}), data: {} } } },
+      ]);
+      const fixture = TestBed.createComponent(NewEntryPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(ACCOUNTS);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      type(el, 'gef-money-input input', '15000'); // R$ 150,00
+      fixture.detectChanges();
+
+      const toggle = el.querySelector('[data-testid="split-toggle"]') as HTMLInputElement;
+      toggle.click();
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-budget-hint')).toBeNull();
+      expect(el.querySelector('[data-testid="split-editor"]')).not.toBeNull();
+
+      const cmp = fixture.componentInstance as unknown as { onSplitRowsChange(rows: unknown[]): void };
+      cmp.onSplitRowsChange([
+        { categoryId: 10, amount: '50.00', note: 'Frutas' },
+        { categoryId: 11, amount: '100.00', note: '' },
+      ]);
+      fixture.detectChanges();
+
+      submit(el);
+      const post = ctx.http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+      expect(post.request.body).toMatchObject({
+        totalAmount: '150.00',
+        categoryId: 11,
+        splits: [
+          { categoryId: 10, amount: '50.00', note: 'Frutas' },
+          { categoryId: 11, amount: '100.00' },
+        ],
+      });
+      post.flush({ id: 99 }, { status: 201, statusText: 'Created' });
     });
   });
 });

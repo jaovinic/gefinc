@@ -54,9 +54,11 @@ class TransactionCategoryConflictTest {
             new CategorySwap(categories),
             mock(IncomeSettlement.class),
             mock(TagService.class),
+            mock(TransactionSplitService.class),
             Clock.systemUTC());
 
-    assertThatThrownBy(() -> service.patch(7, 9, new Patch(null, null, null, 5L, null, null, 0L)))
+    assertThatThrownBy(
+            () -> service.patch(7, 9, new Patch(null, null, null, 5L, null, null, null, 0L)))
         .isInstanceOf(ApiException.class)
         .hasMessage("Categoria não encontrada.");
   }

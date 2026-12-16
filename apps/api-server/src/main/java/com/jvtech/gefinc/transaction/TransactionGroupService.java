@@ -56,6 +56,7 @@ public class TransactionGroupService {
   private final InvoiceBalanceGuard guard;
   private final IncomeSettlement incomeSettlement;
   private final TagService tagService;
+  private final TransactionSplitService splitService;
 
   public TransactionGroupService(
       TransactionGroupRepository groups,
@@ -67,6 +68,7 @@ public class TransactionGroupService {
       InvoiceBalanceGuard guard,
       IncomeSettlement incomeSettlement,
       TagService tagService,
+      TransactionSplitService splitService,
       PlatformTransactionManager transactionManager) {
     this.transaction = new TransactionTemplate(transactionManager);
     this.groups = groups;
@@ -78,6 +80,7 @@ public class TransactionGroupService {
     this.guard = guard;
     this.incomeSettlement = incomeSettlement;
     this.tagService = tagService;
+    this.splitService = splitService;
   }
 
   /** Grupo com as suas ocorrências. */
@@ -86,16 +89,33 @@ public class TransactionGroupService {
   @Transactional
   public GroupView create(long userId, GroupInput input) {
     Account account = activeAccount(userId, input.accountId());
-    Category category =
-        categories
-            .findByIdAndUserId(input.categoryId(), userId)
-            .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
-    if (category.getType() == CategoryType.INCOME && !account.holdsBalance()) {
-      String message =
-          account.isCreditCard()
-              ? "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito."
-              : "Receitas só podem entrar em conta bancária ou dinheiro, não em crediário.";
-      throw ApiException.validation("Há campos inválidos.").withFieldError("accountId", message);
+    boolean hasSplits = input.splits() != null;
+    TransactionSplitService.ValidatedSplits validatedSplits = null;
+    CategoryType categoryType;
+    long effectiveCategoryId;
+    if (hasSplits) {
+      if (input.recurrenceType() == RecurrenceType.FIXED) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("splits", "Lançamentos fixos não suportam divisão entre categorias.");
+      }
+      validatedSplits =
+          splitService.validate(userId, account, input.splits(), input.totalAmount(), null);
+      categoryType = validatedSplits.type();
+      effectiveCategoryId = validatedSplits.primaryCategoryId();
+    } else {
+      Category category =
+          categories
+              .findByIdAndUserId(input.categoryId(), userId)
+              .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
+      if (category.getType() == CategoryType.INCOME && !account.holdsBalance()) {
+        String message =
+            account.isCreditCard()
+                ? "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito."
+                : "Receitas só podem entrar em conta bancária ou dinheiro, não em crediário.";
+        throw ApiException.validation("Há campos inválidos.").withFieldError("accountId", message);
+      }
+      categoryType = category.getType();
+      effectiveCategoryId = category.getId();
     }
     int installments = input.totalInstallments() == null ? 1 : input.totalInstallments();
     if (input.recurrenceType() != RecurrenceType.INSTALLMENT && installments != 1) {
@@ -112,13 +132,31 @@ public class TransactionGroupService {
     }
     boolean payNow = Boolean.TRUE.equals(input.payNow());
     if (payNow) {
-      assertCanPayNow(account, category, input, installments);
+      assertCanPayNow(account, categoryType, input, installments);
     }
+    GroupInput normalized =
+        effectiveCategoryId == input.categoryId()
+            ? input
+            : new GroupInput(
+                input.description(),
+                input.recurrenceType(),
+                input.totalAmount(),
+                input.totalInstallments(),
+                input.accountId(),
+                effectiveCategoryId,
+                input.purchaseDate(),
+                input.firstDueDate(),
+                input.payNow(),
+                input.recurrenceFrequency(),
+                input.notes(),
+                input.tagIds(),
+                input.splits());
     GroupView created =
-        switch (input.recurrenceType()) {
-          case VARIABLE -> createVariable(userId, account, input);
-          case FIXED -> createFixed(userId, account, input);
-          case INSTALLMENT -> createInstallments(userId, account, input, installments);
+        switch (normalized.recurrenceType()) {
+          case VARIABLE -> createVariable(userId, account, normalized, validatedSplits);
+          case FIXED -> createFixed(userId, account, normalized);
+          case INSTALLMENT ->
+              createInstallments(userId, account, normalized, installments, validatedSplits);
         };
     if (payNow) {
       // Mesma operação de TransactionService.pay, na mesma transação da criação.
@@ -137,13 +175,13 @@ public class TransactionGroupService {
    * com vencimento até hoje; cartão passa pela fatura e crediário exige escolher a conta pagadora.
    */
   private void assertCanPayNow(
-      Account account, Category category, GroupInput input, int installments) {
+      Account account, CategoryType categoryType, GroupInput input, int installments) {
     String message;
     if (account.isCreditCard()) {
       message = "Compras no cartão são pagas pela fatura.";
     } else if (!account.holdsBalance()) {
       message = "Lançamentos de crediário devem ser baixados escolhendo a conta pagadora.";
-    } else if (category.getType() != CategoryType.EXPENSE) {
+    } else if (categoryType != CategoryType.EXPENSE) {
       message = "Somente despesas podem ser pagas na criação.";
     } else if (input.recurrenceType() == RecurrenceType.FIXED
         || (input.recurrenceType() == RecurrenceType.INSTALLMENT && installments > 1)) {
@@ -156,7 +194,11 @@ public class TransactionGroupService {
     throw ApiException.validation("Há campos inválidos.").withFieldError("payNow", message);
   }
 
-  private GroupView createVariable(long userId, Account account, GroupInput input) {
+  private GroupView createVariable(
+      long userId,
+      Account account,
+      GroupInput input,
+      TransactionSplitService.ValidatedSplits validatedSplits) {
     LocalDate due = firstDueDate(account, input);
     TransactionGroup group = saveGroup(userId, input, 1, due);
     Transaction tx =
@@ -169,6 +211,9 @@ public class TransactionGroupService {
                 1,
                 input.totalAmount(),
                 due));
+    if (validatedSplits != null) {
+      splitService.replaceForTransaction(userId, tx.getId(), validatedSplits.slices());
+    }
     return new GroupView(group, List.of(tx));
   }
 
@@ -195,7 +240,11 @@ public class TransactionGroupService {
   }
 
   private GroupView createInstallments(
-      long userId, Account account, GroupInput input, int installments) {
+      long userId,
+      Account account,
+      GroupInput input,
+      int installments,
+      TransactionSplitService.ValidatedSplits validatedSplits) {
     if (input.totalInstallments() == null) {
       throw ApiException.validation("Há campos inválidos.")
           .withFieldError("totalInstallments", "Informe a quantidade de parcelas.");
@@ -215,8 +264,9 @@ public class TransactionGroupService {
               input.payNow(),
               input.recurrenceFrequency(),
               input.notes(),
-              input.tagIds());
-      return createVariable(userId, account, single);
+              input.tagIds(),
+              input.splits());
+      return createVariable(userId, account, single, validatedSplits);
     }
     if (input.totalAmount().movePointRight(2).longValueExact() < installments) {
       throw ApiException.validation("Há campos inválidos.")
@@ -251,6 +301,11 @@ public class TransactionGroupService {
                   installment.dueDate())));
     }
     transactions.flush();
+    if (validatedSplits != null) {
+      splitService.createForInstallments(userId, created, validatedSplits.slices());
+      transactions.saveAll(created);
+      transactions.flush();
+    }
     return new GroupView(group, created);
   }
 
@@ -611,6 +666,9 @@ public class TransactionGroupService {
       tx.releaseMonthSlot();
       tx.reschedule(targetDueDate);
       tx.setAmount(newAmounts.get(i));
+      if (discount.signum() > 0) {
+        splitService.rescaleForTransaction(userId, tx);
+      }
     }
 
     BigDecimal newGroupTotal =

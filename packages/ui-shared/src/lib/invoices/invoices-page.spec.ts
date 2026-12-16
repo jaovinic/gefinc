@@ -297,6 +297,29 @@ describe('InvoicesPage', () => {
       expect(card.textContent).toContain('R$ 2.000,00');
       expect(card.textContent).toContain('R$ 800,00');
     });
+
+    it('exibe selo expansível de divisão em item dividido na fatura', async () => {
+      const base = invoice();
+      const { el, fixture } = await setup(
+        invoice({
+          items: [
+            {
+              ...base.items[0],
+              splits: [
+                { id: 1, categoryId: 1, amount: '400.00', note: 'Hardware' },
+                { id: 2, categoryId: 2, amount: '200.00' },
+              ],
+            },
+          ],
+        }),
+      );
+      const badge = el.querySelector('[data-testid="split-badge"]') as HTMLButtonElement;
+      expect(badge).not.toBeNull();
+      expect(badge.textContent).toContain('2 categorias');
+      badge.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="split-details"]')?.textContent).toContain('Hardware');
+    });
   });
 });
 

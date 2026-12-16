@@ -51,7 +51,11 @@ class TransactionSearch {
       params.add(new Object[] {"accountId", filter.accountId()});
     }
     if (filter.categoryId() != null) {
-      where.append(" and t.categoryId = :categoryId");
+      where.append(
+          " and (t.categoryId = :categoryId"
+              + " or exists (select 1 from TransactionSplit s"
+              + " where s.transactionId = t.id and s.userId = :userId"
+              + " and s.categoryId = :categoryId))");
       params.add(new Object[] {"categoryId", filter.categoryId()});
     }
     if (filter.kind() != null) {

@@ -11,6 +11,9 @@ import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.Patch;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionPage;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -28,6 +31,8 @@ public class TransactionService {
   private static final int MAX_PAGE_SIZE = 200;
   private static final int MAX_SEARCH_LENGTH = 120;
 
+  @PersistenceContext private EntityManager em;
+
   private final TransactionRepository transactions;
   private final TransactionGroupRepository groups;
   private final AccountRepository accounts;
@@ -38,6 +43,7 @@ public class TransactionService {
   private final CategorySwap categorySwap;
   private final IncomeSettlement incomeSettlement;
   private final TagService tagService;
+  private final TransactionSplitService splitService;
   private final Clock clock;
 
   TransactionService(
@@ -51,6 +57,7 @@ public class TransactionService {
       CategorySwap categorySwap,
       IncomeSettlement incomeSettlement,
       TagService tagService,
+      TransactionSplitService splitService,
       Clock clock) {
     this.transactions = transactions;
     this.groups = groups;
@@ -62,6 +69,7 @@ public class TransactionService {
     this.categorySwap = categorySwap;
     this.incomeSettlement = incomeSettlement;
     this.tagService = tagService;
+    this.splitService = splitService;
     this.clock = clock;
   }
 
@@ -126,16 +134,22 @@ public class TransactionService {
     boolean hasCategory = patch.categoryId() != null;
     boolean hasNotes = patch.notes() != null;
     boolean hasTags = patch.tagIds() != null;
+    boolean hasSplits = patch.splits() != null;
     boolean card =
-        (hasFinancialChange || hasCategory)
+        (hasFinancialChange || hasCategory || hasSplits)
             && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
-    if (!hasFinancialChange && !hasDescription && !hasCategory && !hasNotes && !hasTags) {
+    if (!hasFinancialChange
+        && !hasDescription
+        && !hasCategory
+        && !hasNotes
+        && !hasTags
+        && !hasSplits) {
       throw ApiException.validation(
-          "Informe a descrição, o valor, o vencimento, a categoria, a observação ou as tags.");
+          "Informe a descrição, o valor, o vencimento, a categoria, a observação, as tags ou a divisão.");
     }
     if (hasFinancialChange && tx.isPaid() && !autoIncome) {
       throw new ApiException(
@@ -150,13 +164,40 @@ public class TransactionService {
             .withFieldError("description", "Informe a descrição.");
       }
     }
-    if (hasCategory) {
-      categorySwap.require(userId, tx.getCategoryId(), patch.categoryId());
+    if (!hasSplits
+        && patch.amount() != null
+        && patch.amount().compareTo(tx.getAmount()) != 0
+        && splitService.hasSplits(userId, tx.getId())) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "splits", "Atualize a divisão das categorias para corresponder ao novo valor.");
     }
-    boolean categoryChanged = hasCategory && patch.categoryId() != tx.getCategoryId();
+    TransactionSplitService.ValidatedSplits validatedSplits = null;
+    boolean clearingSplits = hasSplits && patch.splits().isEmpty();
+    boolean settingSplits = hasSplits && !patch.splits().isEmpty();
+    Long effectiveCategoryId = null;
+    if (settingSplits) {
+      CategoryType currentType =
+          categories.findByIdAndUserId(tx.getCategoryId(), userId).orElseThrow().getType();
+      BigDecimal targetAmount = patch.amount() != null ? patch.amount() : tx.getAmount();
+      validatedSplits =
+          splitService.validate(userId, account, patch.splits(), targetAmount, currentType);
+      effectiveCategoryId = validatedSplits.primaryCategoryId();
+    } else if (hasCategory) {
+      categorySwap.require(userId, tx.getCategoryId(), patch.categoryId());
+      effectiveCategoryId = patch.categoryId();
+    }
+    boolean categoryChanged =
+        effectiveCategoryId != null && effectiveCategoryId != tx.getCategoryId();
     // A trava do grupo (depois da conta) protege a sincronização da categoria dele.
     TransactionGroup group =
-        categoryChanged ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow() : group(tx);
+        categoryChanged || settingSplits
+            ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow()
+            : group(tx);
+    if (settingSplits && group.getRecurrenceType() == RecurrenceType.FIXED) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("splits", "Lançamentos fixos não suportam divisão entre categorias.");
+    }
     boolean dueDateChanged = patch.dueDate() != null && !patch.dueDate().equals(tx.getDueDate());
     if (dueDateChanged) {
       if (card) {
@@ -178,13 +219,28 @@ public class TransactionService {
       }
     }
     if (categoryChanged) {
-      tx.setCategoryId(patch.categoryId());
+      tx.setCategoryId(effectiveCategoryId);
+    }
+    if (hasSplits) {
+      if (clearingSplits) {
+        splitService.clearForTransaction(userId, tx.getId());
+      } else {
+        splitService.replaceForTransaction(userId, tx.getId(), validatedSplits.slices());
+      }
     }
     if (hasFinancialChange || categoryChanged) {
       flush(tx, dueDateChanged);
       if (card && hasFinancialChange) {
         guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
       }
+    } else if (hasSplits && em != null) {
+      em.createQuery(
+              "update Transaction t set t.version = t.version + 1"
+                  + " where t.id = :id and t.userId = :userId")
+          .setParameter("id", tx.getId())
+          .setParameter("userId", userId)
+          .executeUpdate();
+      em.refresh(tx);
     }
     // Fora do fixo, o grupo não fica preso a uma categoria que nenhuma ocorrência usa.
     boolean groupAbandoned =
@@ -193,7 +249,7 @@ public class TransactionService {
             && !transactions.existsByGroupIdAndUserIdAndCategoryId(
                 group.getId(), userId, group.getCategoryId());
     if (groupAbandoned) {
-      group.setCategoryId(patch.categoryId());
+      group.setCategoryId(effectiveCategoryId);
     }
     if (newDescription != null) {
       group.setDescription(newDescription);

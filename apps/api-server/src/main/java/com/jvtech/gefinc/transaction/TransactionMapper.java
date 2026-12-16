@@ -6,6 +6,7 @@ import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.tag.TagDtos.TagResponse;
 import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupDetailResponse;
+import com.jvtech.gefinc.transaction.TransactionDtos.SplitResponse;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -28,19 +29,26 @@ public class TransactionMapper {
   private final Clock clock;
   private final CategoryRepository categories;
   private final TagService tagService;
+  private final TransactionSplitService splitService;
 
-  public TransactionMapper(Clock clock, CategoryRepository categories, TagService tagService) {
+  public TransactionMapper(
+      Clock clock,
+      CategoryRepository categories,
+      TagService tagService,
+      TransactionSplitService splitService) {
     this.clock = clock;
     this.categories = categories;
     this.tagService = tagService;
+    this.splitService = splitService;
   }
 
   public TransactionResponse toResponse(Transaction tx, TransactionGroup group) {
     List<TagResponse> tags = tagService.tagsOfGroup(tx.getUserId(), group.getId());
-    return toResponse(tx, group, tags, new IncomeLookup());
+    List<SplitResponse> splits = splitService.splitsOfTransaction(tx.getUserId(), tx.getId());
+    return toResponse(tx, group, tags, splits, new IncomeLookup());
   }
 
-  /** Converte várias ocorrências carregando categorias e tags em lote (evita N+1). */
+  /** Converte várias ocorrências carregando categorias, tags e splits em lote (evita N+1). */
   public List<TransactionResponse> toResponses(
       List<Transaction> transactions, Function<Transaction, TransactionGroup> groupOf) {
     if (transactions.isEmpty()) {
@@ -49,7 +57,9 @@ public class TransactionMapper {
     long userId = transactions.get(0).getUserId();
     Set<Long> groupIds =
         transactions.stream().map(Transaction::getGroupId).collect(Collectors.toSet());
+    Set<Long> txIds = transactions.stream().map(Transaction::getId).collect(Collectors.toSet());
     Map<Long, List<TagResponse>> tagsByGroup = tagService.tagsByGroupIds(userId, groupIds);
+    Map<Long, List<SplitResponse>> splitsByTx = splitService.splitsByTransactionIds(userId, txIds);
     IncomeLookup lookup = new IncomeLookup();
     return transactions.stream()
         .map(
@@ -58,12 +68,17 @@ public class TransactionMapper {
                     t,
                     groupOf.apply(t),
                     tagsByGroup.getOrDefault(t.getGroupId(), List.of()),
+                    splitsByTx.get(t.getId()),
                     lookup))
         .toList();
   }
 
   private TransactionResponse toResponse(
-      Transaction tx, TransactionGroup group, List<TagResponse> tags, IncomeLookup lookup) {
+      Transaction tx,
+      TransactionGroup group,
+      List<TagResponse> tags,
+      List<SplitResponse> splits,
+      IncomeLookup lookup) {
     LocalDate today = LocalDate.now(clock);
     boolean overdue =
         tx.getStatus() == TransactionStatus.PENDING
@@ -77,6 +92,7 @@ public class TransactionMapper {
         group.getDescription(),
         group.getNotes(),
         tags,
+        splits,
         group.getRecurrenceType(),
         frequencyOf(group),
         tx.getInstallmentNumber(),
@@ -119,6 +135,9 @@ public class TransactionMapper {
 
   public GroupDetailResponse toDetail(TransactionGroup group, List<Transaction> transactions) {
     List<TagResponse> tags = tagService.tagsOfGroup(group.getUserId(), group.getId());
+    Set<Long> txIds = transactions.stream().map(Transaction::getId).collect(Collectors.toSet());
+    Map<Long, List<SplitResponse>> splitsByTx =
+        splitService.splitsByTransactionIds(group.getUserId(), txIds);
     IncomeLookup lookup = new IncomeLookup();
     return new GroupDetailResponse(
         group.getId(),
@@ -134,6 +153,8 @@ public class TransactionMapper {
         group.getPurchaseDate(),
         group.getEndMonth() == null ? null : YearMonth.from(group.getEndMonth()),
         group.getVersion(),
-        transactions.stream().map(t -> toResponse(t, group, tags, lookup)).toList());
+        transactions.stream()
+            .map(t -> toResponse(t, group, tags, splitsByTx.get(t.getId()), lookup))
+            .toList());
   }
 }
