@@ -2,7 +2,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { API_BASE_URL, CLIENT_KIND, MemoryTokenStore, NoticeService, TokenStore, authInterceptor } from '../api';
+import { API_BASE_URL, CLIENT_KIND, MemoryTokenStore, NoticeService, ReferenceData, TokenStore, authInterceptor } from '../api';
 import { Viewport } from '../viewport/viewport';
 import { actionMenuLabels, chooseAction, pickOption, selectTrigger } from '../../testing/testbed';
 import { AccountsPage } from './accounts-page';
@@ -64,6 +64,9 @@ describe('AccountsPage', () => {
     const http = TestBed.inject(HttpTestingController);
     // Os saldos têm carga própria: o que um teste não tratou é respondido aqui, antes de conferir pendências.
     http.match((r) => r.method === 'GET' && r.url === `${API}/balances`).forEach((r) => r.flush(noBalances));
+    // O mesmo para as listas compartilhadas, recarregadas a cada alteração de conta.
+    http.match((r) => r.method === 'GET' && r.url === `${API}/accounts` && r.params.get('includeInactive') === 'true').forEach((r) => r.flush([]));
+    http.match((r) => r.method === 'GET' && r.url === `${API}/categories`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -841,6 +844,115 @@ describe('AccountsPage', () => {
       expect(put.request.body).toMatchObject({ active: false, creditLimit: '2000.00' });
       put.flush({ ...cardWithLimit, active: false, version: 1 });
       expectList(false).flush([]);
+    });
+  });
+
+  describe('listas compartilhadas com as outras telas (Metas e seletores)', () => {
+    /** Abre Contas depois de outra tela já ter carregado as contas, como quem passou pelo Painel. */
+    function openWithShared(list: object[]) {
+      const ctx = setup();
+      const reference = TestBed.inject(ReferenceData);
+      const expectShared = () => ctx.expectList(true);
+      const flushShared = (accounts: object[]) => {
+        expectShared().flush(accounts);
+        ctx.http.expectOne({ method: 'GET', url: `${API}/categories` }).flush([]);
+      };
+      reference.refresh();
+      flushShared(list);
+      ctx.expectList(false).flush(list);
+      ctx.fixture.detectChanges();
+      const names = () => reference.accounts().map((a) => a.name);
+      return { ...ctx, flushShared, names };
+    }
+
+    function submitForm(el: HTMLElement) {
+      (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    }
+
+    it('criar uma conta atualiza as listas compartilhadas', () => {
+      const { http, el, fixture, expectList, flushShared, names } = openWithShared([carteira]);
+      click(el, 'Nova conta');
+      fixture.detectChanges();
+      type(el, '#name', 'Cofre');
+      pickOption(fixture, 'Tipo', 'Dinheiro');
+      submitForm(el);
+      const cofre = { ...carteira, id: 4, name: 'Cofre', version: 0 };
+      http.expectOne({ method: 'POST', url: `${API}/accounts` }).flush(cofre, { status: 201, statusText: 'Created' });
+      expectList(false).flush([carteira, cofre]);
+      flushShared([carteira, cofre]);
+
+      expect(names()).toEqual(['Carteira', 'Cofre']);
+    });
+
+    it('editar uma conta atualiza as listas compartilhadas', () => {
+      const { http, el, fixture, expectList, flushShared, names } = openWithShared([carteira]);
+      chooseAction(fixture, el, 'Carteira', 'Editar');
+      fixture.detectChanges();
+      type(el, '#name', 'Cofre');
+      submitForm(el);
+      http.expectOne({ method: 'PUT', url: `${API}/accounts/2` }).flush({ ...carteira, name: 'Cofre', version: 4 });
+      expectList(false).flush([{ ...carteira, name: 'Cofre' }]);
+      flushShared([{ ...carteira, name: 'Cofre' }]);
+
+      expect(names()).toEqual(['Cofre']);
+    });
+
+    it('inativar e desfazer atualizam as listas compartilhadas', () => {
+      const { http, el, fixture, expectList, flushShared } = openWithShared([carteira]);
+      const reference = TestBed.inject(ReferenceData);
+      chooseAction(fixture, el, 'Carteira', 'Inativar');
+      http.expectOne({ method: 'PUT', url: `${API}/accounts/2` }).flush({ ...carteira, active: false, version: 4 });
+      expectList(false).flush([]);
+      flushShared([{ ...carteira, active: false, version: 4 }]);
+      expect(reference.account(2)?.active).toBe(false);
+
+      const notices = TestBed.inject(NoticeService);
+      notices.runUndo(notices.toasts()[0].id);
+      http.expectOne({ method: 'PUT', url: `${API}/accounts/2` }).flush({ ...carteira, version: 5 });
+      expectList(false).flush([carteira]);
+      flushShared([{ ...carteira, version: 5 }]);
+      expect(reference.account(2)?.active).toBe(true);
+    });
+
+    it.each([
+      ['excluir', 204, 'No Content'],
+      ['excluir uma conta já excluída em outro aparelho', 404, 'Not Found'],
+    ])('%s atualiza as listas compartilhadas', (_name, status, statusText) => {
+      const { http, el, fixture, expectList, flushShared, names } = openWithShared([carteira]);
+      chooseAction(fixture, el, 'Carteira', 'Excluir');
+      http
+        .expectOne({ method: 'GET', url: `${API}/accounts/2/usage` })
+        .flush({ canDelete: true, transactionCount: 0, invoicePaymentCount: 0, linkedCards: [], openingBalance: '0.00' });
+      fixture.detectChanges();
+      (el.querySelector('[data-testid="confirm-confirm"]') as HTMLButtonElement).click();
+      http.expectOne({ method: 'DELETE', url: `${API}/accounts/2` }).flush(null, { status, statusText });
+      expectList(false).flush([]);
+      flushShared([]);
+
+      expect(names()).toEqual([]);
+    });
+
+    it('conflito de edição (409 STALE_VERSION) atualiza as listas compartilhadas', () => {
+      const { http, el, fixture, expectList, flushShared, names } = openWithShared([carteira]);
+      chooseAction(fixture, el, 'Carteira', 'Inativar');
+      http
+        .expectOne({ method: 'PUT', url: `${API}/accounts/2` })
+        .flush({ code: 'STALE_VERSION' }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expectList(false).flush([{ ...carteira, name: 'Cofre', version: 4 }]);
+      flushShared([{ ...carteira, name: 'Cofre', version: 4 }]);
+
+      expect(names()).toEqual(['Cofre']);
+    });
+
+    it('conta não encontrada ao pedir a exclusão atualiza as listas compartilhadas', () => {
+      const { http, el, fixture, expectList, flushShared, names } = openWithShared([carteira]);
+      chooseAction(fixture, el, 'Carteira', 'Excluir');
+      http.expectOne({ method: 'GET', url: `${API}/accounts/2/usage` }).flush({}, { status: 404, statusText: 'Not Found' });
+      expectList(false).flush([]);
+      flushShared([]);
+
+      expect(names()).toEqual([]);
     });
   });
 });
