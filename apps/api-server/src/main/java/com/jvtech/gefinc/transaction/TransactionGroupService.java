@@ -18,8 +18,15 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Cria e mantém os grupos de lançamento (avulso, fixo e parcelado) e suas ocorrências. */
 @Service
@@ -28,10 +35,17 @@ public class TransactionGroupService {
   /** Janela de ocorrências de um lançamento fixo: mês corrente mais 11 (12 meses). */
   static final int FIXED_WINDOW_MONTHS = 12;
 
+  /** Trava de segurança: ocorrências geradas por chamada em um grupo. */
+  static final int MAX_FIXED_PER_CALL = 1200;
+
+  private static final Logger log = LoggerFactory.getLogger(TransactionGroupService.class);
+
+  private final TransactionTemplate transaction;
   private final TransactionGroupRepository groups;
   private final TransactionRepository transactions;
   private final AccountRepository accounts;
   private final CategoryRepository categories;
+  private final CategorySwap categorySwap;
   private final Clock clock;
   private final InvoiceBalanceGuard guard;
   private final IncomeSettlement incomeSettlement;
@@ -41,13 +55,17 @@ public class TransactionGroupService {
       TransactionRepository transactions,
       AccountRepository accounts,
       CategoryRepository categories,
+      CategorySwap categorySwap,
       Clock clock,
       InvoiceBalanceGuard guard,
-      IncomeSettlement incomeSettlement) {
+      IncomeSettlement incomeSettlement,
+      PlatformTransactionManager transactionManager) {
+    this.transaction = new TransactionTemplate(transactionManager);
     this.groups = groups;
     this.transactions = transactions;
     this.accounts = accounts;
     this.categories = categories;
+    this.categorySwap = categorySwap;
     this.clock = clock;
     this.guard = guard;
     this.incomeSettlement = incomeSettlement;
@@ -75,6 +93,13 @@ public class TransactionGroupService {
       throw ApiException.validation("Há campos inválidos.")
           .withFieldError(
               "totalInstallments", "Somente lançamentos parcelados têm mais de uma parcela.");
+    }
+    if (input.recurrenceType() != RecurrenceType.FIXED
+        && frequencyOf(input) != RecurrenceFrequency.MONTHLY) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "recurrenceFrequency",
+              "Somente lançamentos fixos têm repetição diferente de mensal.");
     }
     boolean payNow = Boolean.TRUE.equals(input.payNow());
     if (payNow) {
@@ -138,12 +163,26 @@ public class TransactionGroupService {
     return new GroupView(group, List.of(tx));
   }
 
+  private static RecurrenceFrequency frequencyOf(GroupInput input) {
+    return input.recurrenceFrequency() == null
+        ? RecurrenceFrequency.MONTHLY
+        : input.recurrenceFrequency();
+  }
+
   private GroupView createFixed(long userId, Account account, GroupInput input) {
     LocalDate due = firstDueDate(account, input);
     TransactionGroup group = saveGroup(userId, input, 1, due);
-    List<Transaction> created = new ArrayList<>();
-    generateFixed(group, account, 0, created);
-    return new GroupView(group, created);
+    List<LocalDate> dates = fixedDueDates(group, account, 0);
+    if (dates.size() > MAX_FIXED_PER_CALL) {
+      // A transação é desfeita: nada é gravado nem truncado.
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              account.isCreditCard() ? "purchaseDate" : "firstDueDate",
+              "A data é antiga demais para esta repetição (mais de "
+                  + MAX_FIXED_PER_CALL
+                  + " ocorrências).");
+    }
+    return new GroupView(group, saveFixed(group, 0, dates));
   }
 
   private GroupView createInstallments(
@@ -164,7 +203,8 @@ public class TransactionGroupService {
               input.categoryId(),
               input.purchaseDate(),
               input.firstDueDate(),
-              input.payNow());
+              input.payNow(),
+              input.recurrenceFrequency());
       return createVariable(userId, account, single);
     }
     if (input.totalAmount().movePointRight(2).longValueExact() < installments) {
@@ -232,39 +272,54 @@ public class TransactionGroupService {
             input.categoryId(),
             input.purchaseDate(),
             firstDueDate,
+            frequencyOf(input),
             clock.instant()));
   }
 
   /**
-   * Gera as ocorrências do lançamento fixo a partir do índice informado até o horizonte (mês
-   * corrente mais 11) ou o mês de encerramento. A primeira ocorrência é sempre gerada.
-   *
-   * @return quantas ocorrências foram criadas
+   * Vencimentos das ocorrências a gerar a partir do índice informado: até o horizonte (mês corrente
+   * mais 11), com ao menos uma em mês futuro, ou até o mês de encerramento. A primeira ocorrência é
+   * sempre gerada. Devolve no máximo uma além do limite por chamada, para quem chama detectar o
+   * excesso.
    */
-  int generateFixed(TransactionGroup group, Account account, int fromIndex, List<Transaction> out) {
-    YearMonth horizon = YearMonth.now(clock).plusMonths(FIXED_WINDOW_MONTHS - 1);
+  private List<LocalDate> fixedDueDates(TransactionGroup group, Account account, int fromIndex) {
+    YearMonth current = YearMonth.now(clock);
+    YearMonth horizon = current.plusMonths(FIXED_WINDOW_MONTHS - 1);
     YearMonth end = group.getEndMonth() == null ? null : YearMonth.from(group.getEndMonth());
-    int created = 0;
-    for (int index = fromIndex; index < 1200; index++) {
+    List<LocalDate> dates = new ArrayList<>();
+    for (int index = fromIndex; dates.size() <= MAX_FIXED_PER_CALL; index++) {
       LocalDate due = FixedSchedule.dueDate(account, group, index);
       YearMonth month = YearMonth.from(due);
-      if (index > 0 && month.isAfter(horizon)) {
+      if (index > 0
+          && month.isAfter(horizon)
+          && YearMonth.from(FixedSchedule.dueDate(account, group, index - 1)).isAfter(current)) {
         break;
       }
       if (end != null && month.isAfter(end)) {
         break;
       }
-      out.add(
-          transactions.save(
-              new Transaction(
-                  group.getId(),
-                  group.getUserId(),
-                  group.getAccountId(),
-                  group.getCategoryId(),
-                  index + 1,
-                  group.getTotalAmount(),
-                  due)));
-      created++;
+      dates.add(due);
+    }
+    return dates;
+  }
+
+  private List<Transaction> saveFixed(
+      TransactionGroup group, int fromIndex, List<LocalDate> dates) {
+    List<Transaction> created = new ArrayList<>(dates.size());
+    for (int i = 0; i < dates.size(); i++) {
+      Transaction tx =
+          new Transaction(
+              group.getId(),
+              group.getUserId(),
+              group.getAccountId(),
+              group.getCategoryId(),
+              fromIndex + i + 1,
+              group.getTotalAmount(),
+              dates.get(i));
+      if (group.getRecurrenceFrequency().repeatsMonth()) {
+        tx.releaseMonthSlot();
+      }
+      created.add(transactions.save(tx));
     }
     transactions.flush();
     return created;
@@ -285,21 +340,13 @@ public class TransactionGroupService {
   @Transactional
   public GroupView update(long userId, long groupId, GroupUpdate input) {
     incomeSettlement.settleDue(userId);
-    TransactionGroup group = load(userId, groupId);
+    TransactionGroup group = lock(userId, groupId).group();
     if (group.getVersion() != input.version()) {
       throw new ApiException(
           ErrorCode.STALE_VERSION,
           "O lançamento foi alterado em outro lugar. Recarregue e tente de novo.");
     }
-    Category current = categories.findByIdAndUserId(group.getCategoryId(), userId).orElseThrow();
-    Category target =
-        categories
-            .findByIdAndUserId(input.categoryId(), userId)
-            .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
-    if (target.getType() != current.getType()) {
-      throw ApiException.validation("Há campos inválidos.")
-          .withFieldError("categoryId", "A categoria deve ser do mesmo tipo (receita ou despesa).");
-    }
+    Category target = categorySwap.require(userId, group.getCategoryId(), input.categoryId());
     group.setDescription(input.description().strip());
     group.setCategoryId(target.getId());
     groups.saveAndFlush(group);
@@ -307,15 +354,75 @@ public class TransactionGroupService {
     return get(userId, groupId);
   }
 
-  /** Altera o valor mensal de um lançamento fixo a partir de um mês (ocorrências pendentes). */
+  /**
+   * Altera o valor (só no fixo) e a categoria (fixo ou parcelado) das ocorrências pendentes a
+   * partir de um mês ou, quando informada, de uma ocorrência. No fixo, a categoria passa também ao
+   * grupo, que é o modelo das próximas gerações.
+   */
   @Transactional
   public GroupView changeAmount(long userId, long groupId, AmountChange change) {
     incomeSettlement.settleDue(userId);
-    TransactionGroup group = load(userId, groupId);
-    requireFixed(group, "Somente lançamentos fixos têm valor mensal alterável.");
-    boolean card = guard.lockIfCard(userId, group.getAccountId()).isPresent();
+    Locked locked = lock(userId, groupId);
+    TransactionGroup group = locked.group();
+    BigDecimal amount = change.amount();
+    if (amount == null && change.categoryId() == null) {
+      throw ApiException.validation("Informe o valor ou a categoria.");
+    }
+    if (amount != null) {
+      requireFixed(group, "Somente lançamentos fixos têm valor mensal alterável.");
+    }
+    if (group.getRecurrenceType() == RecurrenceType.VARIABLE) {
+      throw ApiException.validation("Lançamentos avulsos são alterados um a um.");
+    }
+    Long categoryId =
+        change.categoryId() == null
+            ? null
+            : categorySwap.require(userId, group.getCategoryId(), change.categoryId()).getId();
     List<Transaction> all =
         transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId);
+    if (all.isEmpty()) {
+      throw ApiException.validation("Este lançamento não tem ocorrências para alterar.");
+    }
+    List<Transaction> changed =
+        all.stream().filter(changedBy(change, all).and(tx -> !tx.isPaid())).toList();
+    if (amount != null) {
+      changed.forEach(tx -> tx.setAmount(amount));
+      group.setTotalAmount(amount);
+    }
+    if (categoryId != null) {
+      changed.forEach(tx -> tx.setCategoryId(categoryId));
+      if (group.getRecurrenceType() == RecurrenceType.FIXED
+          || all.stream().noneMatch(tx -> tx.getCategoryId() == group.getCategoryId())) {
+        group.setCategoryId(categoryId);
+      }
+    }
+    groups.saveAndFlush(group);
+    transactions.flush();
+    if (amount != null && locked.card()) {
+      guard.assertNotOverpaid(
+          userId,
+          group.getAccountId(),
+          changed.stream().map(Transaction::getReferenceMonth).distinct().toList());
+    }
+    return get(userId, groupId);
+  }
+
+  /**
+   * Ocorrências alcançadas pelo reajuste; o número da ocorrência, se informado, prevalece sobre o
+   * mês. Recusa o que está fora do que já foi gerado.
+   */
+  private static Predicate<Transaction> changedBy(AmountChange change, List<Transaction> all) {
+    Integer fromNumber = change.fromInstallmentNumber();
+    if (fromNumber != null) {
+      int lastNumber = all.get(all.size() - 1).getInstallmentNumber();
+      if (fromNumber > lastNumber) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "fromInstallmentNumber",
+                "A ocorrência deve estar entre as já geradas (até " + lastNumber + ").");
+      }
+      return tx -> tx.getInstallmentNumber() >= fromNumber;
+    }
     YearMonth last = YearMonth.from(all.get(all.size() - 1).getReferenceMonth());
     if (change.fromMonth().isAfter(last)) {
       throw ApiException.validation("Há campos inválidos.")
@@ -324,29 +431,17 @@ public class TransactionGroupService {
               "O mês deve estar dentro das ocorrências já geradas (até " + last + ").");
     }
     LocalDate from = change.fromMonth().atDay(1);
-    List<LocalDate> changedMonths = new ArrayList<>();
-    for (Transaction tx : all) {
-      if (!tx.isPaid() && !tx.getReferenceMonth().isBefore(from)) {
-        tx.setAmount(change.amount());
-        changedMonths.add(tx.getReferenceMonth());
-      }
-    }
-    group.setTotalAmount(change.amount());
-    groups.saveAndFlush(group);
-    transactions.flush();
-    if (card) {
-      guard.assertNotOverpaid(userId, group.getAccountId(), changedMonths);
-    }
-    return get(userId, groupId);
+    return tx -> !tx.getReferenceMonth().isBefore(from);
   }
 
   /** Encerra um lançamento fixo: remove as ocorrências pendentes depois do mês informado. */
   @Transactional
   public GroupView end(long userId, long groupId, YearMonth endMonth) {
     incomeSettlement.settleDue(userId);
-    TransactionGroup group = load(userId, groupId);
+    Locked locked = lock(userId, groupId);
+    TransactionGroup group = locked.group();
     requireFixed(group, "Somente lançamentos fixos podem ser encerrados.");
-    boolean card = guard.lockIfCard(userId, group.getAccountId()).isPresent();
+    boolean card = locked.card();
     LocalDate end = endMonth.atDay(1);
     List<LocalDate> removedMonths =
         transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId).stream()
@@ -383,12 +478,13 @@ public class TransactionGroupService {
   @Transactional
   public void delete(long userId, long groupId, boolean confirm) {
     incomeSettlement.settleDue(userId);
-    TransactionGroup group = load(userId, groupId);
+    Locked locked = lock(userId, groupId);
+    TransactionGroup group = locked.group();
     if (!confirm) {
       throw ApiException.validation("Confirme a exclusão.")
           .withFieldError("confirm", "A exclusão precisa ser confirmada.");
     }
-    boolean card = guard.lockIfCard(userId, group.getAccountId()).isPresent();
+    boolean card = locked.card();
     if (!card
         && group.getRecurrenceType() == RecurrenceType.VARIABLE
         && categories
@@ -415,28 +511,73 @@ public class TransactionGroupService {
       groups.delete(group);
       groups.flush();
     } else if (group.getRecurrenceType() == RecurrenceType.FIXED) {
+      // No semanal o mês da última paga ainda tem datas que a rotina recriaria: fecha a geração.
       group.setEndMonth(lastPaid);
+      group.closeGeneration();
       groups.saveAndFlush(group);
     }
   }
 
-  /** Completa a janela de ocorrências de todos os lançamentos fixos em contas ativas. */
-  @Transactional
+  /**
+   * Completa a janela de ocorrências de todos os lançamentos fixos em contas ativas, uma transação
+   * por grupo: a falha de um não impede os demais.
+   */
   public int topUpFixed() {
     int created = 0;
-    for (TransactionGroup group : groups.findFixedOfActiveAccounts()) {
-      Account account =
-          accounts.findByIdAndUserId(group.getAccountId(), group.getUserId()).orElseThrow();
-      int next = transactions.maxInstallment(group.getId());
-      created += generateFixed(group, account, next, new ArrayList<>());
+    int failed = 0;
+    Set<String> failureTypes = new TreeSet<>();
+    for (TransactionGroup candidate : groups.findFixedOfActiveAccounts()) {
+      long userId = candidate.getUserId();
+      long groupId = candidate.getId();
+      try {
+        created +=
+            transaction.execute(status -> topUpGroup(userId, groupId, candidate.getAccountId()));
+      } catch (RuntimeException e) {
+        failed++;
+        failureTypes.add(e.getClass().getSimpleName());
+      }
+    }
+    if (failed > 0) {
+      // Consulta entre usuários: só contagem e tipo, sem identificadores nem a mensagem do banco.
+      log.warn(
+          "Falha ao completar {} lançamento(s) fixo(s): {}",
+          failed,
+          String.join(", ", failureTypes));
     }
     return created;
   }
 
+  private int topUpGroup(long userId, long groupId, long accountId) {
+    guard.lockIfCard(userId, accountId);
+    TransactionGroup group = groups.findForUpdate(groupId, userId).orElse(null);
+    if (group == null || group.isGenerationClosed()) {
+      return 0;
+    }
+    Account account = accounts.findByIdAndUserId(accountId, userId).orElseThrow();
+    if (!account.isActive()) {
+      return 0;
+    }
+    int next = transactions.maxInstallment(groupId);
+    List<LocalDate> dates = fixedDueDates(group, account, next);
+    return saveFixed(group, next, dates.subList(0, Math.min(dates.size(), MAX_FIXED_PER_CALL)))
+        .size();
+  }
+
+  /** Trava a conta do grupo e depois o grupo (ordem única de travas). */
+  private Locked lock(long userId, long groupId) {
+    long accountId = groups.findAccountId(groupId, userId).orElseThrow(this::groupNotFound);
+    boolean card = guard.lockIfCard(userId, accountId).isPresent();
+    return new Locked(groups.findForUpdate(groupId, userId).orElseThrow(this::groupNotFound), card);
+  }
+
+  private record Locked(TransactionGroup group, boolean card) {}
+
+  private ApiException groupNotFound() {
+    return ApiException.notFound("Lançamento não encontrado.");
+  }
+
   private TransactionGroup load(long userId, long groupId) {
-    return groups
-        .findByIdAndUserId(groupId, userId)
-        .orElseThrow(() -> ApiException.notFound("Lançamento não encontrado."));
+    return groups.findByIdAndUserId(groupId, userId).orElseThrow(this::groupNotFound);
   }
 
   private Account activeAccount(long userId, long accountId) {

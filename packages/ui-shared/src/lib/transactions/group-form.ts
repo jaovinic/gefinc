@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
-import type { CategoryType, RecurrenceType, TransactionGroupInput } from '@gefinc/core-models';
+import type { CategoryType, RecurrenceFrequency, RecurrenceType, TransactionGroupInput } from '@gefinc/core-models';
 import { ReferenceData, TransactionsApi, messageFor, toProblem } from '../api';
 import { accountsFor, reconcileAccount } from '../accounts/account-rules';
 import { AccountPicker } from '../accounts/account-picker';
@@ -13,7 +13,7 @@ import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
 import { incomeDateHint } from './income-hint';
 import { KindSwitch } from './kind-switch';
-import { formatBRL, invoiceDueDate, isoToBR, monthLabelBR, scheduleInstallments, todayIso } from '@gefinc/utils';
+import { formatBRL, invoiceDueDate, isValidMoney, isoToBR, monthLabelBR, multiplyMoney, recurrenceDueDate, scheduleInstallments, todayIso } from '@gefinc/utils';
 import { type AmountMode, belowMinimumPerInstallment, effectiveTotal, installmentSummary } from './installment-amount';
 
 let nextFormId = 0;
@@ -32,11 +32,20 @@ function installmentCount(control: AbstractControl): ValidationErrors | null {
 
 const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
   VARIABLE: 'Avulso',
-  FIXED: 'Fixo mensal',
+  FIXED: 'Fixo',
   INSTALLMENT: 'Parcelado',
 };
 
-/** Cadastro de lançamento avulso, fixo mensal ou parcelado (FR-017 a FR-024). */
+const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
+  WEEKLY: 'Semanal',
+  BIWEEKLY: 'Quinzenal (a cada 14 dias)',
+  MONTHLY: 'Mensal',
+  QUARTERLY: 'Trimestral',
+  SEMIANNUAL: 'Semestral',
+  ANNUAL: 'Anual',
+};
+
+/** Cadastro de lançamento avulso, fixo ou parcelado (FR-017 a FR-024). */
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
@@ -75,6 +84,14 @@ const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
         <div>
           <gef-select label="Tipo" formControlName="recurrenceType" [options]="recurrenceOptions" />
         </div>
+        @if (recurrence() === 'FIXED') {
+          <div>
+            <gef-select label="Repetição" formControlName="recurrenceFrequency" [options]="frequencyOptions" />
+            @if (serverErrors()['recurrenceFrequency']; as message) {
+              <p class="gef-field-error">{{ message }}</p>
+            }
+          </div>
+        }
         <div>
           <label class="gef-label" for="description">Descrição ou loja</label>
           <input id="description" class="gef-input" formControlName="description" maxlength="120" />
@@ -233,12 +250,15 @@ export class GroupForm implements OnInit {
   readonly cancelled = output<void>();
 
   protected readonly recurrenceOptions: SelectOption[] = (Object.keys(RECURRENCE_LABELS) as RecurrenceType[]).map((value) => ({ value, label: RECURRENCE_LABELS[value] }));
+  protected readonly frequencyOptions: SelectOption[] = (Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map((value) => ({ value, label: FREQUENCY_LABELS[value] }));
   protected readonly error = signal<string | null>(null);
   protected readonly serverErrors = signal<Record<string, string>>({});
   protected readonly busy = signal(false);
 
   protected readonly form = this.fb.nonNullable.group({
     recurrenceType: ['VARIABLE' as RecurrenceType],
+    // Só vai ao servidor no tipo Fixo.
+    recurrenceFrequency: ['MONTHLY' as RecurrenceFrequency],
     kind: ['EXPENSE' as CategoryType],
     description: ['', [Validators.required, Validators.maxLength(120)]],
     accountId: [0],
@@ -255,6 +275,7 @@ export class GroupForm implements OnInit {
   protected readonly kind = signal<CategoryType>('EXPENSE');
   private readonly purchaseDate = signal(todayIso());
   protected readonly recurrence = signal<RecurrenceType>('VARIABLE');
+  private readonly frequency = signal<RecurrenceFrequency>('MONTHLY');
   private readonly amount = signal<string | null>(null);
   protected readonly count = signal(2);
   /** O valor digitado é o total da compra (padrão) ou o valor de cada parcela. */
@@ -325,6 +346,31 @@ export class GroupForm implements OnInit {
     const iso = this.firstDueDate() || this.purchaseDate();
     return iso && iso.length >= 7 ? iso.slice(0, 7) : null;
   });
+  /** Semanal e quinzenal repetem no mês: quantas ocorrências do fixo caem no mês do orçamento. */
+  private readonly occurrencesInBudgetMonth = computed(() => {
+    const frequency = this.frequency();
+    const month = this.budgetMonth();
+    if (this.recurrence() !== 'FIXED' || !month || (frequency !== 'WEEKLY' && frequency !== 'BIWEEKLY')) {
+      return 1;
+    }
+    const account = this.selectedAccount();
+    const card = account?.type === 'CREDIT_CARD';
+    const anchor = card ? this.purchaseDate() : this.firstDueDate() || this.purchaseDate();
+    let count = 0;
+    try {
+      // Um mês tem no máximo cinco semanas; a fatura do cartão começa antes dele, daí a folga.
+      for (let index = 0; index < 12; index++) {
+        const date = recurrenceDueDate(anchor, frequency, index);
+        const due = card && account.closingDay && account.dueDay ? invoiceDueDate(date, account.closingDay, account.dueDay) : date;
+        if (due.slice(0, 7) === month) {
+          count++;
+        }
+      }
+    } catch {
+      return 1;
+    }
+    return count;
+  });
   protected readonly budgetPendingAmount = computed(() => {
     if (this.recurrence() === 'INSTALLMENT') {
       const preview = this.installmentPreview();
@@ -351,7 +397,9 @@ export class GroupForm implements OnInit {
       }
       return null;
     }
-    return this.amount();
+    const amount = this.amount();
+    const times = this.occurrencesInBudgetMonth();
+    return amount && times > 1 && isValidMoney(amount) ? multiplyMoney(amount, times) : amount;
   });
   protected readonly categoryOptions = computed<SelectOption[]>(() => [
     { value: 0, label: 'Selecione…' },
@@ -423,6 +471,7 @@ export class GroupForm implements OnInit {
         this.amountMode.set('TOTAL');
         this.form.patchValue({
           recurrenceType: initial.recurrenceType,
+          recurrenceFrequency: initial.recurrenceFrequency ?? 'MONTHLY',
           description: initial.description,
           accountId: initial.accountId,
           categoryId: initial.categoryId,
@@ -469,6 +518,7 @@ export class GroupForm implements OnInit {
         installments.disable();
       }
     });
+    this.form.controls.recurrenceFrequency.valueChanges.subscribe((v) => this.frequency.set(v));
     this.form.controls.totalAmount.valueChanges.subscribe((v) => this.amount.set(v));
     this.form.controls.totalInstallments.valueChanges.subscribe((v) => this.count.set(v === null ? 0 : Number(v)));
     this.form.controls.firstDueDate.valueChanges.subscribe((v) => this.firstDueDate.set(v));
@@ -554,6 +604,7 @@ export class GroupForm implements OnInit {
     const input: TransactionGroupInput = {
       description: value.description.trim(),
       recurrenceType: value.recurrenceType,
+      ...(value.recurrenceType === 'FIXED' ? { recurrenceFrequency: value.recurrenceFrequency } : {}),
       totalAmount,
       ...(installment ? { totalInstallments: Number(value.totalInstallments) } : {}),
       accountId: Number(value.accountId),

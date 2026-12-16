@@ -1,14 +1,25 @@
 package com.jvtech.gefinc.transaction;
 
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface TransactionGroupRepository extends JpaRepository<TransactionGroup, Long> {
 
   Optional<TransactionGroup> findByIdAndUserId(long id, long userId);
+
+  /** Trava a linha do grupo até o fim da transação. Sempre depois da trava da conta. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select g from TransactionGroup g where g.id = :id and g.userId = :userId")
+  Optional<TransactionGroup> findForUpdate(@Param("id") long id, @Param("userId") long userId);
+
+  /** Conta do grupo, sem carregar a entidade: é o que se precisa para travar a conta antes. */
+  @Query("select g.accountId from TransactionGroup g where g.id = :id and g.userId = :userId")
+  Optional<Long> findAccountId(@Param("id") long id, @Param("userId") long userId);
 
   /** Grupos fixos de um cartão, para recalcular os vencimentos quando os dias do cartão mudam. */
   @Query(

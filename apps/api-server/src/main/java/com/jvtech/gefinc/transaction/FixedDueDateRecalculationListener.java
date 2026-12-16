@@ -57,7 +57,9 @@ class FixedDueDateRecalculationListener {
     List<Transaction> all =
         transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(
             group.getId(), group.getUserId());
-    // Meses que ficam como estão: ocorrências pagas ou com vencimento já passado ou de hoje.
+    // Meses que ficam como estão: ocorrências pagas ou com vencimento já passado ou de hoje. Não se
+    // aplica a semanal e quinzenal, que têm várias ocorrências no mesmo mês.
+    boolean onePerMonth = !group.getRecurrenceFrequency().repeatsMonth();
     Set<YearMonth> occupied = new HashSet<>();
     List<Transaction> candidates = new java.util.ArrayList<>();
     for (Transaction tx : all) {
@@ -75,7 +77,8 @@ class FixedDueDateRecalculationListener {
       boolean paymentsInvolved =
           guard.hasPayments(group.getUserId(), account.getId(), tx.getReferenceMonth())
               || guard.hasPayments(group.getUserId(), account.getId(), newMonth.atDay(1));
-      if (newDue.isAfter(today) && !occupied.contains(newMonth) && !paymentsInvolved) {
+      boolean collides = onePerMonth && occupied.contains(newMonth);
+      if (newDue.isAfter(today) && !collides && !paymentsInvolved) {
         tx.reschedule(newDue);
         occupied.add(newMonth);
       } else {

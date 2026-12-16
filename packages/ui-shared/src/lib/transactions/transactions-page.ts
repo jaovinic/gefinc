@@ -228,6 +228,35 @@ export const IMPACT_WAIT_MS = 3_000;
                 }
               </div>
             }
+            <div data-testid="edit-category">
+              <gef-select
+                label="Categoria"
+                [options]="editCategoryOptions()"
+                [ngModel]="editCategory()"
+                (ngModelChange)="editCategory.set($event); panelError.set(null)"
+              />
+            </div>
+            @if (amountOnlyThis(p.tx)) {
+              <p class="text-caption text-gefinc-muted" aria-live="polite">O novo valor vale só para esta {{ p.tx.recurrenceType === 'INSTALLMENT' ? 'parcela' : 'ocorrência' }}.</p>
+            }
+            @if (asksScope(p.tx)) {
+              <fieldset>
+                <legend class="gef-label">{{ scopeLegend(p.tx) }}</legend>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <label class="gef-segment">
+                    <input type="radio" name="editScope" value="SINGLE" [checked]="editScope() === 'SINGLE'" (change)="editScope.set('SINGLE')" />
+                    <span>{{ p.tx.recurrenceType === 'INSTALLMENT' ? 'Só esta parcela' : 'Só esta ocorrência' }}</span>
+                  </label>
+                  <label class="gef-segment">
+                    <input type="radio" name="editScope" value="NEXT" [checked]="editScope() === 'NEXT'" (change)="editScope.set('NEXT')" />
+                    <span>Esta e as próximas</span>
+                  </label>
+                </div>
+                @if (editScope() === 'NEXT') {
+                  <p class="mt-1 text-caption text-gefinc-warning" aria-live="polite">{{ nextWarning(p.tx) }}</p>
+                }
+              </fieldset>
+            }
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
@@ -236,8 +265,8 @@ export const IMPACT_WAIT_MS = 3_000;
           }
           @case ('amount') {
             <p>
-              Novo valor mensal de <strong>{{ p.tx.description }}</strong> a partir de
-              {{ p.tx.dueDate.slice(0, 7) }} (meses anteriores e já pagos não mudam):
+              Novo valor de <strong>{{ p.tx.description }}</strong> a partir da ocorrência de
+              {{ dueDateLabel(p.tx) }} (as anteriores e as já pagas não mudam):
             </p>
             <gef-money-input label="Novo valor" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)" />
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
@@ -274,6 +303,9 @@ export const IMPACT_WAIT_MS = 3_000;
             <p>
               Encerrar <strong>{{ c.tx.description }}</strong> em {{ endMonthLabel(c.tx) }}? As ocorrências pendentes depois deste mês serão removidas; as já pagas e as anteriores
               permanecem.
+              @if (repeatsInMonth(c.tx)) {
+                As ocorrências até o fim do mês são mantidas.
+              }
             </p>
           } @else if (settlesByDate(c.tx) && c.tx.recurrenceType === 'VARIABLE') {
             <p>
@@ -548,6 +580,15 @@ export class TransactionsPage implements OnInit {
   protected editDescription = '';
   protected editDueDate = '';
   protected readonly editAmount = signal<string | null>(null);
+  protected readonly editCategory = signal(0);
+  /** Alcance do novo valor ou categoria: só a ocorrência (padrão) ou desta em diante. */
+  protected readonly editScope = signal<'SINGLE' | 'NEXT'>('SINGLE');
+  /** Só categorias do mesmo tipo (receita ou despesa) da atual. */
+  protected readonly editCategoryOptions = computed<SelectOption[]>(() => {
+    const categories = this.reference.categories();
+    const type = categories.find((c) => c.id === this.panel()?.tx.categoryId)?.type;
+    return categories.filter((c) => c.type === type).map((c) => ({ value: c.id, label: c.name }));
+  });
 
   private readonly holderView = inject(HolderViewService);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -820,8 +861,66 @@ export class TransactionsPage implements OnInit {
     this.editDescription = tx.description;
     this.editAmount.set(tx.amount);
     this.editDueDate = tx.dueDate;
+    this.editCategory.set(tx.categoryId);
+    this.editScope.set('SINGLE');
     this.panelError.set(null);
     this.panel.set({ kind: 'edit', tx });
+  }
+
+  protected amountChanged(tx: Transaction): boolean {
+    const amount = this.editAmount();
+    return this.canEditFinancial(tx) && !!amount && amount !== tx.amount;
+  }
+
+  private categoryChanged(tx: Transaction): boolean {
+    return this.editCategory() !== tx.categoryId;
+  }
+
+  /** O novo valor só segue para as próximas num fixo pendente; na parcela e no já recebido ele é só deste. */
+  private amountReachesNext(tx: Transaction): boolean {
+    return tx.recurrenceType === 'FIXED' && tx.status === 'PENDING' && this.amountChanged(tx);
+  }
+
+  protected amountOnlyThis(tx: Transaction): boolean {
+    return tx.recurrenceType !== 'VARIABLE' && this.amountChanged(tx) && !this.amountReachesNext(tx);
+  }
+
+  /** Um único diálogo para valor e categoria, em fixo ou parcelado. */
+  protected asksScope(tx: Transaction): boolean {
+    return tx.recurrenceType !== 'VARIABLE' && (this.amountReachesNext(tx) || this.categoryChanged(tx));
+  }
+
+  protected scopeLegend(tx: Transaction): string {
+    if (!this.categoryChanged(tx)) {
+      return 'Aplicar o novo valor em';
+    }
+    return this.amountReachesNext(tx) ? 'Aplicar o novo valor e a nova categoria em' : 'Aplicar a nova categoria em';
+  }
+
+  protected nextWarning(tx: Transaction): string {
+    const income = this.isIncome(tx);
+    const settled = income ? 'recebid' : 'pag';
+    let text = `Os já ${settled}os não mudam`;
+    if (tx.status === 'PAID') {
+      // O valor novo ainda é gravado nesta, pelo PATCH que segue o lote; a categoria dela é que não muda.
+      text = this.amountChanged(tx)
+        ? `Os outros já ${settled}os não mudam. Nesta, que já está ${settled}a, a categoria não muda`
+        : `${text}, inclusive esta, que já está ${settled}a`;
+    }
+    text += '.';
+    if (tx.recurrenceType === 'FIXED') {
+      const what = [this.amountReachesNext(tx) ? 'valor' : null, this.categoryChanged(tx) ? 'categoria' : null].filter(Boolean).join(' e ');
+      text += ` Sobrescreve ajustes pontuais de ${what} das próximas ocorrências pendentes.`;
+    }
+    return `${text} O vencimento vale só para esta.`;
+  }
+
+  protected repeatsInMonth(tx: Transaction): boolean {
+    return tx.recurrenceFrequency === 'WEEKLY' || tx.recurrenceFrequency === 'BIWEEKLY';
+  }
+
+  protected dueDateLabel(tx: Transaction): string {
+    return isoToBR(tx.dueDate);
   }
 
   protected openAmount(tx: Transaction): void {
@@ -892,21 +991,78 @@ export class TransactionsPage implements OnInit {
       this.panelError.set('Informe uma data válida (dd/mm/aaaa).');
       return;
     }
+    if (this.editScope() === 'NEXT' && this.asksScope(tx)) {
+      this.applyFromOccurrence(tx, description);
+      return;
+    }
     this.run(
       this.api.patch(tx.id, {
         description,
         ...(financial && amount ? { amount } : {}),
         ...(financial && !this.isCard(tx) ? { dueDate: this.editDueDate } : {}),
+        ...(this.categoryChanged(tx) ? { categoryId: this.editCategory() } : {}),
         version: tx.version,
       }),
       'Lançamento atualizado.',
     );
   }
 
+  /**
+   * "Esta e as próximas": primeiro a alteração em lote (só online; se falhar, nada mais é enviado) e depois, se
+   * mudou algo que vale só para esta (descrição, vencimento ou valor de parcela), o PATCH com a versão devolvida.
+   */
+  private applyFromOccurrence(tx: Transaction, description: string): void {
+    if (this.acting()) {
+      return;
+    }
+    const newAmount = this.editAmount();
+    const amount = this.amountReachesNext(tx) && newAmount ? newAmount : undefined;
+    const categoryId = this.categoryChanged(tx) ? this.editCategory() : undefined;
+    const rest = {
+      ...(description !== tx.description ? { description } : {}),
+      ...(!amount && newAmount && this.amountChanged(tx) ? { amount: newAmount } : {}),
+      ...(this.canEditFinancial(tx) && !this.isCard(tx) && this.editDueDate !== tx.dueDate ? { dueDate: this.editDueDate } : {}),
+    };
+    const applied =
+      amount && categoryId ? 'O valor e a categoria foram atualizados' : categoryId ? 'A categoria foi atualizada' : 'O valor foi atualizado';
+    this.acting.set(true);
+    this.message.set(null);
+    this.panelError.set(null);
+    const finish = (): void => {
+      this.acting.set(false);
+      this.panel.set(null);
+      this.load();
+    };
+    const done = (): void => {
+      finish();
+      this.notices.toast('Lançamento atualizado.');
+    };
+    this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber, categoryId).subscribe({
+      next: (group) => {
+        if (Object.keys(rest).length === 0) {
+          done();
+          return;
+        }
+        const version = group.transactions.find((t) => t.id === tx.id)?.version ?? tx.version;
+        this.api.patch(tx.id, { ...rest, version }).subscribe({
+          next: done,
+          error: (e: unknown) => {
+            finish();
+            this.message.set(`${applied} desta ocorrência em diante, mas as demais alterações não foram salvas: ${messageFor(toProblem(e))}`);
+          },
+        });
+      },
+      error: (e: unknown) => {
+        this.acting.set(false);
+        this.panelError.set(messageFor(toProblem(e)));
+      },
+    });
+  }
+
   protected confirmAmount(tx: Transaction): void {
     const amount = this.editAmount();
     if (amount) {
-      this.run(this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount), 'Valor atualizado.');
+      this.run(this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber), 'Valor atualizado.');
     }
   }
 

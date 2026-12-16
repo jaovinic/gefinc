@@ -1,3 +1,5 @@
+import { By } from '@angular/platform-browser';
+import { BudgetHint } from '../budgets/budget-hint';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { isoToBR, todayIso } from '@gefinc/utils';
@@ -580,7 +582,7 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
     ])('parcelado com quantidade %j trocado para %s envia sem totalInstallments', async (value, target) => {
       const { http, el, fixture } = await setupInstallment();
       type(el, '#totalInstallments', value);
-      pickOption(fixture, 'Tipo', { FIXED: 'Fixo mensal', VARIABLE: 'Avulso' }[target as 'FIXED' | 'VARIABLE']);
+      pickOption(fixture, 'Tipo', { FIXED: 'Fixo', VARIABLE: 'Avulso' }[target as 'FIXED' | 'VARIABLE']);
       fixture.detectChanges();
       expect(el.querySelector('#totalInstallments')).toBeNull();
       fillOther(el, fixture);
@@ -662,6 +664,37 @@ describe('GroupForm - falha de conexão e toque duplo', () => {
     http.verify();
   });
 
+  it('o lançamento fixo pergunta a repetição, mensal por padrão, e a envia', async () => {
+    const { http, el, fixture } = await setup();
+    expect(el.textContent).not.toContain('Repetição');
+
+    pickOption(fixture, 'Tipo', 'Fixo');
+    fixture.detectChanges();
+    expect(selectTrigger(el, 'Repetição').textContent).toContain('Mensal');
+    expect(optionLabels(fixture, 'Repetição')).toEqual(['Semanal', 'Quinzenal (a cada 14 dias)', 'Mensal', 'Trimestral', 'Semestral', 'Anual']);
+    pickOption(fixture, 'Repetição', 'Anual');
+    fixture.detectChanges();
+    submitForm(el);
+
+    const request = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+    expect(request.request.body).toMatchObject({ recurrenceType: 'FIXED', recurrenceFrequency: 'ANNUAL' });
+    request.flush({}, { status: 201, statusText: 'Created' });
+  });
+
+  it('não envia a repetição quando o tipo deixa de ser fixo', async () => {
+    const { http, el, fixture } = await setup();
+    pickOption(fixture, 'Tipo', 'Fixo');
+    fixture.detectChanges();
+    pickOption(fixture, 'Repetição', 'Semanal');
+    pickOption(fixture, 'Tipo', 'Avulso');
+    fixture.detectChanges();
+    submitForm(el);
+
+    const request = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+    expect(request.request.body).not.toHaveProperty('recurrenceFrequency');
+    request.flush({}, { status: 201, statusText: 'Created' });
+  });
+
   it('sem conexão ao salvar avisa e mantém tudo o que foi digitado para tentar de novo', async () => {
     const { http, el, fixture } = await setup();
     submitForm(el);
@@ -691,6 +724,50 @@ describe('GroupForm - preenchimento inicial (corrigir uma operação recusada)',
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
     http.verify();
+  });
+
+  it('restaura a repetição do lançamento fixo e a reenvia', async () => {
+    const ctx = configureHttpTesting();
+    const fixture = TestBed.createComponent(GroupForm);
+    fixture.componentRef.setInput('initial', {
+      description: 'Feira', recurrenceType: 'FIXED', recurrenceFrequency: 'WEEKLY', totalAmount: '50.00', accountId: 1, categoryId: 10,
+      purchaseDate: '2026-11-08', firstDueDate: '2026-11-12',
+    });
+    fixture.detectChanges();
+    ctx.flushReference();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(selectTrigger(el, 'Repetição').textContent).toContain('Semanal');
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const request = ctx.http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+    expect(request.request.body.recurrenceFrequency).toBe('WEEKLY');
+    request.flush({}, { status: 201, statusText: 'Created' });
+  });
+
+  it.each([
+    ['WEEKLY', 1, '2026-11-08', '2026-11-02', '250.00'], // 2, 9, 16, 23 e 30/11
+    ['BIWEEKLY', 1, '2026-11-08', '2026-11-02', '150.00'], // 2, 16 e 30/11
+    ['MONTHLY', 1, '2026-11-08', '2026-11-02', '50.00'],
+    ['ANNUAL', 1, '2026-11-08', '2026-11-02', '50.00'],
+    // Cartão que fecha dia 10: compras de 11/11 a 9/12 caem todas na fatura de dezembro.
+    ['WEEKLY', 2, '2026-11-11', undefined, '250.00'],
+  ])('a dica de orçamento projeta as ocorrências do mês: %s na conta %i', async (recurrenceFrequency, accountId, purchaseDate, firstDueDate, expected) => {
+    const ctx = configureHttpTesting();
+    const fixture = TestBed.createComponent(GroupForm);
+    fixture.componentRef.setInput('initial', {
+      description: 'Feira', recurrenceType: 'FIXED', recurrenceFrequency, totalAmount: '50.00', accountId, categoryId: 10, purchaseDate, firstDueDate,
+    });
+    fixture.detectChanges();
+    ctx.flushReference();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const hint = fixture.debugElement.query(By.directive(BudgetHint)).componentInstance as BudgetHint;
+    expect(hint.pendingAmount()).toBe(expected);
   });
 
   it('abre com os dados informados, que o usuário pode ajustar antes de enviar', async () => {
@@ -793,7 +870,7 @@ describe('GroupForm - receita entra na conta', () => {
   it('o recebimento fixo chama a data de "Primeiro recebimento"', async () => {
     const { el, fixture } = await setup();
     income(el, fixture);
-    pickOption(fixture, 'Tipo', 'Fixo mensal');
+    pickOption(fixture, 'Tipo', 'Fixo');
     fixture.detectChanges();
     expect(el.querySelector('label[for="purchaseDate"]')?.textContent).toContain('Primeiro recebimento');
   });
@@ -998,7 +1075,7 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
       chooseAccount(fixture, el, '1');
       fixture.detectChanges();
       expect(toggle(el)).not.toBeNull();
-      pickOption(fixture, 'Tipo', 'Fixo mensal');
+      pickOption(fixture, 'Tipo', 'Fixo');
       fixture.detectChanges();
       expect(toggle(el)).toBeNull();
       pickOption(fixture, 'Tipo', 'Parcelado');

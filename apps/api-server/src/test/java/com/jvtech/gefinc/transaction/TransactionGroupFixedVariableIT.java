@@ -262,4 +262,241 @@ class TransactionGroupFixedVariableIT extends IntegrationTestBase {
         .isEqualTo(mercado); // paga
     assertThat(updated.get("transactions").get(1).get("categoryId").asLong()).isEqualTo(lazer);
   }
+
+  private Map<String, Object> recurring(String frequency, long accountId, String date) {
+    Map<String, Object> body = api.fixedBody("Diarista", "100.00", accountId, mercado, date, date);
+    body.put("recurrenceFrequency", frequency);
+    return body;
+  }
+
+  private JsonNode changeAmount(long groupId, Map<String, Object> body) throws Exception {
+    return api.json(
+        api.call(ana, HttpMethod.POST, "/transaction-groups/" + groupId + "/amount-changes", body)
+            .andExpect(status().isOk())
+            .andExpect(matchesContract()));
+  }
+
+  private void pay(JsonNode group, int index, String date) throws Exception {
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transactions/" + group.get("transactions").get(index).get("id").asLong() + "/pay",
+            Map.of("paymentDate", date))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void semanalGeraVariasOcorrenciasNoMesmoMesAteOHorizonte() throws Exception {
+    JsonNode group =
+        api.json(
+            api.call(
+                    ana,
+                    HttpMethod.POST,
+                    "/transaction-groups",
+                    recurring("WEEKLY", checking, "2026-11-05"))
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.recurrenceFrequency").value("WEEKLY"))
+                .andExpect(jsonPath("$.transactions[0].recurrenceFrequency").value("WEEKLY")));
+
+    assertThat(dueDates(group))
+        .hasSize(52)
+        .startsWith("2026-11-05", "2026-11-12", "2026-11-19", "2026-11-26", "2026-12-03")
+        .endsWith("2027-10-28");
+    assertThat(group.get("transactions").get(51).get("installmentNumber").asInt()).isEqualTo(52);
+  }
+
+  @Test
+  void cadaRepeticaoVaiAteOHorizonteComAoMenosUmaOcorrenciaFutura() throws Exception {
+    assertThat(dueDates(api.createGroup(ana, recurring("BIWEEKLY", checking, "2026-11-05"))))
+        .hasSize(26)
+        .endsWith("2027-10-21");
+    assertThat(dueDates(api.createGroup(ana, recurring("QUARTERLY", checking, "2026-11-30"))))
+        .containsExactly("2026-11-30", "2027-02-28", "2027-05-30", "2027-08-30");
+    assertThat(dueDates(api.createGroup(ana, recurring("SEMIANNUAL", checking, "2026-11-05"))))
+        .containsExactly("2026-11-05", "2027-05-05");
+    assertThat(dueDates(api.createGroup(ana, recurring("ANNUAL", checking, "2026-11-05"))))
+        .containsExactly("2026-11-05", "2027-11-05");
+    // Já no futuro: a primeira basta.
+    assertThat(dueDates(api.createGroup(ana, recurring("ANNUAL", checking, "2027-03-05"))))
+        .containsExactly("2027-03-05");
+    assertThat(dueDates(api.createGroup(ana, recurring("ANNUAL", checking, "2025-01-15"))))
+        .containsExactly("2025-01-15", "2026-01-15", "2027-01-15");
+  }
+
+  @Test
+  void respostaSoTrazRepeticaoNoLancamentoFixo() throws Exception {
+    JsonNode monthly =
+        api.createGroup(
+            ana, api.fixedBody("Internet", "99.90", checking, mercado, "2026-11-05", "2026-11-05"));
+    assertThat(monthly.get("recurrenceFrequency").asText()).isEqualTo("MONTHLY");
+
+    Map<String, Object> body =
+        api.variableBody("Mercado", "10.00", checking, mercado, "2026-11-08", "2026-11-12");
+    body.put("recurrenceFrequency", "MONTHLY");
+    JsonNode single = api.createGroup(ana, body);
+    assertThat(single.has("recurrenceFrequency")).isFalse();
+    assertThat(single.get("transactions").get(0).has("recurrenceFrequency")).isFalse();
+  }
+
+  @Test
+  void repeticaoDiferenteDeMensalSoValeParaFixo() throws Exception {
+    for (String type : List.of("VARIABLE", "INSTALLMENT")) {
+      Map<String, Object> body =
+          api.groupBody(type, "x", "100.00", checking, mercado, "2026-11-08", "2026-11-12");
+      if ("INSTALLMENT".equals(type)) {
+        body.put("totalInstallments", 1);
+      }
+      body.put("recurrenceFrequency", "WEEKLY");
+      api.call(ana, HttpMethod.POST, "/transaction-groups", body)
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[?(@.field=='recurrenceFrequency')]").exists());
+    }
+    api.call(
+            ana, HttpMethod.POST, "/transaction-groups", recurring("DAILY", checking, "2026-11-05"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void primeiraDataAntigaDemaisERecusadaSemGravarNada() throws Exception {
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transaction-groups",
+            recurring("WEEKLY", checking, "1990-01-01"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[?(@.field=='firstDueDate')]").exists());
+    api.call(ana, HttpMethod.POST, "/transaction-groups", recurring("WEEKLY", card, "1990-01-01"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[?(@.field=='purchaseDate')]").exists());
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM transaction_groups", Integer.class))
+        .isZero();
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM transactions", Integer.class)).isZero();
+  }
+
+  @Test
+  void semanalNoCartaoRepeteOVencimentoDaFatura() throws Exception {
+    JsonNode group = api.createGroup(ana, recurring("WEEKLY", card, "2026-11-12"));
+
+    // Compras de 12/11 a 10/12 (dia do fechamento) caem na mesma fatura.
+    assertThat(dueDates(group))
+        .startsWith(
+            "2026-12-17", "2026-12-17", "2026-12-17", "2026-12-17", "2026-12-17", "2027-01-17");
+  }
+
+  @Test
+  void reajusteAPartirDeUmaOcorrenciaNaoMudaAsAnterioresDoMesmoMesNemAsPagas() throws Exception {
+    JsonNode group = api.createGroup(ana, recurring("WEEKLY", checking, "2026-11-05"));
+    long id = group.get("id").asLong();
+    pay(group, 3, "2026-11-10");
+
+    // fromInstallmentNumber prevalece sobre fromMonth, mesmo fora do que foi gerado.
+    JsonNode changed =
+        changeAmount(
+            id, Map.of("fromMonth", "2030-01", "amount", "130.00", "fromInstallmentNumber", 3));
+
+    List<String> amounts = changed.get("transactions").findValuesAsText("amount");
+    assertThat(amounts.subList(0, 2)).containsOnly("100.00");
+    assertThat(amounts.get(2)).isEqualTo("130.00");
+    assertThat(amounts.get(3)).isEqualTo("100.00"); // paga
+    assertThat(amounts.subList(4, 52)).containsOnly("130.00");
+    assertThat(changed.get("totalAmount").asText()).isEqualTo("130.00");
+  }
+
+  @Test
+  void reajusteRecusaOcorrenciaForaDoQueFoiGerado() throws Exception {
+    long id = api.createGroup(ana, recurring("WEEKLY", checking, "2026-11-05")).get("id").asLong();
+
+    for (int number : new int[] {0, 53}) {
+      api.call(
+              ana,
+              HttpMethod.POST,
+              "/transaction-groups/" + id + "/amount-changes",
+              Map.of("fromMonth", "2026-11", "amount", "1.00", "fromInstallmentNumber", number))
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[?(@.field=='fromInstallmentNumber')]").exists());
+    }
+  }
+
+  @Test
+  void encerrarSemanalMantemAsOcorrenciasAteOFimDoMes() throws Exception {
+    long id = api.createGroup(ana, recurring("WEEKLY", checking, "2026-11-05")).get("id").asLong();
+
+    JsonNode ended =
+        api.json(
+            api.call(
+                    ana,
+                    HttpMethod.POST,
+                    "/transaction-groups/" + id + "/end",
+                    Map.of("endMonth", "2026-12"))
+                .andExpect(status().isOk()));
+
+    assertThat(dueDates(ended)).hasSize(9).endsWith("2026-12-31");
+  }
+
+  @Test
+  void vencimentoDeUmaOcorrenciaSemanalPodeCairNoMesmoDiaDeOutra() throws Exception {
+    JsonNode weekly = api.createGroup(ana, recurring("WEEKLY", checking, "2026-11-12"));
+    api.call(
+            ana,
+            HttpMethod.PATCH,
+            "/transactions/" + weekly.get("transactions").get(0).get("id").asLong(),
+            Map.of("dueDate", "2026-11-19", "version", 0))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.dueDate").value("2026-11-19"));
+  }
+
+  @Test
+  void levarOcorrenciaMensalParaMesJaOcupadoResponde409() throws Exception {
+    JsonNode fixed =
+        api.createGroup(
+            ana, api.fixedBody("Internet", "99.90", checking, mercado, "2026-11-05", "2026-11-05"));
+    long first = fixed.get("transactions").get(0).get("id").asLong();
+
+    api.call(
+            ana,
+            HttpMethod.PATCH,
+            "/transactions/" + first,
+            Map.of("dueDate", "2026-12-20", "description", "Outro nome", "version", 0))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CONFLICT"))
+        .andExpect(
+            jsonPath("$.detail")
+                .value("Já existe uma ocorrência deste lançamento no mês escolhido."));
+
+    JsonNode after = api.get(ana, "/transaction-groups/" + fixed.get("id").asLong());
+    assertThat(after.get("description").asText()).isEqualTo("Internet");
+    assertThat(dueDates(after).get(0)).isEqualTo("2026-11-05");
+  }
+
+  @Test
+  void reajusteEmLancamentoSemOcorrenciasRespondeErroTratado() throws Exception {
+    long id =
+        api.createGroup(
+                ana,
+                api.fixedBody("Internet", "99.90", checking, mercado, "2026-12-05", "2026-12-05"))
+            .get("id")
+            .asLong();
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transaction-groups/" + id + "/end",
+            Map.of("endMonth", "2026-11"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.transactions.length()").value(0));
+
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transaction-groups/" + id + "/amount-changes",
+            Map.of("fromMonth", "2026-12", "amount", "10.00"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract());
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transaction-groups/" + id + "/amount-changes",
+            Map.of("fromMonth", "2026-12", "amount", "10.00", "fromInstallmentNumber", 1))
+        .andExpect(status().isUnprocessableEntity());
+  }
 }

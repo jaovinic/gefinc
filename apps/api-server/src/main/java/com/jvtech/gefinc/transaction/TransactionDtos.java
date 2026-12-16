@@ -35,7 +35,8 @@ public final class TransactionDtos {
       @NotNull(message = "Informe a categoria.") Long categoryId,
       @NotNull(message = "Informe a data da compra.") LocalDate purchaseDate,
       LocalDate firstDueDate,
-      Boolean payNow) {
+      Boolean payNow,
+      RecurrenceFrequency recurrenceFrequency) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -56,12 +57,14 @@ public final class TransactionDtos {
     }
   }
 
+  /** Alteração das ocorrências não pagas dali em diante: valor, categoria ou os dois. */
   public record AmountChange(
       @NotNull(message = "Informe o mês.") YearMonth fromMonth,
-      @NotNull(message = "Informe o valor.")
-          @DecimalMin(value = "0.01", message = POSITIVE)
+      @DecimalMin(value = "0.01", message = POSITIVE)
           @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
-          BigDecimal amount) {
+          BigDecimal amount,
+      @Min(value = 1, message = "Ocorrência inválida.") Integer fromInstallmentNumber,
+      Long categoryId) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -83,6 +86,7 @@ public final class TransactionDtos {
           @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
           BigDecimal amount,
       LocalDate dueDate,
+      Long categoryId,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
@@ -108,6 +112,7 @@ public final class TransactionDtos {
       long categoryId,
       String description,
       RecurrenceType recurrenceType,
+      RecurrenceFrequency recurrenceFrequency,
       int installmentNumber,
       int totalInstallments,
       BigDecimal amount,
@@ -129,6 +134,7 @@ public final class TransactionDtos {
       long id,
       String description,
       RecurrenceType recurrenceType,
+      RecurrenceFrequency recurrenceFrequency,
       int totalInstallments,
       BigDecimal totalAmount,
       long accountId,

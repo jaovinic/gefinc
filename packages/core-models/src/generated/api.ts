@@ -3579,8 +3579,11 @@ export interface paths {
          *     `firstDueDate` é obrigatório (`422` se ausente). Conta inativa responde `422` (`ACCOUNT_INACTIVE`).
          *     - `VARIABLE`: 1 ocorrência.
          *     - `INSTALLMENT`: N parcelas, uma por mês. Soma = `totalAmount` (resto na primeira parcela).
-         *     - `FIXED`: ocorrências mensais para os próximos 12 meses; no cartão, cada mês é tratado
-         *       como compra no dia de `purchaseDate` daquele mês (limitado ao último dia do mês).
+         *     - `FIXED`: ocorrências na repetição de `recurrenceFrequency` (padrão mensal), sempre a partir da
+         *       primeira data (dias 29 a 31 usam o último dia dos meses curtos, sem acumular), até o mês corrente
+         *       mais 11, com ao menos uma em mês futuro. No cartão, cada ocorrência é uma compra na data da
+         *       repetição de `purchaseDate` e o vencimento vem da fatura. Uma primeira data que exigiria mais de
+         *       1200 ocorrências responde `422` (`firstDueDate`, ou `purchaseDate` no cartão).
          */
         post: {
             parameters: {
@@ -3803,7 +3806,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Altera o valor de um lançamento fixo a partir de um mês (FR-020) */
+        /**
+         * Altera valor e/ou categoria das ocorrências a partir de um mês (FR-020, FR-712)
+         * @description Alcança só as ocorrências não pagas, numa única transação. Informe `amount`, `categoryId` ou
+         *     os dois (`422` sem nenhum). `amount` só em lançamento fixo; `categoryId` vale em fixo e
+         *     parcelado (avulso responde `422`). No fixo, a categoria passa também ao grupo, mesmo sem
+         *     pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3828,12 +3837,19 @@ export interface paths {
                 content: {
                     "application/json": {
                         fromMonth: components["schemas"]["Month"];
-                        amount: components["schemas"]["Money"];
+                        amount?: components["schemas"]["Money"];
+                        /**
+                         * Format: int64
+                         * @description Nova categoria, do mesmo tipo (receita ou despesa) da atual.
+                         */
+                        categoryId?: number;
+                        /** @description Altera as pendentes a partir desta ocorrência (`installmentNumber`) e prevalece sobre `fromMonth`. Deve estar dentro das ocorrências já geradas (`422`). */
+                        fromInstallmentNumber?: number;
                     };
                 };
             };
             responses: {
-                /** @description Ocorrências pendentes a partir do mês foram atualizadas */
+                /** @description Ocorrências pendentes a partir do mês (ou da ocorrência) foram atualizadas */
                 200: {
                     headers: {
                         "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
@@ -3844,6 +3860,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
                 422: components["responses"]["ValidationError"];
             };
         };
@@ -4014,13 +4031,18 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Edita descrição, valor ou vencimento de uma ocorrência (FR-025)
+         * Edita descrição, valor, vencimento ou categoria de uma ocorrência (FR-025, FR-710)
          * @description `description` atualiza a descrição do grupo (refletida em todas as ocorrências do grupo) e
          *     pode ser alterada inclusive em ocorrências já pagas quando não há alteração financeira.
          *     Despesa: `amount` e `dueDate` só em ocorrências pendentes (paga responde `409`). Receita
          *     (fora do cartão): também na já recebida. O status só é reavaliado quando o `dueDate` muda:
          *     novo `dueDate` hoje ou anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate`
          *     futuro fica `PENDING`. Editar só o valor ou a descrição não altera `status` nem `paymentDate`.
+         *
+         *     `categoryId` vale em qualquer status (não é mudança financeira) e altera só esta ocorrência;
+         *     a categoria precisa ser do mesmo tipo (`422` em `categoryId`) e do usuário (`404`). Fora do
+         *     lançamento fixo, quando nenhuma ocorrência usa mais a categoria do grupo, ele assume a nova.
+         *     Vencimento que leve ocorrência mensal a um mês já ocupado responde `409`.
          */
         patch: {
             parameters: {
@@ -4959,6 +4981,11 @@ export interface components {
         CategoryType: "INCOME" | "EXPENSE";
         /** @enum {string} */
         RecurrenceType: "FIXED" | "VARIABLE" | "INSTALLMENT";
+        /**
+         * @description De quanto em quanto tempo um lançamento fixo se repete (`BIWEEKLY` = a cada 14 dias)
+         * @enum {string}
+         */
+        RecurrenceFrequency: "WEEKLY" | "BIWEEKLY" | "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "ANNUAL";
         /** @enum {string} */
         TransactionStatus: "PENDING" | "PAID";
         DueSummary: {
@@ -5887,6 +5914,8 @@ export interface components {
             firstDueDate?: string;
             /** @description "Pagar agora": a ocorrência é criada já `PAID`, com `paymentDate` igual ao vencimento (`firstDueDate`), na mesma requisição. Vale só para despesa avulsa (`VARIABLE`, ou `INSTALLMENT` com 1 parcela) em conta `CHECKING` ou `CASH`, com vencimento de hoje ou anterior. Em cartão de crédito, crediário, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true` responde `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`. */
             payNow?: boolean;
+            /** @description Repetição do lançamento `FIXED`; omitido equivale a `MONTHLY`. Nos demais tipos, um valor diferente de `MONTHLY` responde `422` com erro no campo `recurrenceFrequency`. */
+            recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
         };
         TransactionGroupUpdate: {
             description: string;
@@ -5909,6 +5938,8 @@ export interface components {
             /** Format: date */
             purchaseDate: string;
             endMonth?: components["schemas"]["Month"];
+            /** @description Presente só em lançamento `FIXED` */
+            recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
             /** Format: int64 */
             version: number;
             transactions: components["schemas"]["Transaction"][];
@@ -5930,6 +5961,8 @@ export interface components {
             categoryId: number;
             description: string;
             recurrenceType?: components["schemas"]["RecurrenceType"];
+            /** @description Presente só em lançamento `FIXED` */
+            recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
             installmentNumber: number;
             totalInstallments: number;
             amount: components["schemas"]["Money"];
@@ -5956,6 +5989,8 @@ export interface components {
             amount?: components["schemas"]["Money"];
             /** Format: date */
             dueDate?: string;
+            /** Format: int64 */
+            categoryId?: number;
             /** Format: int64 */
             version: number;
         };

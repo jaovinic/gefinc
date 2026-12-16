@@ -62,6 +62,20 @@ class CardDaysChangeIT extends IntegrationTestBase {
   }
 
   @Test
+  void semanalRecalculaTodasAsOcorrenciasDoMesmoMes() throws Exception {
+    Map<String, Object> body = api.fixedBody("Feira", "50.00", card, food, "2026-11-12", null);
+    body.put("recurrenceFrequency", "WEEKLY");
+    long id = api.createGroup(ana, body).get("id").asLong();
+    assertThat(dueDates(id)).startsWith("2026-12-17", "2026-12-17", "2026-12-17", "2026-12-17");
+
+    changeDays(card, 10, 20);
+
+    List<String> dates = dueDates(id);
+    assertThat(dates).startsWith("2026-12-20", "2026-12-20", "2026-12-20", "2026-12-20");
+    assertThat(dates).allMatch(date -> date.endsWith("-20"));
+  }
+
+  @Test
   void mudancaDoDiaDeVencimentoRecalculaSoOsFuturosPendentes() throws Exception {
     long id = subscriptionCreatedInOctober();
     assertThat(dueDates(id)).startsWith("2026-10-17", "2026-11-17", "2026-12-17");

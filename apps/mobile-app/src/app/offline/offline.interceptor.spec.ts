@@ -527,6 +527,7 @@ describe('offlineInterceptor', () => {
       () => http.post(`${API}/goals/10/contributions`, {}),
       () => http.delete(`${API}/goals/10/contributions/5`),
       () => http.post(`${API}/transaction-groups/3/amount-changes`, {}),
+      () => http.post(`${API}/transaction-groups/3/amount-changes`, { fromMonth: '2026-11', categoryId: 10 }),
       () => http.post(`${API}/transaction-groups/3/end`, {}),
       () => http.patch(`${API}/transactions/9/other`, {}),
       () => http.delete(`${API}/transactions/9`),
@@ -695,6 +696,16 @@ describe('offlineInterceptor', () => {
       expect(queue.enqueue.mock.calls[0][0].label).toContain('175,50');
       expect(queue.enqueue.mock.calls[0][0].label).toContain('02/12/2026');
       expect(result).toMatchObject({ status: 202 });
+    });
+
+    it('trocar a categoria sem conexão entra na fila, com o nome dela no rótulo', async () => {
+      online.set(false);
+      await new Promise<unknown>((resolve) =>
+        http.patch(`${API}/transactions/9`, { categoryId: 10, version: 3 }, { observe: 'response' }).subscribe(resolve),
+      );
+
+      expect(queue.enqueue.mock.calls[0][0]).toMatchObject({ kind: 'EDIT_TX', body: { categoryId: 10, version: 3 } });
+      expect(queue.enqueue.mock.calls[0][0].label).toBe('Editar lançamento 9 (categoria "Alimentação")');
     });
 
     it('editar descrição sem conexão inclui a descrição no rótulo da fila', async () => {
