@@ -636,4 +636,20 @@ describe('DashboardPage', () => {
     const { el } = await setup(full);
     expect(el.querySelector('[data-testid="dashboard-goals"]')).toBeNull();
   });
+
+  it('botão "Posso comprar?" abre o simulador em sheet', async () => {
+    const { http, fixture, el } = await setup(full);
+    const btn = el.querySelector<HTMLButtonElement>('[data-testid="open-simulator-btn"]');
+    expect(btn).not.toBeNull();
+    expect(el.querySelector('gef-purchase-simulator')).toBeNull();
+
+    btn?.click();
+    fixture.detectChanges();
+    const blocks = await fixture.getDeferBlocks();
+    await blocks[blocks.length - 1].render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    http.match((r) => r.url === `${API}/accounts`).forEach((r) => r.flush([]));
+    http.match((r) => r.url === `${API}/categories`).forEach((r) => r.flush([]));
+    expect(el.querySelector('gef-purchase-simulator')).not.toBeNull();
+  });
 });

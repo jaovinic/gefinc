@@ -26,6 +26,8 @@ tags:
   - name: Invoices
   - name: Transfers
   - name: Dashboard
+  - name: Simulations
+    description: Simulações financeiras sem persistência de dados.
   - name: Admin
     description: Painel administrativo. Exige papel administrador, verificado no servidor a cada requisição.
   - name: System
@@ -2610,6 +2612,32 @@ paths:
               schema: { $ref: '#/components/schemas/DueSummary' }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  # ------------------------------------------------------------ Simulations
+  /simulations/purchase:
+    post:
+      tags: [Simulations]
+      summary: Simula o impacto de uma compra no limite, orçamento, fluxo de caixa e comprometimento de renda
+      description: |
+        Avaliação stateless (não persiste lançamentos nem altera saldos). Calcula a agenda de parcelas,
+        o impacto no limite do cartão (quando aplicável), no orçamento mensal da categoria, no fluxo de
+        caixa projetado acumulado ("Antes × Depois") e no comprometimento de renda, retornando um veredito
+        determinístico (`SAFE`, `CAUTION` ou `RISK`) com alertas explicativos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseSimulationInput' }
+      responses:
+        '200':
+          description: Resultado da simulação de compra
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseSimulationResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4479,3 +4507,201 @@ components:
         days:
           type: array
           items: { $ref: '#/components/schemas/CashflowDay' }
+    SimulationVerdict:
+      type: string
+      enum: [SAFE, CAUTION, RISK]
+    CardLimitStatus:
+      type: string
+      enum: [OK, WARNING, EXCEEDED, NO_LIMIT]
+    PurchaseSimulationInput:
+      type: object
+      required: [amount, accountId, categoryId]
+      properties:
+        amount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Valor total da compra (maior que zero)
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 24
+          default: 1
+          description: Quantidade de parcelas (1 = à vista, até 24x)
+        accountId:
+          type: integer
+          format: int64
+          description: Conta ativa do usuário onde a compra seria lançada
+        categoryId:
+          type: integer
+          format: int64
+          description: Categoria de despesa do usuário
+        purchaseDate:
+          type: [string, 'null']
+          format: date
+          description: Data da compra (padrão hoje no servidor)
+        firstDueDate:
+          type: [string, 'null']
+          format: date
+          description: Primeiro vencimento para contas fora de cartão (padrão `purchaseDate`)
+        description:
+          type: [string, 'null']
+          maxLength: 120
+          description: Descrição opcional da compra simulada
+    SimulationAlert:
+      type: object
+      required: [severity, code, message]
+      properties:
+        severity: { $ref: '#/components/schemas/SimulationVerdict' }
+        code: { type: string }
+        message: { type: string }
+    SimulatedInstallment:
+      type: object
+      required: [number, amount, dueDate, referenceMonth]
+      properties:
+        number: { type: integer, minimum: 1 }
+        amount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        referenceMonth: { $ref: '#/components/schemas/Month' }
+    CardLimitImpact:
+      type: object
+      required: [accountId, accountName, usedBefore, usedAfter, status]
+      properties:
+        accountId: { type: integer, format: int64 }
+        accountName: { type: string }
+        creditLimit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        usedBefore: { $ref: '#/components/schemas/Money' }
+        usedAfter: { $ref: '#/components/schemas/Money' }
+        availableBefore:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        availableAfter:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        usagePercentBefore:
+          type: [number, 'null']
+          format: double
+        usagePercentAfter:
+          type: [number, 'null']
+          format: double
+        status: { $ref: '#/components/schemas/CardLimitStatus' }
+    BudgetMonthImpact:
+      type: object
+      required:
+        - month
+        - limitAmount
+        - spentBefore
+        - spentAfter
+        - remainingAfter
+        - usagePercentBefore
+        - usagePercentAfter
+        - statusBefore
+        - statusAfter
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        limitAmount: { $ref: '#/components/schemas/Money' }
+        spentBefore: { $ref: '#/components/schemas/Money' }
+        spentAfter: { $ref: '#/components/schemas/Money' }
+        remainingAfter: { $ref: '#/components/schemas/Money' }
+        usagePercentBefore: { type: number, format: double }
+        usagePercentAfter: { type: number, format: double }
+        statusBefore: { $ref: '#/components/schemas/BudgetStatus' }
+        statusAfter: { $ref: '#/components/schemas/BudgetStatus' }
+    BudgetImpact:
+      type: object
+      required: [categoryId, categoryName, worstStatus, months]
+      properties:
+        categoryId: { type: integer, format: int64 }
+        categoryName: { type: string }
+        worstStatus: { $ref: '#/components/schemas/BudgetStatus' }
+        months:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetMonthImpact' }
+    CashflowMonthImpact:
+      type: object
+      required: [month, addedExpense, projectedEndBalanceBefore, projectedEndBalanceAfter]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        addedExpense: { $ref: '#/components/schemas/Money' }
+        projectedEndBalanceBefore: { $ref: '#/components/schemas/Money' }
+        projectedEndBalanceAfter: { $ref: '#/components/schemas/Money' }
+    CashflowImpact:
+      type: object
+      required:
+        - affectsBalance
+        - monthsCount
+        - lowestBalanceBefore
+        - lowestBalanceAfter
+        - lowestBalanceMonthAfter
+        - goesNegative
+        - months
+      properties:
+        affectsBalance: { type: boolean }
+        monthsCount: { type: integer, minimum: 1, maximum: 24 }
+        lowestBalanceBefore: { $ref: '#/components/schemas/Money' }
+        lowestBalanceAfter: { $ref: '#/components/schemas/Money' }
+        lowestBalanceMonthAfter: { $ref: '#/components/schemas/Month' }
+        goesNegative: { type: boolean }
+        firstNegativeMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+        months:
+          type: array
+          items: { $ref: '#/components/schemas/CashflowMonthImpact' }
+    IncomeCommitmentImpact:
+      type: object
+      required:
+        - month
+        - totalIncome
+        - committedBefore
+        - committedAfter
+        - freeMarginBefore
+        - freeMarginAfter
+        - verdict
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        totalIncome: { $ref: '#/components/schemas/Money' }
+        committedBefore: { $ref: '#/components/schemas/Money' }
+        committedAfter: { $ref: '#/components/schemas/Money' }
+        freeMarginBefore: { $ref: '#/components/schemas/Money' }
+        freeMarginAfter: { $ref: '#/components/schemas/Money' }
+        ratioBefore:
+          type: [number, 'null']
+          format: double
+        ratioAfter:
+          type: [number, 'null']
+          format: double
+        verdict: { $ref: '#/components/schemas/SimulationVerdict' }
+    PurchaseSimulationResult:
+      type: object
+      required:
+        - verdict
+        - summary
+        - alerts
+        - installments
+        - cashflowImpact
+        - incomeCommitmentImpact
+      properties:
+        verdict: { $ref: '#/components/schemas/SimulationVerdict' }
+        summary: { type: string }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/SimulationAlert' }
+        installments:
+          type: array
+          items: { $ref: '#/components/schemas/SimulatedInstallment' }
+        cardLimitImpact:
+          oneOf:
+            - $ref: '#/components/schemas/CardLimitImpact'
+            - type: 'null'
+        budgetImpact:
+          oneOf:
+            - $ref: '#/components/schemas/BudgetImpact'
+            - type: 'null'
+        cashflowImpact: { $ref: '#/components/schemas/CashflowImpact' }
+        incomeCommitmentImpact: { $ref: '#/components/schemas/IncomeCommitmentImpact' }

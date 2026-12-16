@@ -8,6 +8,7 @@ import type {
   GroupImpact,
   TagSummary,
   Transaction,
+  TransactionGroupInput,
   TransactionStatus,
 } from '@gefinc/core-models';
 import { DATA_FRESHNESS, HolderViewService, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TagsApi, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
@@ -31,6 +32,7 @@ import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { AnticipatePanel } from './anticipate-panel';
 import { GroupForm } from './group-form';
+import { TransactionPrefillService } from './transaction-prefill.service';
 import { incomeDateHint } from './income-hint';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
 import { SplitBadge } from './split-badge';
@@ -96,9 +98,9 @@ export const IMPACT_WAIT_MS = 3_000;
       </gef-sheet>
 
       @if (viewport.compact()) {
-        <gef-sheet heading="Novo lançamento" [open]="formOpen()" (closed)="formOpen.set(false)">
+        <gef-sheet heading="Novo lançamento" [open]="formOpen()" (closed)="closeForm()">
           @if (formOpen()) {
-            <gef-group-form (saved)="onCreated()" (cancelled)="formOpen.set(false)" />
+            <gef-group-form [initial]="formInitial()" (saved)="onCreated()" (cancelled)="closeForm()" />
           }
         </gef-sheet>
         <gef-sheet heading="Filtros" [open]="filtersOpen()" (closed)="filtersOpen.set(false)">
@@ -109,7 +111,7 @@ export const IMPACT_WAIT_MS = 3_000;
         </gef-sheet>
       } @else {
         @if (formOpen()) {
-          <gef-group-form (saved)="onCreated()" (cancelled)="formOpen.set(false)" />
+          <gef-group-form [initial]="formInitial()" (saved)="onCreated()" (cancelled)="closeForm()" />
         }
         <ng-container *ngTemplateOutlet="filtersTpl" />
       }
@@ -729,6 +731,8 @@ export class TransactionsPage implements OnInit {
   );
 
   private readonly holderView = inject(HolderViewService);
+  private readonly prefill = inject(TransactionPrefillService);
+  protected readonly formInitial = signal<TransactionGroupInput | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSub: Subscription | null = null;
   private summarySub: Subscription | null = null;
@@ -772,6 +776,20 @@ export class TransactionsPage implements OnInit {
   ngOnInit(): void {
     this.reference.refresh();
     this.reference.refreshTags();
+    const pending = this.prefill.take();
+    if (pending) {
+      this.formInitial.set({
+        recurrenceType: pending.recurrenceType,
+        description: pending.description ?? '',
+        accountId: pending.accountId,
+        categoryId: pending.categoryId,
+        totalAmount: pending.amount,
+        totalInstallments: pending.recurrenceType === 'INSTALLMENT' ? pending.installments : undefined,
+        purchaseDate: pending.purchaseDate,
+        firstDueDate: pending.firstDueDate ?? undefined,
+      });
+      this.formOpen.set(true);
+    }
   }
 
   /** Limpa o período e volta ao mês atual. */
@@ -891,8 +909,13 @@ export class TransactionsPage implements OnInit {
     this.load();
   }
 
-  protected onCreated(): void {
+  protected closeForm(): void {
     this.formOpen.set(false);
+    this.formInitial.set(null);
+  }
+
+  protected onCreated(): void {
+    this.closeForm();
     this.load();
     this.notices.toast('Lançamento registrado.');
   }

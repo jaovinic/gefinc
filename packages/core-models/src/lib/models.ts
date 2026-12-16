@@ -98,6 +98,19 @@ export type CashflowDay = Schemas['CashflowDay'];
 export type CashflowDaily = Schemas['CashflowDaily'];
 export type DueSummary = Schemas['DueSummary'];
 
+export type SimulationVerdict = Schemas['SimulationVerdict'];
+export type CardLimitStatus = Schemas['CardLimitStatus'];
+export type PurchaseSimulationInput = Schemas['PurchaseSimulationInput'];
+export type SimulationAlert = Schemas['SimulationAlert'];
+export type SimulatedInstallment = Schemas['SimulatedInstallment'];
+export type CardLimitImpact = Schemas['CardLimitImpact'];
+export type BudgetMonthImpact = Schemas['BudgetMonthImpact'];
+export type BudgetImpact = Schemas['BudgetImpact'];
+export type CashflowMonthImpact = Schemas['CashflowMonthImpact'];
+export type CashflowImpact = Schemas['CashflowImpact'];
+export type IncomeCommitmentImpact = Schemas['IncomeCommitmentImpact'];
+export type PurchaseSimulationResult = Schemas['PurchaseSimulationResult'];
+
 // Painel administrativo (feature 005)
 export type SystemStatus = Schemas['SystemStatus'];
 export type InvitationPreview = Schemas['InvitationPreview'];

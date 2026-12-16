@@ -8,6 +8,7 @@ import { NoticeService } from '../api';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
 import { Viewport } from '../viewport/viewport';
 import { TransactionsPage } from './transactions-page';
+import { TransactionPrefillService } from './transaction-prefill.service';
 
 const pending = {
   id: 1, groupId: 100, accountId: 1, categoryId: 10, description: 'Mercado', recurrenceType: 'VARIABLE',
@@ -1536,6 +1537,40 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
       });
       patch.flush(splitTx);
       ctx.http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transactions`).flush(page([splitTx]));
+    });
+
+    it('consome TransactionPrefillService e abre o formulário pré-preenchido', async () => {
+      const ctx = configureHttpTesting();
+      const prefill = TestBed.inject(TransactionPrefillService);
+      prefill.set({
+        kind: 'EXPENSE',
+        recurrenceType: 'INSTALLMENT',
+        amount: '900.00',
+        installments: 3,
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2026-11-10',
+        description: 'Cadeira',
+      });
+
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page([]));
+      ctx.http.match((r) => r.url === `${API}/accounts`).forEach((r) => r.flush(ACCOUNTS));
+      ctx.http.match((r) => r.url === `${API}/categories`).forEach((r) => r.flush(CATEGORIES));
+      ctx.http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      ctx.http
+        .match((r) => r.url === `${API}/budgets`)
+        .forEach((r) =>
+          r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }),
+        );
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('gef-group-form')).not.toBeNull();
+      expect(prefill.take()).toBeNull();
     });
   });
 });

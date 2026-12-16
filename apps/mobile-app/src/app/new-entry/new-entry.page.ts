@@ -23,6 +23,7 @@ import {
   SplitEditor,
   type SplitDraftRow,
   TagPicker,
+  TransactionPrefillService,
   TransactionsApi,
   accountsFor,
   belowMinimumPerInstallment,
@@ -271,6 +272,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
   private readonly api = inject(TransactionsApi);
   private readonly router = inject(Router);
   private readonly drafts = inject(DraftService);
+  private readonly prefill = inject(TransactionPrefillService);
   private readonly defaults = inject(QuickExpenseDefaults);
   private readonly route = inject(ActivatedRoute);
   private readonly notices = inject(NoticeService);
@@ -434,6 +436,30 @@ export class NewEntryPage implements OnInit, OnDestroy {
         return;
       }
       this.applied = true;
+      const prefill = this.prefill.take();
+      if (prefill) {
+        this.kind.set(prefill.kind);
+        this.amountMode.set('TOTAL');
+        this.form.patchValue(
+          {
+            kind: prefill.kind,
+            amount: prefill.amount,
+            description: prefill.description ?? '',
+            accountId: prefill.accountId,
+            categoryId: prefill.categoryId,
+            date: prefill.purchaseDate,
+            installments: prefill.installments,
+          },
+          { emitEvent: false },
+        );
+        this.accountId.set(prefill.accountId);
+        this.categoryId.set(prefill.categoryId);
+        this.date.set(prefill.purchaseDate);
+        this.amount.set(prefill.amount);
+        this.count.set(prefill.installments);
+        this.resetInstallmentsIfNotApplicable();
+        return;
+      }
       const draft = this.drafts.take<Draft>(DRAFT_KEY);
       if (draft) {
         this.kind.set(draft.kind);

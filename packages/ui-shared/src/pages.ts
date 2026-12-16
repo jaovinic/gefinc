@@ -10,3 +10,5 @@ export * from './lib/invoices/cashflow-page';
 export * from './lib/transfers/transfers-page';
 export * from './lib/budgets/budgets-page';
 export * from './lib/goals/goals-page';
+export * from './lib/simulations/purchase-simulator';
+export * from './lib/simulations/purchase-simulator-page';

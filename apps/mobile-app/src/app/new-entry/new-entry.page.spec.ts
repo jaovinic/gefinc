@@ -14,7 +14,7 @@ jest.mock('@capacitor/haptics', () => ({
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { DraftService, NoticeService } from '@gefinc/ui-shared';
+import { DraftService, NoticeService, TransactionPrefillService } from '@gefinc/ui-shared';
 import { Provider, signal } from '@angular/core';
 import { NetworkStatus } from '../offline/network-status';
 import { OfflineState } from '../offline/offline-state';
@@ -1033,6 +1033,47 @@ describe('NewEntryPage - parcelamento no cartão', () => {
         ],
       });
       post.flush({ id: 99 }, { status: 201, statusText: 'Created' });
+    });
+  });
+
+  describe('pré-preenchimento do simulador', () => {
+    it('consome TransactionPrefillService e preenche valor, parcelas, conta, categoria e descrição', async () => {
+      const ctx = configureMobileTesting([
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}), data: {} } } },
+      ]);
+      const prefill = TestBed.inject(TransactionPrefillService);
+      prefill.set({
+        kind: 'EXPENSE',
+        recurrenceType: 'INSTALLMENT',
+        amount: '600.00',
+        installments: 3,
+        accountId: 2,
+        categoryId: 10,
+        purchaseDate: '2026-11-10',
+        description: 'Monitor',
+      });
+
+      const fixture = TestBed.createComponent(NewEntryPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(ACCOUNTS);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(prefill.take()).toBeNull();
+      const el = fixture.nativeElement as HTMLElement;
+      submit(el);
+      const post = ctx.http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+      expect(post.request.body).toMatchObject({
+        recurrenceType: 'INSTALLMENT',
+        totalAmount: '600.00',
+        totalInstallments: 3,
+        accountId: 2,
+        categoryId: 10,
+        description: 'Monitor',
+      });
+      post.flush({ id: 100 }, { status: 201, statusText: 'Created' });
     });
   });
 });

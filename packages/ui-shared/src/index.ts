@@ -10,6 +10,7 @@ export * from './lib/viewport/viewport';
 export * from './lib/layout/sheet';
 export * from './lib/layout/confirm-dialog';
 export * from './lib/transactions/pending-marker';
+export * from './lib/transactions/transaction-prefill.service';
 export * from './lib/transactions/group-form';
 export * from './lib/transactions/split-editor';
 export * from './lib/transactions/split-badge';

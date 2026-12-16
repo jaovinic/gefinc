@@ -28,7 +28,7 @@ const TABS: Tab[] = [
 /** O item Mais ocupa a posição seguinte às abas. */
 const MORE_INDEX = TABS.length;
 /** A tela Mais e as alcançadas por ela: nelas o indicador fica sobre o item. Minha conta tem o atalho no cabeçalho. */
-const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/categorias', '/configuracoes'];
+const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/categorias', '/configuracoes', '/simulador'];
 
 /**
  * Casca da área autenticada do app: cabeçalho com a marca e o atalho Minha conta (respeitando a barra

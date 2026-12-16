@@ -346,7 +346,7 @@ public class BudgetService {
         referenceMonth);
   }
 
-  static BudgetStatus computeStatus(BigDecimal spent, BigDecimal limit) {
+  public static BudgetStatus computeStatus(BigDecimal spent, BigDecimal limit) {
     if (limit == null || limit.signum() <= 0) {
       return BudgetStatus.OK;
     }
@@ -359,7 +359,7 @@ public class BudgetService {
     return BudgetStatus.OK;
   }
 
-  static double computeUsagePercent(BigDecimal spent, BigDecimal limit) {
+  public static double computeUsagePercent(BigDecimal spent, BigDecimal limit) {
     if (limit == null || limit.signum() <= 0) {
       return 0.0;
     }

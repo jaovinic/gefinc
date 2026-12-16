@@ -37,6 +37,7 @@ export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   list: [p('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6')],
   invoice: [p('M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6')],
   cashflow: [p('M3 20h18M5 16l4-5 4 3 6-8M15 6h4v4')],
+  calculator: [p('M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8v3H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01')],
   accounts: [p('M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l2-3h11M16 14h2')],
   transfer: [p('M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4')],
   tag: [p('M3 12V4h8l10 10-8 8zM7.5 8.5h.01')],

@@ -5209,6 +5209,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/simulations/purchase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simula o impacto de uma compra no limite, orçamento, fluxo de caixa e comprometimento de renda
+         * @description Avaliação stateless (não persiste lançamentos nem altera saldos). Calcula a agenda de parcelas,
+         *     o impacto no limite do cartão (quando aplicável), no orçamento mensal da categoria, no fluxo de
+         *     caixa projetado acumulado ("Antes × Depois") e no comprometimento de renda, retornando um veredito
+         *     determinístico (`SAFE`, `CAUTION` ou `RISK`) com alertas explicativos.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PurchaseSimulationInput"];
+                };
+            };
+            responses: {
+                /** @description Resultado da simulação de compra */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseSimulationResult"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6626,6 +6676,127 @@ export interface components {
              */
             lowestBalanceDate: string;
             days: components["schemas"]["CashflowDay"][];
+        };
+        /** @enum {string} */
+        SimulationVerdict: "SAFE" | "CAUTION" | "RISK";
+        /** @enum {string} */
+        CardLimitStatus: "OK" | "WARNING" | "EXCEEDED" | "NO_LIMIT";
+        PurchaseSimulationInput: {
+            /** @description Valor total da compra (maior que zero) */
+            amount: components["schemas"]["Money"];
+            /**
+             * @description Quantidade de parcelas (1 = à vista, até 24x)
+             * @default 1
+             */
+            installments: number;
+            /**
+             * Format: int64
+             * @description Conta ativa do usuário onde a compra seria lançada
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Categoria de despesa do usuário
+             */
+            categoryId: number;
+            /**
+             * Format: date
+             * @description Data da compra (padrão hoje no servidor)
+             */
+            purchaseDate?: string | null;
+            /**
+             * Format: date
+             * @description Primeiro vencimento para contas fora de cartão (padrão `purchaseDate`)
+             */
+            firstDueDate?: string | null;
+            /** @description Descrição opcional da compra simulada */
+            description?: string | null;
+        };
+        SimulationAlert: {
+            severity: components["schemas"]["SimulationVerdict"];
+            code: string;
+            message: string;
+        };
+        SimulatedInstallment: {
+            number: number;
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            dueDate: string;
+            referenceMonth: components["schemas"]["Month"];
+        };
+        CardLimitImpact: {
+            /** Format: int64 */
+            accountId: number;
+            accountName: string;
+            creditLimit?: components["schemas"]["Money"] | null;
+            usedBefore: components["schemas"]["Money"];
+            usedAfter: components["schemas"]["Money"];
+            availableBefore?: components["schemas"]["Money"] | null;
+            availableAfter?: components["schemas"]["Money"] | null;
+            /** Format: double */
+            usagePercentBefore?: number | null;
+            /** Format: double */
+            usagePercentAfter?: number | null;
+            status: components["schemas"]["CardLimitStatus"];
+        };
+        BudgetMonthImpact: {
+            month: components["schemas"]["Month"];
+            limitAmount: components["schemas"]["Money"];
+            spentBefore: components["schemas"]["Money"];
+            spentAfter: components["schemas"]["Money"];
+            remainingAfter: components["schemas"]["Money"];
+            /** Format: double */
+            usagePercentBefore: number;
+            /** Format: double */
+            usagePercentAfter: number;
+            statusBefore: components["schemas"]["BudgetStatus"];
+            statusAfter: components["schemas"]["BudgetStatus"];
+        };
+        BudgetImpact: {
+            /** Format: int64 */
+            categoryId: number;
+            categoryName: string;
+            worstStatus: components["schemas"]["BudgetStatus"];
+            months: components["schemas"]["BudgetMonthImpact"][];
+        };
+        CashflowMonthImpact: {
+            month: components["schemas"]["Month"];
+            addedExpense: components["schemas"]["Money"];
+            projectedEndBalanceBefore: components["schemas"]["Money"];
+            projectedEndBalanceAfter: components["schemas"]["Money"];
+        };
+        CashflowImpact: {
+            affectsBalance: boolean;
+            monthsCount: number;
+            lowestBalanceBefore: components["schemas"]["Money"];
+            lowestBalanceAfter: components["schemas"]["Money"];
+            lowestBalanceMonthAfter: components["schemas"]["Month"];
+            goesNegative: boolean;
+            firstNegativeMonth?: components["schemas"]["Month"] | null;
+            months: components["schemas"]["CashflowMonthImpact"][];
+        };
+        IncomeCommitmentImpact: {
+            month: components["schemas"]["Month"];
+            totalIncome: components["schemas"]["Money"];
+            committedBefore: components["schemas"]["Money"];
+            committedAfter: components["schemas"]["Money"];
+            freeMarginBefore: components["schemas"]["Money"];
+            freeMarginAfter: components["schemas"]["Money"];
+            /** Format: double */
+            ratioBefore?: number | null;
+            /** Format: double */
+            ratioAfter?: number | null;
+            verdict: components["schemas"]["SimulationVerdict"];
+        };
+        PurchaseSimulationResult: {
+            verdict: components["schemas"]["SimulationVerdict"];
+            summary: string;
+            alerts: components["schemas"]["SimulationAlert"][];
+            installments: components["schemas"]["SimulatedInstallment"][];
+            cardLimitImpact?: components["schemas"]["CardLimitImpact"] | null;
+            budgetImpact?: components["schemas"]["BudgetImpact"] | null;
+            cashflowImpact: components["schemas"]["CashflowImpact"];
+            incomeCommitmentImpact: components["schemas"]["IncomeCommitmentImpact"];
         };
     };
     responses: {

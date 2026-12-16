@@ -6,6 +6,8 @@ export interface AppPaths {
   accounts: string;
   budgets?: string;
   goals?: string;
+  newEntry?: string;
+  simulator?: string;
 }
 
 export const APP_PATHS = new InjectionToken<AppPaths>('APP_PATHS', {
@@ -15,5 +17,6 @@ export const APP_PATHS = new InjectionToken<AppPaths>('APP_PATHS', {
     accounts: '/accounts',
     budgets: '/budgets',
     goals: '/goals',
+    simulator: '/simulator',
   }),
 });
