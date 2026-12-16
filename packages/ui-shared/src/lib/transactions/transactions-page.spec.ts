@@ -1395,4 +1395,103 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
       listRequest(http).flush(page([{ ...credPaid, paidFromAccountId: 1 }]));
     });
   });
+
+  describe('antecipação de parcelas', () => {
+    const accountsAll = [
+      ...ACCOUNTS,
+      { id: 4, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 },
+    ];
+    const cardInstallment = {
+      ...pending,
+      id: 60,
+      groupId: 600,
+      accountId: 2,
+      description: 'Notebook',
+      recurrenceType: 'INSTALLMENT',
+      installmentNumber: 1,
+      totalInstallments: 3,
+      dueDate: '2099-05-17',
+    };
+    const storeInstallment = {
+      ...cardInstallment,
+      id: 61,
+      groupId: 601,
+      accountId: 4,
+      description: 'Sofá',
+    };
+    const checkingInstallment = {
+      ...cardInstallment,
+      id: 62,
+      groupId: 602,
+      accountId: 1,
+      description: 'Carnê',
+    };
+
+    async function setupWith(content: unknown[]) {
+      const ctx = configureHttpTesting();
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page(content));
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(accountsAll);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { ...ctx, fixture, el: fixture.nativeElement as HTMLElement };
+    }
+
+    it('oferece "Antecipar parcelas" apenas para parcelado em cartão ou crediário e conclui o fluxo', async () => {
+      const { http, el, fixture } = await setupWith([cardInstallment, storeInstallment, checkingInstallment]);
+
+      // Conta corrente parcelada NÃO exibe "Antecipar parcelas"
+      const checkingMenu = (fixture.componentInstance as unknown as { menuItemsFor: (tx: unknown) => { id: string }[] }).menuItemsFor(checkingInstallment);
+      expect(checkingMenu.map((i) => i.id)).not.toContain('anticipate');
+
+      // Crediário parcelado exibe "Antecipar parcelas"
+      const storeMenu = (fixture.componentInstance as unknown as { menuItemsFor: (tx: unknown) => { id: string }[] }).menuItemsFor(storeInstallment);
+      expect(storeMenu.map((i) => i.id)).toContain('anticipate');
+
+      // Cartão parcelado: abre o painel, seleciona e confirma
+      chooseAction(fixture, el, 'Notebook', 'Antecipar parcelas');
+      const getGroup = http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transaction-groups/600`);
+      const futureTx = { ...cardInstallment, id: 63, installmentNumber: 2, dueDate: '2099-06-17' };
+      getGroup.flush({
+        id: 600,
+        description: 'Notebook',
+        recurrenceType: 'INSTALLMENT',
+        totalInstallments: 3,
+        totalAmount: '300.00',
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2099-05-05',
+        version: 0,
+        transactions: [cardInstallment, futureTx],
+      });
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-anticipate-panel')).not.toBeNull();
+      clickButton(el, 'Selecionar todas');
+      fixture.detectChanges();
+      clickButton(el, 'Confirmar antecipação');
+
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/transaction-groups/600/anticipate`);
+      expect(post.request.body).toMatchObject({ transactionIds: [60, 63] });
+      post.flush({
+        id: 600,
+        description: 'Notebook',
+        recurrenceType: 'INSTALLMENT',
+        totalInstallments: 3,
+        totalAmount: '300.00',
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2099-05-05',
+        version: 1,
+        transactions: [cardInstallment, futureTx],
+      });
+      listRequest(http).flush(page([cardInstallment, storeInstallment, checkingInstallment]));
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-anticipate-panel')).toBeNull();
+    });
+  });
 });

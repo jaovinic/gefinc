@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.common.security.CurrentUser;
 import com.jvtech.gefinc.transaction.TransactionDtos.AmountChange;
+import com.jvtech.gefinc.transaction.TransactionDtos.AnticipateRequest;
 import com.jvtech.gefinc.transaction.TransactionDtos.EndRequest;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupDetailResponse;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupImpact;
@@ -68,6 +69,12 @@ public class TransactionGroupController {
   @PostMapping("/{id}/end")
   public GroupDetailResponse end(@PathVariable long id, @Valid @RequestBody EndRequest body) {
     return detail(service.end(CurrentUser.id(), id, body.endMonth()));
+  }
+
+  @PostMapping("/{id}/anticipate")
+  public GroupDetailResponse anticipate(
+      @PathVariable long id, @Valid @RequestBody AnticipateRequest body) {
+    return detail(service.anticipate(CurrentUser.id(), id, body));
   }
 
   private GroupDetailResponse detail(TransactionGroupService.GroupView view) {

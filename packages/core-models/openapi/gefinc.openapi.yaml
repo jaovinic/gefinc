@@ -2015,6 +2015,37 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
+  /transaction-groups/{groupId}/anticipate:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [Transaction Groups]
+      summary: Antecipa parcelas futuras pendentes com desconto opcional
+      description: |
+        Antecipa parte ou todas as parcelas futuras pendentes de uma compra parcelada (`INSTALLMENT`)
+        em conta `CREDIT_CARD` (informando `targetReferenceMonth`) ou `STORE_CREDIT` (informando
+        `targetDueDate`). Quando `discountAmount` é informado, o desconto é distribuído proporcionalmente
+        entre as parcelas selecionadas (com resíduo de centavos na primeira parcela e piso de R$ 0,01
+        por parcela) e o `totalAmount` do grupo é recalculado.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnticipateInstallmentsRequest' }
+      responses:
+        '200':
+          description: Parcelas antecipadas
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionGroupDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   # --------------------------------------------------------- Transactions
   /transactions:
     get:
@@ -3919,6 +3950,28 @@ components:
         pendingCount: { type: integer }
         paidAmount: { $ref: '#/components/schemas/Money' }
         pendingAmount: { $ref: '#/components/schemas/Money' }
+    AnticipateInstallmentsRequest:
+      type: object
+      required: [transactionIds]
+      properties:
+        transactionIds:
+          type: array
+          minItems: 1
+          maxItems: 120
+          items: { type: integer, format: int64 }
+          description: IDs das parcelas futuras pendentes a antecipar (sem duplicatas).
+        targetReferenceMonth:
+          allOf:
+            - $ref: '#/components/schemas/Month'
+          description: Mês da fatura de destino (obrigatório para `CREDIT_CARD`; deve ser omitido em `STORE_CREDIT`).
+        targetDueDate:
+          type: string
+          format: date
+          description: Data de vencimento de destino (obrigatório para `STORE_CREDIT`; deve ser omitido em `CREDIT_CARD`).
+        discountAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Desconto total obtido na antecipação (opcional, padrão `"0.00"`, `>= 0.00`).
 
     Transaction:
       type: object

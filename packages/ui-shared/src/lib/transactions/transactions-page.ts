@@ -29,6 +29,7 @@ import { TagPicker } from '../tags/tag-picker';
 import { TagsManager } from '../tags/tags-manager';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
+import { AnticipatePanel } from './anticipate-panel';
 import { GroupForm } from './group-form';
 import { incomeDateHint } from './income-hint';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
@@ -36,7 +37,8 @@ import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker
 type Panel =
   | { kind: 'pay'; tx: Transaction }
   | { kind: 'edit'; tx: Transaction }
-  | { kind: 'amount'; tx: Transaction };
+  | { kind: 'amount'; tx: Transaction }
+  | { kind: 'anticipate'; tx: Transaction };
 
 /**
  * Ações destrutivas que pedem confirmação num diálogo modal (nos dois formatos de tela). `impact` é nulo quando
@@ -57,7 +59,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, TagChip, TagPicker, TagsManager],
+  imports: [AccountBadge, AccountPicker, ActionMenu, AnticipatePanel, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, TagChip, TagPicker, TagsManager],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -338,6 +340,14 @@ export const IMPACT_WAIT_MS = 3_000;
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
               <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmAmount(p.tx)">Aplicar</button>
             </div>
+          }
+          @case ('anticipate') {
+            <gef-anticipate-panel
+              [tx]="p.tx"
+              [accountType]="isCard(p.tx) ? 'CREDIT_CARD' : 'STORE_CREDIT'"
+              (anticipated)="onAnticipated()"
+              (cancelled)="panel.set(null)"
+            />
           }
         }
       </ng-template>
@@ -921,6 +931,9 @@ export class TransactionsPage implements OnInit {
       actions.push({ id: 'amount', label: 'Alterar valor daqui', icon: 'edit' });
       actions.push({ id: 'end', label: 'Encerrar aqui', icon: 'close' });
     }
+    if (tx.recurrenceType === 'INSTALLMENT' && (this.isCard(tx) || this.isStoreCredit(tx))) {
+      actions.push({ id: 'anticipate', label: 'Antecipar parcelas', icon: 'clock' });
+    }
     actions.push({ id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' });
     return actions;
   }
@@ -941,6 +954,9 @@ export class TransactionsPage implements OnInit {
         break;
       case 'end':
         this.askEnd(tx);
+        break;
+      case 'anticipate':
+        this.openAnticipate(tx);
         break;
       case 'delete':
         this.openDelete(tx);
@@ -978,6 +994,17 @@ export class TransactionsPage implements OnInit {
     this.paidFromAccountId.set(this.isStoreCredit(tx) && payers.length === 1 ? payers[0].id : null);
     this.panelError.set(null);
     this.panel.set({ kind: 'pay', tx });
+  }
+
+  protected openAnticipate(tx: Transaction): void {
+    this.panelError.set(null);
+    this.panel.set({ kind: 'anticipate', tx });
+  }
+
+  protected onAnticipated(): void {
+    this.panel.set(null);
+    this.notices.toast('Parcelas antecipadas com sucesso.');
+    this.load();
   }
 
   protected openEdit(tx: Transaction): void {

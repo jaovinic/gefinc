@@ -4115,6 +4115,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transaction-groups/{groupId}/anticipate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Antecipa parcelas futuras pendentes com desconto opcional
+         * @description Antecipa parte ou todas as parcelas futuras pendentes de uma compra parcelada (`INSTALLMENT`)
+         *     em conta `CREDIT_CARD` (informando `targetReferenceMonth`) ou `STORE_CREDIT` (informando
+         *     `targetDueDate`). Quando `discountAmount` é informado, o desconto é distribuído proporcionalmente
+         *     entre as parcelas selecionadas (com resíduo de centavos na primeira parcela e piso de R$ 0,01
+         *     por parcela) e o `totalAmount` do grupo é recalculado.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    groupId: components["parameters"]["GroupId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AnticipateInstallmentsRequest"];
+                };
+            };
+            responses: {
+                /** @description Parcelas antecipadas */
+                200: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TransactionGroupDetail"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions": {
         parameters: {
             query?: never;
@@ -6172,6 +6238,19 @@ export interface components {
             pendingCount: number;
             paidAmount: components["schemas"]["Money"];
             pendingAmount: components["schemas"]["Money"];
+        };
+        AnticipateInstallmentsRequest: {
+            /** @description IDs das parcelas futuras pendentes a antecipar (sem duplicatas). */
+            transactionIds: number[];
+            /** @description Mês da fatura de destino (obrigatório para `CREDIT_CARD`; deve ser omitido em `STORE_CREDIT`). */
+            targetReferenceMonth?: components["schemas"]["Month"];
+            /**
+             * Format: date
+             * @description Data de vencimento de destino (obrigatório para `STORE_CREDIT`; deve ser omitido em `CREDIT_CARD`).
+             */
+            targetDueDate?: string;
+            /** @description Desconto total obtido na antecipação (opcional, padrão `"0.00"`, `>= 0.00`). */
+            discountAmount?: components["schemas"]["Money"];
         };
         Transaction: {
             /** Format: int64 */

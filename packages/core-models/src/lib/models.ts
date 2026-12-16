@@ -70,6 +70,7 @@ export type TransactionGroupInput = Schemas['TransactionGroupInput'];
 export type TransactionGroupUpdate = Schemas['TransactionGroupUpdate'];
 export type TransactionGroupDetail = Schemas['TransactionGroupDetail'];
 export type GroupImpact = Schemas['GroupImpact'];
+export type AnticipateInstallmentsRequest = Schemas['AnticipateInstallmentsRequest'];
 export type Transaction = Schemas['Transaction'];
 export type TransactionPatch = Schemas['TransactionPatch'];
 export type TransactionPage = Schemas['TransactionPage'];

@@ -86,6 +86,22 @@ public final class TransactionDtos {
     }
   }
 
+  public record AnticipateRequest(
+      @NotNull(message = "Selecione ao menos uma parcela.")
+          @Size(min = 1, max = 120, message = "Selecione entre 1 e 120 parcelas.")
+          List<@NotNull(message = "Parcela inválida.") Long> transactionIds,
+      YearMonth targetReferenceMonth,
+      LocalDate targetDueDate,
+      @DecimalMin(value = "0.00", message = "O desconto não pode ser negativo.")
+          @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
+          BigDecimal discountAmount) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "AnticipateRequest[REDACTED]";
+    }
+  }
+
   public record Patch(
       @Size(max = 120, message = "Descrição muito longa.") String description,
       @DecimalMin(value = "0.01", message = POSITIVE)

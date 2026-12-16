@@ -10,6 +10,7 @@ import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
 import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.AmountChange;
+import com.jvtech.gefinc.transaction.TransactionDtos.AnticipateRequest;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupImpact;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupInput;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupUpdate;
@@ -18,7 +19,11 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -472,6 +477,155 @@ public class TransactionGroupService {
       guard.assertNotOverpaid(userId, group.getAccountId(), removedMonths);
     }
     return get(userId, groupId);
+  }
+
+  /**
+   * Antecipa parcelas futuras pendentes de uma compra parcelada em cartão de crédito ou crediário,
+   * com aplicação opcional de desconto proporcional e recálculo do total do grupo.
+   */
+  @Transactional
+  public GroupView anticipate(long userId, long groupId, AnticipateRequest request) {
+    incomeSettlement.settleDue(userId);
+    long accountId = groups.findAccountId(groupId, userId).orElseThrow(this::groupNotFound);
+    // Trava a conta antes do grupo (ordem única de travas).
+    Account account =
+        accounts
+            .findForUpdate(accountId, userId)
+            .orElseThrow(() -> ApiException.notFound("Conta não encontrada."));
+    TransactionGroup group = groups.findForUpdate(groupId, userId).orElseThrow(this::groupNotFound);
+
+    if (group.getRecurrenceType() != RecurrenceType.INSTALLMENT) {
+      throw ApiException.validation("Somente compras parceladas podem ter parcelas antecipadas.");
+    }
+    if (!account.isCreditCard() && !account.isStoreCredit()) {
+      throw ApiException.validation(
+          "A antecipação de parcelas está disponível apenas para cartão de crédito e crediário.");
+    }
+
+    LocalDate targetDueDate;
+    LocalDate targetRefMonth = null;
+    if (account.isCreditCard()) {
+      if (request.targetReferenceMonth() == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("targetReferenceMonth", "Informe o mês da fatura de destino.");
+      }
+      if (request.targetDueDate() != null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "targetDueDate",
+                "Para cartão de crédito, informe apenas o mês da fatura de destino.");
+      }
+      YearMonth targetMonth = request.targetReferenceMonth();
+      targetRefMonth = targetMonth.atDay(1);
+      targetDueDate = targetMonth.atDay(Math.min(account.getDueDay(), targetMonth.lengthOfMonth()));
+      if (transactions.invoiceItemCount(userId, account.getId(), targetRefMonth) > 0
+          && guard.amounts(userId, account.getId(), targetRefMonth).remaining().signum() <= 0) {
+        throw new ApiException(
+            ErrorCode.CONFLICT,
+            "A fatura de destino já está quitada. Escolha outra fatura ou desfaça o pagamento antes.");
+      }
+    } else {
+      if (request.targetDueDate() == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("targetDueDate", "Informe a data de vencimento de destino.");
+      }
+      if (request.targetReferenceMonth() != null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "targetReferenceMonth",
+                "Para crediário, informe apenas a data de vencimento de destino.");
+      }
+      targetDueDate = request.targetDueDate();
+    }
+
+    List<Long> ids = request.transactionIds();
+    if (new HashSet<>(ids).size() != ids.size()) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("transactionIds", "Há parcelas repetidas na seleção.");
+    }
+
+    List<Transaction> all =
+        transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId);
+    Map<Long, Transaction> byId = new HashMap<>(all.size());
+    for (Transaction tx : all) {
+      byId.put(tx.getId(), tx);
+    }
+
+    List<Transaction> selected = new ArrayList<>(ids.size());
+    for (Long id : ids) {
+      Transaction tx = byId.get(id);
+      if (tx == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "transactionIds", "Uma ou mais parcelas não pertencem a este lançamento.");
+      }
+      selected.add(tx);
+    }
+    selected.sort(Comparator.comparingInt(Transaction::getInstallmentNumber));
+
+    for (Transaction tx : selected) {
+      if (tx.isPaid() || tx.getSettledByPaymentId() != null) {
+        throw new ApiException(
+            ErrorCode.CONFLICT, "Apenas parcelas pendentes podem ser antecipadas.");
+      }
+      if (account.isCreditCard()) {
+        if (!targetRefMonth.isBefore(tx.getReferenceMonth())) {
+          throw ApiException.validation("Há campos inválidos.")
+              .withFieldError(
+                  "targetReferenceMonth",
+                  "A fatura de destino deve ser anterior às parcelas selecionadas.");
+        }
+      } else {
+        if (!targetDueDate.isBefore(tx.getDueDate())) {
+          throw ApiException.validation("Há campos inválidos.")
+              .withFieldError(
+                  "targetDueDate",
+                  "A data de destino deve ser anterior ao vencimento das parcelas selecionadas.");
+        }
+      }
+    }
+
+    BigDecimal discount =
+        request.discountAmount() == null ? BigDecimal.ZERO : request.discountAmount();
+    if (discount.signum() < 0) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("discountAmount", "O desconto não pode ser negativo.");
+    }
+    List<BigDecimal> originalAmounts = selected.stream().map(Transaction::getAmount).toList();
+    BigDecimal originalSum = originalAmounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal maxDiscount = originalSum.subtract(BigDecimal.valueOf(selected.size(), 2));
+    if (discount.compareTo(maxDiscount) > 0) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "discountAmount",
+              "O desconto ultrapassa o limite permitido (mínimo de R$ 0,01 por parcela).");
+    }
+
+    List<LocalDate> sourceMonths =
+        selected.stream().map(Transaction::getReferenceMonth).distinct().toList();
+    List<BigDecimal> newAmounts =
+        InstallmentAnticipationCalculator.applyDiscount(originalAmounts, discount);
+
+    for (int i = 0; i < selected.size(); i++) {
+      Transaction tx = selected.get(i);
+      tx.releaseMonthSlot();
+      tx.reschedule(targetDueDate);
+      tx.setAmount(newAmounts.get(i));
+    }
+
+    BigDecimal newGroupTotal =
+        all.stream().map(Transaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    group.setTotalAmount(newGroupTotal);
+
+    groups.saveAndFlush(group);
+    transactions.saveAll(selected);
+    transactions.flush();
+
+    if (account.isCreditCard()) {
+      guard.assertNotOverpaid(userId, account.getId(), sourceMonths);
+    }
+
+    return view(userId, groupId);
   }
 
   @Transactional
