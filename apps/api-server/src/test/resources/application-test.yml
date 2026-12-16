@@ -1,4 +1,10 @@
 spring:
+  datasource:
+    hikari:
+      # Cada contexto em cache mantém o próprio pool no mesmo PostgreSQL (max_connections 100):
+      # sem isto, cada um retém 10 conexões ociosas. O máximo continua 10, para a concorrência.
+      minimum-idle: 1
+      idle-timeout: 10000
   mail:
     host: localhost
     port: 3025
