@@ -1,6 +1,26 @@
 <!--
 Sync Impact Report
-- Version change: 1.3.1 → 1.4.0 (MINOR: expansão material dos Princípios III e V — papel administrativo,
+- Version change: 1.4.0 → 1.5.0 (MINOR: expansão material dos Princípios III e V, com o que o esquema já
+  tem e o texto omitia. III e V: passam a constar das listas de dados financeiros isolados por `user_id`
+  `category_budgets` (V24, orçamentos por categoria), `financial_goals` (V27), `goal_contributions` (V27,
+  razão de aportes e resgates desde a V28), `goal_schedules` e `goal_schedule_runs` (V29, agendas e
+  execuções do aporte automático). Por consequência, a vedação de acesso do administrador às "tabelas
+  listadas acima" (Princípio III) passa a abrangê-las. V, apenas enumeração: `email_outbox` (V21, fila de
+  envio de e-mails, sem dados financeiros) entra nas tabelas administrativas, agora 12; `refresh_tokens` e
+  `password_reset_tokens` (V1) passam a constar como tabelas de autenticação, que seguem fora do filtro por
+  `user_id` do token (ver 1.3.1). III, regra nova, aprovada pelo dono do produto: exceção restrita ao
+  isolamento para o job do aporte automático, limitada à busca `GoalScheduleRepository.findCandidates`
+  (somente leitura, só `userId` e `goalId`, operações seguintes filtradas pelo dono, sem exposição por API
+  nem ao administrador, com teste de isolamento). III, três exceções igualmente restritas, aprovadas pelo
+  dono do produto para registrar o comportamento já existente, sem mudança de código:
+  `FixedRecurrenceJob` (`TransactionGroupRepository.findFixedOfActiveAccounts` e
+  `TransactionRepository.maxInstallment`, lançamentos gravados com o `user_id` do dono),
+  `IdempotencyCleanupJob` (exclusão em `idempotency_keys` apenas por data de criação) e
+  `AccountDeletionJob` (`AccountErasureService.eraseExpiredDue`: busca das exclusões vencidas de todos os
+  usuários e remoção das contas, com os dados financeiros apagados pela cascata do banco). Cada exceção
+  vale só para a própria rotina. Nenhum outro princípio ou regra alterado. Origem: branch
+  `feat/goal-auto-contribution`, TASK-GOAL-AUTO-CONTRIBUTION, T047 e complementos)
+- 1.3.1 → 1.4.0 (MINOR: expansão material dos Princípios III e V — papel administrativo,
   contagens agregadas globais e tabelas administrativas — mais uma exigência de teste no Princípio IV.
   Princípio III: o primeiro marcador passa a citar o estado de revogação (`token_version`, `auth_sessions`,
   `refresh_tokens`) guardado no banco e consultado a cada requisição, com token sem papel; novo marcador
@@ -31,7 +51,7 @@ Sync Impact Report
 - 1.0.0 → 1.1.0 (MINOR: nova regra "Commits limpos" em Fluxo de Desenvolvimento,
   sem co-autoria nem menção a Claude/IA em commits e PRs)
 - Histórico: (template, não versionado) → 1.0.0
-- Princípios modificados na 1.4.0: III, IV e V (nenhum renomeado)
+- Princípios modificados na 1.5.0: III e V (nenhum renomeado)
 - Princípios (definidos pela primeira vez na 1.0.0):
   - I. Monorepo Nx com Fronteiras Explícitas
   - II. Integridade Financeira (INEGOCIÁVEL)
@@ -40,9 +60,9 @@ Sync Impact Report
   - V. Esquema de Dados Versionado
   - VI. Experiência Orientada à Plataforma
   - VII. Simplicidade
-- Seções adicionadas: Restrições Tecnológicas, Fluxo de Desenvolvimento, Governança (1.4.0: nenhuma)
+- Seções adicionadas: Restrições Tecnológicas, Fluxo de Desenvolvimento, Governança (1.5.0: nenhuma)
 - Seções removidas: nenhuma
-- Templates (reverificados na emenda 1.4.0, nenhuma alteração necessária):
+- Templates (reverificados na emenda 1.5.0, nenhuma alteração necessária):
   - ✅ .specify/templates/plan-template.md (Constitution Check com portões concretos; "installments sum
     exactly to total" continua válido)
   - ✅ .specify/templates/tasks-template.md (testes obrigatórios para lógica financeira e segurança)
@@ -92,8 +112,53 @@ Todo dado financeiro pertence a um único usuário.
   **estado de revogação** (`token_version`, `auth_sessions`, `refresh_tokens`) é guardado no banco e
   consultado a cada requisição; o token não carrega papel.
 - Toda consulta e mutação de `accounts`, `categories`, `transaction_groups`, `transactions`,
-  `invoice_payments`, `idempotency_keys` e `account_transfers`
+  `invoice_payments`, `idempotency_keys`, `account_transfers`, `category_budgets`, `financial_goals`,
+  `goal_contributions`, `goal_schedules` e `goal_schedule_runs`
   MUST ser filtrada pelo `user_id` do token; acesso a recurso de outro usuário MUST resultar em 404/403.
+- **Exceção do aporte automático, restrita a uma busca.** O job do aporte automático
+  (`GoalAutoContributionJob`) roda sem usuário autenticado e, só para saber o que executar, MAY consultar,
+  em `GoalScheduleRepository.findCandidates`, as agendas de todos os usuários que estão ligadas, têm
+  conta, já foram iniciadas e ainda não têm aporte executado no dia; se hoje é de fato uma ocorrência da
+  agenda é decidido depois, já filtrado pelo dono. Essa busca MUST ser
+  somente leitura e MUST devolver apenas identificadores (`userId`, `goalId`). Toda operação seguinte,
+  de leitura ou escrita, MUST ser filtrada pelo `user_id` do dono. O resultado da busca MUST NOT ser
+  exposto por API a ninguém, nem ao administrador. A exceção MUST ser coberta por teste de isolamento com
+  mais de um usuário. Ela vale só para essa rotina e não se estende a outra busca, outro job ou outra
+  rotina de sistema: qualquer novo caso exige emenda desta constituição.
+- **Exceção da recorrência fixa, restrita a duas consultas.** O job `FixedRecurrenceJob` roda sem
+  usuário autenticado e, só para completar a janela de ocorrências dos lançamentos fixos, MAY consultar
+  os grupos de recorrência fixa de contas ativas de todos os usuários
+  (`TransactionGroupRepository.findFixedOfActiveAccounts`, que devolve os registros completos, inclusive
+  de grupos já encerrados) e a maior parcela de cada um desses grupos
+  (`TransactionRepository.maxInstallment`, filtrada só por `groupId`). A conta de cada grupo MUST ser
+  lida pelo `user_id` do dono, e cada lançamento criado MUST ser gravado com o `user_id` do dono do
+  grupo. O resultado dessas consultas MUST NOT ser exposto por API, nem ao administrador, e o log MUST
+  registrar apenas a contagem de lançamentos gerados. Ela vale só para essa rotina e não se estende a
+  outra busca, outro job ou outra rotina de sistema: qualquer novo caso exige emenda desta constituição.
+- **Exceção da limpeza de idempotência, restrita a uma exclusão.** O job `IdempotencyCleanupJob` roda
+  sem usuário autenticado e MAY apagar de `idempotency_keys` as chaves de todos os usuários,
+  selecionadas apenas pela data de criação (mais de 7 dias, em `IdempotencyService.purgeExpired`). A
+  rotina MUST NOT ler o conteúdo das chaves, e MUST devolver e registrar no log apenas a contagem das
+  removidas. Ela vale só para essa rotina e não se estende a outra busca, outro job ou outra rotina de
+  sistema: qualquer novo caso exige emenda desta constituição.
+- **Exceção da exclusão definitiva vencida, restrita a uma rotina.** O job `AccountDeletionJob` roda
+  sem usuário autenticado e, só para concluir as exclusões de conta com a carência terminada, MAY, por
+  `AccountErasureService.eraseExpiredDue`, consultar as solicitações agendadas e vencidas de todos os
+  usuários (`AccountDeletionRequestRepository.findDueScheduled`, que devolve os registros completos) e
+  apagar a conta de cada dono. Para cada uma, a rotina carrega e trava o registro de `users`, copia o
+  e-mail para as comunicações pendentes (retenção de 30 dias), anula o destinatário em
+  `email_deliveries`, apaga a linha de `users`, marca a solicitação como executada e audita
+  `ACCOUNT_ERASED` (ator `SYSTEM`, identificando a conta só pelo `id`); se a conta já não existe,
+  apenas marca a solicitação como executada. A rotina MUST NOT ler dados das tabelas financeiras: eles
+  são removidos pela cascata do banco, junto dos demais registros vinculados à conta. Das referências
+  de autoria a ela em tabelas administrativas, ficam nulas apenas as que têm chave estrangeira
+  `ON DELETE SET NULL` (`system_parameters.updated_by`, `invitations.invited_by` e
+  `pending_email_changes.requested_by`); `account_deletion_requests.requested_by` e `canceled_by` e
+  `audit_log.actor_user_id` não têm chave estrangeira e mantêm o id numérico. Toda alteração feita pela
+  rotina MUST se limitar às contas cuja exclusão venceu. A rotina MUST devolver apenas a contagem de
+  contas apagadas e registrar no log apenas essa contagem e o identificador de cada conta. Ela vale só
+  para essa rotina e não se estende a outra busca, outro job ou outra rotina de sistema: qualquer novo
+  caso exige emenda desta constituição.
 - **Perfil administrador.** O papel (`users.role`: `USER`, `ADMIN`, `ROOT`) MUST ser verificado no servidor
   a cada requisição, e `/admin/**` MUST ser fechado por padrão. O administrador administra **contas, não
   finanças**: nenhuma função administrativa MAY ler, listar, somar ou exportar dados das tabelas listadas
@@ -130,13 +195,15 @@ O esquema do banco evolui exclusivamente por migrações Flyway.
 - Hibernate `ddl-auto` MUST ser `validate` ou `none` fora de testes descartáveis.
 - O modelo de dados — tabelas e entidades JPA — MUST permanecer coerente com o conjunto de dados
   financeiros (`users`, `accounts`, `categories`, `transaction_groups`, `transactions`,
-  `invoice_payments`, `idempotency_keys`, `account_transfers`) e com as tabelas **administrativas**, que
+  `invoice_payments`, `idempotency_keys`, `account_transfers`, `category_budgets`, `financial_goals`,
+  `goal_contributions`, `goal_schedules`, `goal_schedule_runs`), com as tabelas de **autenticação**
+  (`refresh_tokens`, `password_reset_tokens`) e com as tabelas **administrativas**, que
   MUST NOT guardar dados financeiros: `system_parameters`, `deletion_reasons`,
   `account_deletion_requests`, `user_notices`, `auth_sessions`, `audit_log`, `audit_log_client`,
-  `email_deliveries`, `pending_communications`, `invitations`, `pending_email_changes`. `audit_log` é
-  **append-only** (UPDATE, DELETE e TRUNCATE bloqueados no banco). Tabelas de histórico MAY guardar
-  `user_id` sem chave estrangeira quando precisam sobreviver à exclusão do usuário; novas tabelas ou
-  colunas exigem atualização da especificação.
+  `email_deliveries`, `email_outbox`, `pending_communications`, `invitations`,
+  `pending_email_changes`. `audit_log` é **append-only** (UPDATE, DELETE e TRUNCATE bloqueados no
+  banco). Tabelas de histórico MAY guardar `user_id` sem chave estrangeira quando precisam sobreviver à
+  exclusão do usuário; novas tabelas ou colunas exigem atualização da especificação.
 - Chaves estrangeiras, `CHECK` para enums (`type`, `recurrence_type`, `status`) e índices por `user_id`
   e `due_date` MUST ser declarados no banco, não apenas na aplicação.
 
@@ -199,4 +266,4 @@ Esta constituição prevalece sobre quaisquer outras práticas do projeto.
 - **Orientação em execução**: o plano da funcionalidade corrente (referenciado em `CLAUDE.md`) e o `README.md`
   fornecem contexto operacional; em conflito, esta constituição prevalece.
 
-**Version**: 1.4.0 | **Ratified**: 2026-10-22 | **Last Amended**: 2026-11-14
+**Version**: 1.5.0 | **Ratified**: 2026-10-22 | **Last Amended**: 2026-12-15
