@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 /**
  * O módulo administrativo nunca enxerga dado financeiro (SC-004, Princípio III): nenhum arquivo de
  * {@code admin/**} importa os pacotes financeiros nem escreve SQL contra as tabelas financeiras
- * (contas, cartões, categorias, lançamentos, transferências e faturas). A única exceção é {@code
- * admin/system/UsageStatsRepository}, que só conta linhas. Pode importar {@code auth}, {@code user}
- * e {@code common}.
+ * (contas, cartões, categorias, lançamentos, transferências, faturas, orçamentos e metas). A única
+ * exceção é {@code admin/system/UsageStatsRepository}, que só conta linhas. Pode importar {@code
+ * auth}, {@code user} e {@code common}.
  */
 class AdminModuleBoundaryTest {
 
@@ -25,7 +25,8 @@ class AdminModuleBoundaryTest {
 
   private static final Pattern FORBIDDEN =
       Pattern.compile(
-          "\\bcom\\.jvtech\\.gefinc\\.(account|category|transaction|invoice|transfer|dashboard)\\b");
+          "\\bcom\\.jvtech\\.gefinc\\."
+              + "(account|budget|category|goal|transaction|invoice|transfer|dashboard)\\b");
 
   /**
    * SQL contra tabela financeira: o nome depois de uma cláusula que acessa tabela. Cobre os nomes
@@ -36,7 +37,8 @@ class AdminModuleBoundaryTest {
       Pattern.compile(
           "\\b(?:from|join|into|update|truncate|table)\\s+(?:only\\s+)?(?:public\\.)?\"?"
               + "(?:accounts|cards|categories|transactions|transfers|invoices|account_transfers"
-              + "|transaction_groups|invoice_payments)\\b",
+              + "|transaction_groups|invoice_payments|category_budgets|financial_goals"
+              + "|goal_contributions|goal_schedules|goal_schedule_runs)\\b",
           Pattern.CASE_INSENSITIVE);
 
   private static final String EXCEPTION = "system/UsageStatsRepository.java";
@@ -111,6 +113,15 @@ class AdminModuleBoundaryTest {
     assertThat(sqlViolations("\"DELETE FROM cards\"")).hasSize(1);
     assertThat(sqlViolations("\"INSERT INTO invoices (id) VALUES (1)\"")).hasSize(1);
     assertThat(sqlViolations("\"UPDATE transfers SET x = 1\"")).hasSize(1);
+    for (String table :
+        List.of(
+            "category_budgets",
+            "financial_goals",
+            "goal_contributions",
+            "goal_schedules",
+            "goal_schedule_runs")) {
+      assertThat(sqlViolations("\"SELECT 1 FROM " + table + "\"")).as(table).hasSize(1);
+    }
     assertThat(sqlViolations("\"SELECT 1 FROM users u JOIN auth_sessions s ON s.user_id = u.id\""))
         .isEmpty();
     assertThat(sqlViolations("\"SELECT 1 FROM audit_log\"")).isEmpty();
@@ -122,6 +133,8 @@ class AdminModuleBoundaryTest {
     assertThat(violations("import com.jvtech.gefinc.account.Account;")).hasSize(1);
     assertThat(violations("var x = com.jvtech.gefinc.transaction.Transaction.class;")).hasSize(1);
     assertThat(violations("import com.jvtech.gefinc.dashboard.Dash;")).hasSize(1);
+    assertThat(violations("import com.jvtech.gefinc.goal.GoalService;")).hasSize(1);
+    assertThat(violations("import com.jvtech.gefinc.budget.BudgetService;")).hasSize(1);
     assertThat(violations("import com.jvtech.gefinc.auth.AuthService;")).isEmpty();
     assertThat(violations("import com.jvtech.gefinc.user.User;")).isEmpty();
     assertThat(violations("import com.jvtech.gefinc.common.error.ApiException;")).isEmpty();

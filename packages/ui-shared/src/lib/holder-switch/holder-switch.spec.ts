@@ -121,6 +121,7 @@ describe('HolderSwitch & visão PF/PJ', () => {
     http.expectOne(`${API}/categories`).flush([]);
     http.expectOne(`${API}/balances`).flush({ asOf: '2026-11-10', total: '6000.00', accounts: [], unlinkedCardPayments: '0.00' });
     http.match((r) => r.url === `${API}/dashboard/history`).forEach((r) => r.flush([]));
+    http.expectOne(`${API}/goals?status=ACTIVE`).flush({ items: [] });
     http
       .expectOne((r) => r.url === `${API}/dashboard` && !r.params.has('holderType'))
       .flush({

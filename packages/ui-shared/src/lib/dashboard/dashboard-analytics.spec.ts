@@ -59,6 +59,7 @@ describe('DashboardPage — comparativo, comprometimento e histórico', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month, totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/goals`).forEach((r) => r.flush({ items: [] }));
     http.verify();
   });
 

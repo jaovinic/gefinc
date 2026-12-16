@@ -1,8 +1,8 @@
 # Feature Specification: Metas que movimentam contas e aporte automático
 
-**Feature Branch**: `fix/budgets-goals-ui-audit` (a pedido do dono do produto, sem branch nova)
+**Feature Branch**: `feat/goal-auto-contribution` (aporte automático; as fases 1 e 2 saíram em `fix/budgets-goals-ui-audit`)
 **Created**: 2026-12-14
-**Status**: Draft (aguardando revisão)
+**Status**: Aprovada e implementada (aguardando release)
 **Input**: "Aportar numa meta deve tirar o dinheiro de uma conta, resgatar deve devolvê-lo a uma conta, e a meta deve poder
 receber um valor automaticamente numa frequência que eu escolher."
 
@@ -123,15 +123,18 @@ A pessoa define valor, frequência (diária, semanal, a cada 15 dias ou mensal),
 
 1. **Given** um automático com início hoje e saldo suficiente, **When** o usuário salva, **Then** o aporte de hoje é feito na hora.
 2. **Given** uma ocorrência sem saldo, **When** o dia chega, **Then** o sistema tenta de novo de hora em hora até haver saldo; se o
-   dia acabar, a ocorrência é pulada, sem acumular e sem débito parcial, e o app mostra um aviso.
+   dia acabar, a ocorrência é pulada, sem acumular e sem débito parcial, e a partir do dia seguinte o app avisa (cenários 12
+   a 14).
 3. **Given** um automático ativo e a meta acima do valor-alvo, **When** chega a ocorrência, **Then** o aporte é feito normalmente e
    o status da meta não muda sozinho.
 4. **Given** o aporte do dia já executado, **When** o usuário exclui o aporte, edita a agenda ou remove e recria o automático no
    mesmo dia, **Then** não há novo débito naquele dia.
 5. **Given** a meta arquivada ou concluída manualmente, **When** isso ocorre, **Then** o automático é desligado; reativar a meta não
    o religa. Enquanto a meta não está ativa, ligar o automático é recusado.
-6. **Given** a conta do automático excluída ou inativada, **When** isso ocorre, **Then** o automático fica pausado com aviso; a conta
-   inativa, ao ser reativada, volta a executar.
+6. **Given** a conta do automático excluída ou inativada, **When** isso ocorre, **Then** o automático não executa e mostra um
+   aviso; reativada a conta, ele volta a executar, a menos que tenha sido pausado. Com a conta inativa o usuário **pode pausar**
+   (mantendo a mesma conta), e o que foi pausado continua pausado depois da reativação; ligar, ou trocar para outra conta
+   inativa, é recusado.
 7. **Given** uma meta com automático (ativo ou pausado) e conta vinculada utilizável, **When** o usuário resgata, **Then** o destino
    é obrigatoriamente essa conta, inclusive para valores aportados de outras contas.
 8. **Given** um automático, **When** o usuário o **remove** (diferente de pausar), **Then** nada mais é executado e o próximo
@@ -141,12 +144,22 @@ A pessoa define valor, frequência (diária, semanal, a cada 15 dias ou mensal),
 10. **Given** um cartão, um crediário ou uma conta inativa, **When** o usuário tenta defini-los como conta do automático, **Then**
     é recusado.
 11. **Given** usuário suspenso ou com exclusão de conta pendente, **When** chega a ocorrência, **Then** nada é executado.
+12. **Given** ocorrências puladas por falta de saldo em dias anteriores a hoje, **When** o usuário entra no app e abre o painel
+    do mês, **Then** um toast avisa que houve aporte automático não realizado e leva à tela de Metas.
+13. **Given** o mesmo caso, **When** o usuário abre a tela de Metas, **Then** há um aviso por meta, com a quantidade de dias
+    pulados e o último deles, que permanece até ser descartado, mesmo com aporte posterior, automático pausado, editado ou
+    removido, ou meta concluída ou arquivada. Ele só some sem descarte se a meta for excluída.
+14. **Given** um aviso descartado, **When** uma nova ocorrência é pulada depois, **Then** o app volta a avisar, só dos dias
+    novos.
 
 ### Edge Cases
 
 - **Semanal** repete no mesmo dia da semana do início; **a cada 15 dias** conta a partir do início; **mensal** nos dias 29 a 31 usa o
   último dia do mês mais curto e volta ao dia original nos meses seguintes.
-- **Sistema fora do ar o dia inteiro**: a ocorrência daquele dia é perdida, sem recuperação nem aviso retroativo.
+- **Sistema fora do ar o dia inteiro**: a ocorrência daquele dia é perdida, sem recuperação nem aviso retroativo (sem tentativa
+  não há registro de dia pulado).
+- **Descarte**: vale até o último dia que a pessoa viu; um dia pulado depois disso continua avisado, e uma data futura não
+  descarta de antemão. Repetir o descarte não muda nada. Descartar exige conexão.
 - **Saldo que chega tarde**: as tentativas são às :05 de cada hora, a última às 23:05. Saldo que só exista depois disso não é
   usado e a ocorrência é pulada.
 - **Dois aportes simultâneos** na mesma conta (manual e automático, ou duas metas): o segundo enxerga o débito do primeiro; a
@@ -222,9 +235,11 @@ A pessoa define valor, frequência (diária, semanal, a cada 15 dias ou mensal),
   não ativa DEVE ser recusado.
 - **FR-020**: O usuário DEVE poder remover o automático (diferente de pausar), em qualquer status da meta; depois disso o destino do
   resgate é livre.
-- **FR-021**: Conta do automático excluída ou inativa DEVE pausá-lo com aviso; a inativa reativada volta a executar.
+- **FR-021**: Conta do automático excluída ou inativa DEVE impedir a execução, com aviso; a inativa reativada volta a executar,
+  salvo se o usuário tiver pausado. Pausar DEVE ser aceito com a conta inativa, desde que a conta gravada não mude.
 - **FR-022**: Usuário suspenso ou com exclusão pendente NÃO DEVE ter aportes executados.
-- **FR-023**: Avisos (ocorrência sem saldo, automático pausado) DEVEM aparecer somente dentro do app.
+- **FR-023**: Avisos (ocorrência sem saldo, automático pausado) DEVEM aparecer somente dentro do app, sem notificação push nem
+  do sistema operacional, no web e no celular.
 - **FR-024**: Automáticos futuros NÃO DEVEM entrar nas projeções de fluxo de caixa.
 
 **Geral**
@@ -233,6 +248,9 @@ A pessoa define valor, frequência (diária, semanal, a cada 15 dias ou mensal),
 - **FR-026**: O status da meta NÃO DEVE mudar sozinho ao atingir o valor-alvo.
 - **FR-027**: Versões antigas do app DEVEM receber recusa com pedido de atualização ao aportar ou resgatar.
 - **FR-028**: Escritas de meta DEVEM continuar recusadas sem conexão.
+- **FR-029**: O aviso de ocorrência pulada por falta de saldo, dos dias anteriores a hoje, DEVE permanecer na tela de Metas, um
+  por meta, até o usuário descartá-lo, e só a exclusão da meta o remove sem descarte.
+- **FR-030**: Havendo aviso não descartado, o painel do mês DEVE mostrar um toast depois da entrada no app.
 
 ### Key Entities
 
@@ -240,7 +258,8 @@ A pessoa define valor, frequência (diária, semanal, a cada 15 dias ou mensal),
 - **Movimentação de meta**: aporte (positivo) ou resgate (negativo) com data, financiamento (conta ou externo), conta quando
   houver e origem (manual, automático, saldo inicial, anterior à feature).
 - **Agenda de aporte automático**: valor, frequência, início, conta e ligado, no máximo uma por meta.
-- **Execução de ocorrência**: registro de que um dia da agenda foi debitado ou ficou sem saldo.
+- **Execução de ocorrência**: registro de que um dia da agenda foi debitado ou ficou sem saldo, e de quando o aviso do dia sem
+  saldo foi descartado.
 
 ## Success Criteria *(mandatory)*
 
@@ -271,5 +290,5 @@ Nenhuma em aberto.
 ## Out of Scope
 
 - Agendar aporte manual futuro, editar movimentações, conta de reserva de destino, acoplamento com transferências, conversão de
-  aportes antigos, rendimento sobre o valor guardado, avisos por e-mail ou notificação do sistema operacional, mais de um
+  aportes antigos, rendimento sobre o valor guardado, avisos por e-mail, notificação push ou do sistema operacional, mais de um
   automático por meta.

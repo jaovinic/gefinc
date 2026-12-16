@@ -1,4 +1,4 @@
-import type { AccountUsage, AdminUserPage, SystemStatus, Transfer, TransferInput, TransferPage, TransferUpdate, UserProfile } from './models';
+import type { AccountUsage, AdminUserPage, Goal, GoalAutoContribution, GoalAutoContributionInput, GoalSkippedContribution, GoalSkippedDismissInput, GoalsSummary, SystemStatus, Transfer, TransferInput, TransferPage, TransferUpdate, UserProfile } from './models';
 import { ADMIN_ERROR_CODES, ACCOUNT_ICONS, ACCOUNT_TYPES, CATEGORY_TYPES, HOLDER_TYPES, ERROR_CODES, RECURRENCE_TYPES, TRANSACTION_STATUSES, TRANSFERABLE_ACCOUNT_TYPES } from './models';
 
 describe('core-models', () => {
@@ -58,5 +58,58 @@ describe('core-models', () => {
     expect(Object.values(ADMIN_ERROR_CODES)).toHaveLength(16);
     expect(ADMIN_ERROR_CODES.reauthFailed).toBe('REAUTH_FAILED');
     expect(ADMIN_ERROR_CODES.maintenance).toBe('MAINTENANCE');
+  });
+
+  it('descreve o aporte automático como opcional na meta', () => {
+    const input: GoalAutoContributionInput = {
+      accountId: 1,
+      amount: '10.00',
+      frequency: 'BIWEEKLY',
+      startDate: '2026-12-15',
+      active: true,
+    };
+    const schedule: GoalAutoContribution = {
+      amount: input.amount,
+      frequency: input.frequency,
+      startDate: input.startDate,
+      active: false,
+      status: 'ACCOUNT_REMOVED',
+      version: 0,
+    };
+    const old: Goal = {
+      id: 1,
+      name: 'Viagem',
+      targetAmount: '100.00',
+      currentAmount: '0.00',
+      remainingAmount: '100.00',
+      progressPercent: 0,
+      icon: 'piggy',
+      status: 'ACTIVE',
+      externalAmount: '0.00',
+      version: 0,
+      createdAt: '2026-12-15T10:00:00Z',
+    };
+
+    expect(input.version).toBeUndefined();
+    expect(schedule.accountId).toBeUndefined();
+    expect(schedule.lastRun).toBeUndefined();
+    expect(old.autoContribution).toBeUndefined();
+  });
+
+  it('descreve o aviso de aporte pulado como opcional no resumo de metas', () => {
+    const skipped: GoalSkippedContribution = { goalId: 1, goalName: 'Viagem', count: 2, lastDate: '2026-12-01' };
+    const dismiss: GoalSkippedDismissInput = { through: skipped.lastDate };
+    const old: GoalsSummary = {
+      activeCount: 0,
+      totalTarget: '0.00',
+      totalSaved: '0.00',
+      totalRemaining: '0.00',
+      overallProgressPercent: 0,
+      items: [],
+    };
+
+    expect(dismiss.through).toBe('2026-12-01');
+    expect(old.skippedContributions).toBeUndefined();
+    expect({ ...old, skippedContributions: [skipped] }.skippedContributions).toHaveLength(1);
   });
 });

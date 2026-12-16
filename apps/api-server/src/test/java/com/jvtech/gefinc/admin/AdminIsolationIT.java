@@ -79,7 +79,16 @@ class AdminIsolationIT extends IntegrationTestBase {
           "amount",
           "totalAmount",
           "description",
-          "openingBalance");
+          "openingBalance",
+          "budgets",
+          "limitAmount",
+          "goals",
+          "goalId",
+          "goalName",
+          "targetAmount",
+          "currentAmount",
+          "skippedContributions",
+          "autoContribution");
 
   @Autowired
   @Qualifier("requestMappingHandlerMapping")
@@ -93,6 +102,7 @@ class AdminIsolationIT extends IntegrationTestBase {
   private long anaGroup;
   private long anaTransaction;
   private long anaTransfer;
+  private long anaGoal;
   private long adminId;
   private long auditSuspension;
   private long auditAttempt;
@@ -117,6 +127,7 @@ class AdminIsolationIT extends IntegrationTestBase {
     JsonNode transaction = api.get(ana, "/transactions").path("content").get(0);
     anaGroup = transaction.get("groupId").asLong();
     anaTransaction = transaction.get("id").asLong();
+    anaGoal = api.get(ana, "/goals").path("items").get(0).get("id").asLong();
     seedAudit();
   }
 
@@ -183,6 +194,18 @@ class AdminIsolationIT extends IntegrationTestBase {
             "2026-11-05",
             "2026-11-05"));
     api.transfer(user, checking, cash, transfer, "2026-11-06");
+    api.call(
+            user,
+            HttpMethod.PUT,
+            "/budgets/" + categoryId,
+            Map.of("limitAmount", "98765.00", "referenceMonth", "2026-11"))
+        .andExpect(status().isOk());
+    api.call(
+            user,
+            HttpMethod.POST,
+            "/goals",
+            Map.of("name", "Meta Sigilosa " + tag, "targetAmount", "76543.00"))
+        .andExpect(status().isCreated());
     return checking;
   }
 
@@ -292,6 +315,8 @@ class AdminIsolationIT extends IntegrationTestBase {
     assertThat(accounts).contains("Sigilos");
     assertThat(categories).contains("Sigilos");
     assertThat(transactions).contains("confidencial").contains("98765");
+    assertThat(api.get(ana, "/goals").toString()).contains("Sigilos").contains("76543");
+    assertThat(api.get(ana, "/budgets?month=2026-11").toString()).contains("98765");
   }
 
   @Test
@@ -330,7 +355,8 @@ class AdminIsolationIT extends IntegrationTestBase {
             "/accounts/" + anaAccount + "/usage",
             "/transaction-groups/" + anaGroup,
             "/transactions/" + anaTransaction,
-            "/transfers/" + anaTransfer)) {
+            "/transfers/" + anaTransfer,
+            "/goals/" + anaGoal + "/contributions")) {
       mockMvc
           .perform(get(url).header(HttpHeaders.AUTHORIZATION, admin.bearer()))
           .andExpect(status().isNotFound());
@@ -340,7 +366,13 @@ class AdminIsolationIT extends IntegrationTestBase {
   @Test
   void listasFinanceirasDoAdministradorNaoTrazNadaDeTerceiros() throws Exception {
     for (String url :
-        List.of("/accounts", "/categories", "/transactions", "/transfers?month=2026-11")) {
+        List.of(
+            "/accounts",
+            "/categories",
+            "/transactions",
+            "/transfers?month=2026-11",
+            "/goals",
+            "/budgets?month=2026-11")) {
       String body = api.get(admin, url).toString();
       for (String marker : MARKERS) {
         assertThat(body).as("GET %s", url).doesNotContain(marker);

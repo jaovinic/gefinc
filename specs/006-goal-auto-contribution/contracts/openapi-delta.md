@@ -12,8 +12,10 @@ Aplicadas em `packages/core-models/openapi/gefinc.openapi.yaml`, com `src/genera
 | `DELETE /goals/{goalId}` | exclusão lógica; exige total zero | `204`, `404`, `409 GOAL_HAS_BALANCE` |
 | `POST /goals/{goalId}/contributions` | `accountId` obrigatório; `contributionDate` opcional e, se vier, igual a hoje; `transferAccountId` removido (se vier de cliente antigo, é ignorado); nunca cria transferência; uma movimentação por requisição | `201`, `404`, `409 INSUFFICIENT_BALANCE` (só aporte), `422 ACCOUNT_INACTIVE` (e demais `422`) |
 | `DELETE /goals/{goalId}/contributions/{contributionId}` | **novo**; desfaz a movimentação (devolve o aporte à conta de origem; um resgate é debitado da conta de destino), em qualquer status da meta | `204`, `404`, `409 INSUFFICIENT_BALANCE` |
-| `PUT /goals/{goalId}/auto-contribution` | **novo**; cria ou substitui; executa na hora se hoje for ocorrência; `active=true` em meta não ativa é recusado | `200 Goal`, `404`, `409 STALE_VERSION`, `422 ACCOUNT_INACTIVE` (e demais `422`) |
+| `PUT /goals/{goalId}/auto-contribution` | **novo**; cria ou substitui; executa na hora se hoje for ocorrência; `active=true` em meta não ativa é recusado; com a conta inativa só `active=false` na mesma conta é aceito (pausar) | `200 Goal`, `404`, `409 STALE_VERSION`, `422 ACCOUNT_INACTIVE` (e demais `422`) |
 | `DELETE /goals/{goalId}/auto-contribution` | **novo**; remove a agenda, em qualquer status da meta | `204`, `404` |
+| `GET /goals` | acrescenta `skippedContributions` (um item por meta com dia pulado e não descartado), sem depender do filtro `status` | `200` |
+| `POST /goals/{goalId}/skipped-contributions/dismiss` | **novo**; descarta o aviso até `through`, inclusive; idempotente, em qualquer status, com ou sem agenda; sem `Idempotency-Key` e fora da fila offline | `204`, `404`, `422` |
 | `DELETE /accounts/{id}` | recusa conta que já movimentou meta | `409 ACCOUNT_IN_USE` |
 | `GET /cashflow` | cada mês acrescenta `goalDeposits` e `goalWithdrawals` | `200` |
 
@@ -37,7 +39,7 @@ GoalContribution:          # acrescenta; remove transferId (a meta não se liga 
 
 GoalAutoContributionInput:
   required: [accountId, amount, frequency, startDate, active]
-  accountId: int64         # CHECKING ou CASH, ativa
+  accountId: int64         # CHECKING ou CASH, ativa (inativa só para pausar a mesma conta)
   amount: Money            # > 0
   frequency: DAILY | WEEKLY | BIWEEKLY | MONTHLY
   startDate: date          # hoje ou futura; a já gravada pode ser reenviada sem mudança
@@ -60,6 +62,18 @@ Goal:
   autoContribution?: GoalAutoContribution
   externalAmount: Money    # saldo inicial ainda não resgatado: max(0, Σ EXTERNAL positivas + Σ resgates); aviso no resgate; pode ser 0
   # removidos: linkedAccountId, linkedAccountName, linkedAccountIncludeInBalance
+
+GoalsSummary:
+  skippedContributions?: GoalSkippedContribution[]   # ausente em cópias locais antigas
+
+GoalSkippedContribution:
+  goalId: int64
+  goalName: string
+  count: int               # >= 1
+  lastDate: date           # o dia pulado mais recente ainda não descartado
+
+GoalSkippedDismissInput:
+  through: date            # obrigatório: o lastDate que a pessoa viu
 
 CashflowMonth:
   goalDeposits: Money      # guardado em metas no mês (saída); >= 0
@@ -87,7 +101,7 @@ AccountUsage:
 ## Compatibilidade
 
 Cliente antigo sem `accountId` recebe `422` no campo `accountId` com a mensagem "Escolha a conta. Se o aplicativo não mostrar essa
-opção, atualize-o." A tela atual leva mensagem de campo desconhecido ao alerta geral (`goals-page.ts`, `fieldFeedback`). Demais
+opção, atualize-o." A tela atual leva mensagem de campo desconhecido ao alerta geral (`fieldFeedback`, em `goals/field-feedback.ts`). Demais
 campos removidos são ignorados pelo servidor. Os endpoints e schemas de transferências não mudam.
 `GET /balances` passa a descontar aportes. Os campos novos de `CashflowMonth` são
 aditivos.

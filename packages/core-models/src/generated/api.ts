@@ -3139,7 +3139,8 @@ export interface paths {
          * @description A exclusão é lógica: a meta some das listas, do painel e de qualquer operação (responde `404`),
          *     mas as movimentações ficam na razão e os saldos, atuais e passados, não mudam. Meta com total
          *     maior que zero responde `409` (`GOAL_HAS_BALANCE`, com `currentAmount`): é preciso resgatar
-         *     antes (meta concluída ou arquivada precisa ser reativada para resgatar).
+         *     antes (meta concluída ou arquivada precisa ser reativada para resgatar). O aporte automático da
+         *     meta é removido.
          */
         delete: {
             parameters: {
@@ -3179,7 +3180,8 @@ export interface paths {
          * @description Permite alterar nome, valor-alvo, prazo (ou limpá-lo com `clearTargetDate`), ícone, cor (string
          *     vazia remove a cor personalizada) e status (`ACTIVE`, `COMPLETED`, `ARCHIVED`). Um prazo
          *     **alterado** para antes de hoje responde `422` no campo `targetDate`; reenviar o prazo já gravado,
-         *     mesmo vencido, é aceito. O status da meta nunca muda sozinho ao atingir o valor-alvo. Responde `409`
+         *     mesmo vencido, é aceito. O status da meta nunca muda sozinho ao atingir o valor-alvo. Mudar para
+         *     `COMPLETED` ou `ARCHIVED` desliga o aporte automático (reativar não religa). Responde `409`
          *     (`STALE_VERSION`) se `version` estiver desatualizada. `linkedAccountId` e `clearLinkedAccount`
          *     enviados por cliente antigo são ignorados.
          */
@@ -3264,6 +3266,11 @@ export interface paths {
          *     Saldo insuficiente responde `409` (`INSUFFICIENT_BALANCE`, `subject` `ACCOUNT`) com `available`
          *     e `required`; conta de outro usuário, `404`; cartão ou crediário, `422` no campo `accountId`;
          *     conta inativa, `422` (`ACCOUNT_INACTIVE`).
+         *
+         *     Com aporte automático na meta (ativo ou pausado) e conta vinculada utilizável, todo resgate vai
+         *     para essa conta, inclusive de valores aportados de outras: outro `accountId` responde `422` no
+         *     campo `accountId`, citando a conta obrigatória. Sem automático, ou com a conta dele inativa ou
+         *     removida, o destino é livre.
          */
         post: {
             parameters: {
@@ -3312,6 +3319,166 @@ export interface paths {
                         "application/problem+json": components["schemas"]["InsufficientBalanceProblem"] | components["schemas"]["Problem"];
                     };
                 };
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goalId}/auto-contribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cria ou substitui o aporte automático da meta
+         * @description No máximo uma agenda por meta. A conta precisa ser bancária (`CHECKING`) ou em dinheiro (`CASH`)
+         *     ativa, `PF` ou `PJ`. `startDate` definida ou alterada precisa ser hoje ou futura; a já gravada
+         *     pode ser reenviada sem mudança. Pausar é reenviar os mesmos dados com `active` falso (o destino
+         *     dos resgates continua sendo a conta da agenda). `active` verdadeiro em meta que não está `ACTIVE`
+         *     é recusado. O valor-alvo não interfere nos aportes.
+         *
+         *     Se hoje for uma ocorrência, o aporte é tentado na própria requisição, no máximo um por dia. A
+         *     resposta é `200` mesmo sem saldo: o resultado vem em `autoContribution.lastRun`
+         *     (`INSUFFICIENT_BALANCE`), novas tentativas acontecem de hora em hora no mesmo dia e, se o dia
+         *     acabar sem saldo, a ocorrência é pulada.
+         *
+         *     `version` é a de `autoContribution`: obrigatória quando a agenda já existe e ausente na criação.
+         *     Ausente com agenda existente, enviada sem agenda ou desatualizada respondem `409`
+         *     (`STALE_VERSION`). Meta de outro usuário ou excluída, e conta de outro usuário, respondem `404`;
+         *     cartão ou crediário, `422` no campo `accountId`. Conta inativa só é aceita com `active` falso,
+         *     em agenda que já existe e mantendo a conta já gravada nela (pausar). Nos demais casos (`active`
+         *     verdadeiro, criação da agenda ou troca para outra conta inativa), `422` (`ACCOUNT_INACTIVE`).
+         *     Exige conexão no aplicativo.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoalAutoContributionInput"];
+                };
+            };
+            responses: {
+                /** @description Meta com a agenda gravada */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Goal"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                /**
+                 * @description Dados inválidos ou conta inativa (`ACCOUNT_INACTIVE`): com `active` verdadeiro, na criação da
+                 *     agenda ou na troca para outra conta inativa
+                 */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ValidationProblem"] | components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove o aporte automático da meta
+         * @description Permitido em qualquer status da meta. Nada mais é executado e o destino do próximo resgate volta
+         *     a ser livre; os aportes já feitos continuam na meta, e remover e recriar no mesmo dia não debita
+         *     de novo. Meta de outro usuário ou excluída, ou sem agenda, responde `404`. O cliente deve pedir
+         *     confirmação. Exige conexão no aplicativo.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Aporte automático removido */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goalId}/skipped-contributions/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descarta o aviso de aportes automáticos pulados por falta de saldo
+         * @description Descarta, na meta, os dias pulados até `through` (inclusive): é o `lastDate` que a pessoa viu em
+         *     `skippedContributions`, para que uma falha mais nova continue avisada. Idempotente: repetir, ou
+         *     descartar sem nada pendente, também responde `204`. Vale em qualquer status da meta e mesmo sem
+         *     aporte automático (pausado, editado ou removido). Meta de outro usuário, excluída ou inexistente
+         *     responde `404`; `through` ausente ou que não seja uma data válida, `422` no campo `through`. Exige
+         *     conexão no aplicativo.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    goalId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoalSkippedDismissInput"];
+                };
+            };
+            responses: {
+                /** @description Aviso descartado (ou nada havia a descartar) */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
                 422: components["responses"]["ValidationError"];
             };
         };
@@ -5532,10 +5699,72 @@ export interface components {
             paceStatus?: components["schemas"]["GoalPaceStatus"];
             /** @description Saldo inicial ainda não resgatado, isto é, a parte do total que nunca saiu de uma conta: `max(0, Σ linhas EXTERNAL positivas + Σ resgates)` (os resgates consomem primeiro o saldo inicial). Serve ao aviso da tela de resgate; pode ser 0. Cópias locais antigas podem não trazê-lo (trate como 0). */
             externalAmount: components["schemas"]["Money"];
+            /** @description Ausente em meta sem aporte automático e em cópias locais antigas. */
+            autoContribution?: components["schemas"]["GoalAutoContribution"];
             /** Format: int64 */
             version: number;
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description `WEEKLY` repete no dia da semana do início; `BIWEEKLY`, a cada 15 dias a partir do início; `MONTHLY`, no dia do início (ou no último dia de um mês mais curto).
+         * @enum {string}
+         */
+        GoalFrequency: "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
+        /**
+         * @description Situação derivada: `PAUSED` é `active` falso; `ACCOUNT_INACTIVE` e `ACCOUNT_REMOVED` não executam (a conta reativada volta a executar).
+         * @enum {string}
+         */
+        GoalAutoContributionStatus: "ACTIVE" | "PAUSED" | "ACCOUNT_INACTIVE" | "ACCOUNT_REMOVED";
+        /** @enum {string} */
+        GoalAutoContributionRunResult: "EXECUTED" | "INSUFFICIENT_BALANCE";
+        GoalAutoContributionInput: {
+            /**
+             * Format: int64
+             * @description Conta bancária (`CHECKING`) ou em dinheiro (`CASH`) ativa do usuário.
+             */
+            accountId: number;
+            /** @description Maior que zero. */
+            amount: components["schemas"]["Money"];
+            frequency: components["schemas"]["GoalFrequency"];
+            /**
+             * Format: date
+             * @description Hoje ou futura; a já gravada pode ser reenviada sem mudança.
+             */
+            startDate: string;
+            active: boolean;
+            /**
+             * Format: int64
+             * @description Obrigatória quando a agenda já existe; ausente na criação. Divergência responde `409`.
+             */
+            version?: number;
+        };
+        GoalAutoContribution: {
+            /**
+             * Format: int64
+             * @description Ausente quando a conta foi excluída.
+             */
+            accountId?: number;
+            accountName?: string;
+            amount: components["schemas"]["Money"];
+            frequency: components["schemas"]["GoalFrequency"];
+            /** Format: date */
+            startDate: string;
+            active: boolean;
+            status: components["schemas"]["GoalAutoContributionStatus"];
+            /**
+             * Format: date
+             * @description Primeira ocorrência a partir de hoje e do início sem execução `EXECUTED`. Ausente quando `status` não é `ACTIVE`.
+             */
+            nextOccurrence?: string;
+            /** @description Último dia em que a agenda tentou aportar; ausente antes da primeira tentativa. */
+            lastRun?: {
+                /** Format: date */
+                date: string;
+                result: components["schemas"]["GoalAutoContributionRunResult"];
+            };
+            /** Format: int64 */
+            version: number;
         };
         GoalsSummary: {
             activeCount: number;
@@ -5544,6 +5773,27 @@ export interface components {
             totalRemaining: components["schemas"]["Money"];
             overallProgressPercent: number;
             items: components["schemas"]["Goal"][];
+            /** @description Metas com aporte automático pulado por falta de saldo e ainda não descartado, só com dias anteriores a hoje. Não depende do filtro `status`; metas excluídas não entram. O aviso permanece mesmo com aporte posterior, agenda pausada, editada ou removida, ou meta concluída ou arquivada. Ausente em cópias locais antigas. */
+            skippedContributions?: components["schemas"]["GoalSkippedContribution"][];
+        };
+        GoalSkippedContribution: {
+            /** Format: int64 */
+            goalId: number;
+            goalName: string;
+            /** @description Quantos dias pulados ainda não foram descartados. */
+            count: number;
+            /**
+             * Format: date
+             * @description O mais recente desses dias.
+             */
+            lastDate: string;
+        };
+        GoalSkippedDismissInput: {
+            /**
+             * Format: date
+             * @description Descarta os dias pulados até esta data, inclusive (o `lastDate` que a pessoa viu).
+             */
+            through: string;
         };
         GoalInput: {
             name: string;

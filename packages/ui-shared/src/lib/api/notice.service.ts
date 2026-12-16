@@ -1,12 +1,18 @@
 import { Injectable, signal } from '@angular/core';
 import type { UserNotice } from '@gefinc/core-models';
 
-/** Confirmação discreta (toast), opcionalmente com uma ação para desfazer. */
+/** Confirmação discreta (toast), opcionalmente com uma ação (desfazer ou um atalho). */
 export interface Toast {
   readonly id: number;
   readonly message: string;
   readonly undo?: () => void;
+  readonly action?: { readonly label: string; readonly run: () => void };
+  /** `warning`: um aviso que pede atenção (ícone e borda de alerta) em vez da confirmação. */
+  readonly tone?: 'warning';
+  readonly durationMs: number;
 }
+
+export type ToastOptions = Partial<Pick<Toast, 'undo' | 'action' | 'tone' | 'durationMs'>>;
 
 const TOAST_MS = 6000;
 
@@ -34,21 +40,54 @@ export class NoticeService {
   readonly toasts = signal<Toast[]>([]);
   private nextToastId = 1;
 
+  private readonly toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
   /** Mostra uma confirmação por alguns segundos; mantém no máximo 3, descartando as mais antigas. */
-  toast(message: string, options: { undo?: () => void } = {}): void {
+  toast(message: string, options: ToastOptions = {}): number {
     const id = this.nextToastId++;
-    this.toasts.update((list) => [...list, { id, message, undo: options.undo }].slice(-MAX_TOASTS));
-    setTimeout(() => this.dismissToast(id), TOAST_MS);
+    const durationMs = options.durationMs ?? TOAST_MS;
+    this.toasts.update((list) => [...list, { ...options, id, message, durationMs }].slice(-MAX_TOASTS));
+    this.startToastTimer(id, durationMs);
+    return id;
   }
 
   dismissToast(id: number): void {
+    this.holdToast(id);
     this.toasts.update((list) => list.filter((t) => t.id !== id));
+  }
+
+  /** Para a contagem enquanto a pessoa está no aviso (ponteiro ou foco), para a ação não sumir na hora do uso. */
+  holdToast(id: number): void {
+    clearTimeout(this.toastTimers.get(id));
+    this.toastTimers.delete(id);
+  }
+
+  /** Volta a contar (do início) depois de `holdToast`. */
+  releaseToast(id: number): void {
+    const toast = this.toasts().find((t) => t.id === id);
+    if (toast) {
+      this.holdToast(id);
+      this.startToastTimer(id, toast.durationMs);
+    }
+  }
+
+  private startToastTimer(id: number, durationMs: number): void {
+    this.toastTimers.set(
+      id,
+      setTimeout(() => this.dismissToast(id), durationMs),
+    );
   }
 
   runUndo(id: number): void {
     const toast = this.toasts().find((t) => t.id === id);
     this.dismissToast(id);
     toast?.undo?.();
+  }
+
+  runAction(id: number): void {
+    const toast = this.toasts().find((t) => t.id === id);
+    this.dismissToast(id);
+    toast?.action?.run();
   }
 
   private coalescing = false;

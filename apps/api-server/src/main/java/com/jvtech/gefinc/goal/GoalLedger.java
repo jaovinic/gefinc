@@ -46,6 +46,7 @@ public class GoalLedger {
   private final FinancialGoalRepository goals;
   private final GoalContributionRepository contributions;
   private final AccountRepository accounts;
+  private final GoalScheduleRepository schedules;
   private final BalanceService balances;
   private final IncomeSettlement incomeSettlement;
   private final Clock clock;
@@ -54,12 +55,14 @@ public class GoalLedger {
       FinancialGoalRepository goals,
       GoalContributionRepository contributions,
       AccountRepository accounts,
+      GoalScheduleRepository schedules,
       BalanceService balances,
       IncomeSettlement incomeSettlement,
       Clock clock) {
     this.goals = goals;
     this.contributions = contributions;
     this.accounts = accounts;
+    this.schedules = schedules;
     this.balances = balances;
     this.incomeSettlement = incomeSettlement;
     this.clock = clock;
@@ -103,6 +106,7 @@ public class GoalLedger {
     requireEligible(account);
 
     if (amount.signum() < 0) {
+      requireScheduledDestination(userId, goalId, account.getId());
       BigDecimal current = contributions.sumByGoal(userId, goalId);
       if (current.add(amount).signum() < 0) {
         throw ApiException.validation(INVALID_FIELDS)
@@ -174,7 +178,29 @@ public class GoalLedger {
     goals.save(goal);
   }
 
-  private static void requireEligible(Account account) {
+  /**
+   * Com aporte automático (ligado ou pausado) numa conta utilizável, todo resgate volta para ela.
+   * Sem agenda, ou com a conta dela excluída ou inativa, o usuário escolhe.
+   */
+  private void requireScheduledDestination(long userId, long goalId, long chosenAccountId) {
+    schedules
+        .findOfGoal(userId, goalId)
+        .map(GoalSchedule::getAccountId)
+        .filter(scheduled -> scheduled != chosenAccountId)
+        .flatMap(scheduled -> accounts.findByIdAndUserId(scheduled, userId))
+        .filter(scheduled -> scheduled.isActive() && scheduled.holdsBalance())
+        .ifPresent(
+            scheduled -> {
+              throw ApiException.validation(INVALID_FIELDS)
+                  .withFieldError(
+                      "accountId",
+                      "Esta meta tem aporte automático: o resgate vai para a conta "
+                          + scheduled.getName()
+                          + ".");
+            });
+  }
+
+  static void requireEligible(Account account) {
     if (!account.holdsBalance()) {
       throw ApiException.validation(INVALID_FIELDS)
           .withFieldError(

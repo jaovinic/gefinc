@@ -1,6 +1,6 @@
 import { EnvironmentProviders, Injector, Provider, effect, inject, provideAppInitializer, runInInjectionContext, untracked } from '@angular/core';
 import { App } from '@capacitor/app';
-import { SessionService } from '@gefinc/ui-shared';
+import { SCREEN_COVERED, SessionService } from '@gefinc/ui-shared';
 import { SecureTokenStore } from '../core/secure-token-store';
 import { AppLockService } from './app-lock.service';
 
@@ -10,6 +10,8 @@ import { AppLockService } from './app-lock.service';
  */
 export function provideLock(): (Provider | EnvironmentProviders)[] {
   return [
+    // O toast do painel espera o desbloqueio: por baixo da tela de bloqueio ele sumiria sem ser visto.
+    { provide: SCREEN_COVERED, useFactory: () => inject(AppLockService).locked },
     provideAppInitializer(async () => {
       // `inject` só funciona antes do primeiro `await`.
       const tokens = inject(SecureTokenStore);

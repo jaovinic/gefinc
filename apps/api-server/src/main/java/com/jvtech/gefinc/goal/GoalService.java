@@ -6,6 +6,8 @@ import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.goal.GoalDtos.DashboardGoalItem;
 import com.jvtech.gefinc.goal.GoalDtos.DashboardGoalsSummary;
+import com.jvtech.gefinc.goal.GoalDtos.GoalAutoContributionInput;
+import com.jvtech.gefinc.goal.GoalDtos.GoalAutoContributionResponse;
 import com.jvtech.gefinc.goal.GoalDtos.GoalContributionInput;
 import com.jvtech.gefinc.goal.GoalDtos.GoalContributionResponse;
 import com.jvtech.gefinc.goal.GoalDtos.GoalInput;
@@ -44,6 +46,7 @@ public class GoalService {
   private final GoalContributionRepository contributions;
   private final AccountRepository accounts;
   private final GoalLedger ledger;
+  private final GoalAutoContributionService autoContributions;
   private final Clock clock;
 
   GoalService(
@@ -51,11 +54,13 @@ public class GoalService {
       GoalContributionRepository contributions,
       AccountRepository accounts,
       GoalLedger ledger,
+      GoalAutoContributionService autoContributions,
       Clock clock) {
     this.goals = goals;
     this.contributions = contributions;
     this.accounts = accounts;
     this.ledger = ledger;
+    this.autoContributions = autoContributions;
     this.clock = clock;
   }
 
@@ -69,11 +74,13 @@ public class GoalService {
           GoalCalculator.scale(BigDecimal.ZERO),
           GoalCalculator.scale(BigDecimal.ZERO),
           0.0,
+          List.of(),
           List.of());
     }
 
     List<Long> allIds = allGoals.stream().map(FinancialGoal::getId).toList();
     Map<Long, GoalTotals> totalsByGoal = loadTotals(userId, allIds);
+    Map<Long, GoalAutoContributionResponse> autoByGoal = autoContributions.viewsOf(userId, allIds);
     LocalDate today = LocalDate.now(clock);
 
     int activeCount = 0;
@@ -99,7 +106,7 @@ public class GoalService {
         totalRemaining = totalRemaining.add(projection.remainingAmount());
       }
       if (statusFilter == null || goal.getStatus() == statusFilter) {
-        items.add(toResponse(goal, projection, totals.external()));
+        items.add(toResponse(goal, projection, totals.external(), autoByGoal.get(goal.getId())));
       }
     }
 
@@ -109,7 +116,8 @@ public class GoalService {
         GoalCalculator.scale(totalSaved),
         GoalCalculator.scale(totalRemaining),
         GoalCalculator.progressPercent(totalSaved, totalTarget),
-        items);
+        items,
+        autoContributions.skippedOf(userId));
   }
 
   @Transactional
@@ -159,7 +167,7 @@ public class GoalService {
             goal.getStatus(),
             goal.getCreatedAt(),
             today);
-    return toResponse(goal, projection, GoalCalculator.scale(current));
+    return toResponse(goal, projection, GoalCalculator.scale(current), null);
   }
 
   @Transactional
@@ -201,20 +209,32 @@ public class GoalService {
     }
     if (input.status() != null) {
       goal.changeStatus(input.status(), now);
+      if (input.status() != GoalStatus.ACTIVE) {
+        autoContributions.turnOff(userId, goalId);
+      }
     }
 
-    FinancialGoal saved = goals.saveAndFlush(goal);
-    GoalTotals totals =
-        loadTotals(userId, List.of(saved.getId())).getOrDefault(saved.getId(), GoalTotals.ZERO);
-    GoalCalculator.Projection projection =
-        GoalCalculator.project(
-            saved.getTargetAmount(),
-            totals.current(),
-            saved.getTargetDate(),
-            saved.getStatus(),
-            saved.getCreatedAt(),
-            today);
-    return toResponse(saved, projection, totals.external());
+    return responseOf(userId, goals.saveAndFlush(goal));
+  }
+
+  /** Grava o aporte automático e devolve a meta já com o resultado da tentativa de hoje. */
+  @Transactional
+  public GoalResponse saveAutoContribution(
+      long userId, long goalId, GoalAutoContributionInput input) {
+    autoContributions.save(userId, goalId, input);
+    return responseOf(
+        userId,
+        goals
+            .findByIdAndUserId(goalId, userId)
+            .orElseThrow(() -> ApiException.notFound(GOAL_NOT_FOUND)));
+  }
+
+  public void removeAutoContribution(long userId, long goalId) {
+    autoContributions.remove(userId, goalId);
+  }
+
+  public void dismissSkippedContributions(long userId, long goalId, Object through) {
+    autoContributions.dismissSkipped(userId, goalId, through);
   }
 
   /**
@@ -238,6 +258,7 @@ public class GoalService {
               "Esta meta ainda tem " + GoalLedger.formatMoney(current) + " guardados. " + advice)
           .with("currentAmount", GoalCalculator.scale(current).toPlainString());
     }
+    autoContributions.discard(userId, goalId);
     goal.markDeleted(clock.instant());
     goals.saveAndFlush(goal);
   }
@@ -352,7 +373,7 @@ public class GoalService {
     return stripped;
   }
 
-  private static void validateDate(LocalDate date, String field) {
+  static void validateDate(LocalDate date, String field) {
     if (date.isBefore(MIN_DATE) || date.isAfter(MAX_DATE)) {
       throw ApiException.validation("Há campos inválidos.")
           .withFieldError(field, DATE_RANGE_MESSAGE);
@@ -370,8 +391,29 @@ public class GoalService {
     return colorHex == null ? null : colorHex.toUpperCase(Locale.ROOT);
   }
 
+  private GoalResponse responseOf(long userId, FinancialGoal goal) {
+    long goalId = goal.getId();
+    GoalTotals totals = loadTotals(userId, List.of(goalId)).getOrDefault(goalId, GoalTotals.ZERO);
+    GoalCalculator.Projection projection =
+        GoalCalculator.project(
+            goal.getTargetAmount(),
+            totals.current(),
+            goal.getTargetDate(),
+            goal.getStatus(),
+            goal.getCreatedAt(),
+            LocalDate.now(clock));
+    return toResponse(
+        goal,
+        projection,
+        totals.external(),
+        autoContributions.viewsOf(userId, List.of(goalId)).get(goalId));
+  }
+
   private static GoalResponse toResponse(
-      FinancialGoal goal, GoalCalculator.Projection projection, BigDecimal external) {
+      FinancialGoal goal,
+      GoalCalculator.Projection projection,
+      BigDecimal external,
+      GoalAutoContributionResponse autoContribution) {
     return new GoalResponse(
         goal.getId(),
         goal.getName(),
@@ -387,6 +429,7 @@ public class GoalService {
         projection.suggestedMonthlyContribution(),
         projection.paceStatus(),
         GoalCalculator.scale(external),
+        autoContribution,
         goal.getVersion(),
         goal.getCreatedAt());
   }

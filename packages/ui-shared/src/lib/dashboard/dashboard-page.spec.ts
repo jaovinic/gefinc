@@ -25,7 +25,7 @@ jest.mock('chart.js', () => {
 });
 
 import { HttpTestingController } from '@angular/common/http/testing';
-import { DeferBlockState, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { NoticeService } from '../api';
 import { APP_PATHS } from '../layout/app-paths';
 import { provideRouter } from '@angular/router';
@@ -117,6 +117,7 @@ describe('DashboardPage', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month, totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/goals`).forEach((r) => r.flush({ items: [] }));
     http.verify();
   });
 
@@ -486,6 +487,68 @@ describe('DashboardPage', () => {
     TestBed.configureTestingModule({ providers: [{ provide: APP_PATHS, useValue: { transactions: '/lancamentos', accounts: '/contas' } }] });
     const { el } = await setup(emptyMonth);
     expect(el.querySelector('a[href="/lancamentos"]')).not.toBeNull();
+  });
+
+  describe('aviso de aporte automático pulado', () => {
+    const goalsRequest = (http: HttpTestingController) => http.expectOne((r) => r.url === `${API}/goals`);
+
+    it('ao abrir o painel com aviso pendente, mostra o toast', async () => {
+      const { http } = await setup(full);
+      const request = goalsRequest(http);
+      expect(request.request.params.get('status')).toBe('ACTIVE');
+      request.flush({ items: [], skippedContributions: [{ goalId: 10, goalName: 'Reserva', count: 1, lastDate: '2026-12-01' }] });
+
+      expect(TestBed.inject(NoticeService).toasts().map((t) => t.action?.label)).toEqual(['Ver metas']);
+    });
+
+    it('a falha ao buscar as metas não muda o painel', async () => {
+      const { http, fixture, el } = await setup(full);
+      goalsRequest(http).flush({}, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(el.querySelector('[data-indicator="paid"]')?.textContent).toContain('R$ 40,00');
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(TestBed.inject(NoticeService).toasts()).toHaveLength(0);
+    });
+
+    it('saindo do painel antes da resposta, o toast não aparece em outra tela', async () => {
+      const { http, fixture } = await setup(full);
+      const request = goalsRequest(http);
+      fixture.destroy();
+      expect(request.cancelled).toBe(true);
+    });
+
+    const pending = { items: [], skippedContributions: [{ goalId: 10, goalName: 'Reserva', count: 1, lastDate: '2026-12-01' }] };
+
+    async function changeData(http: HttpTestingController, fixture: ComponentFixture<DashboardPage>) {
+      TestBed.inject(NoticeService).dataChangedCount.update((n) => n + 1);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      http.expectOne((r) => r.url === `${API}/dashboard`).flush(full);
+      http.expectOne((r) => r.url === `${API}/balances`).flush(balances);
+    }
+
+    it('a cópia antiga sem aviso não perde o toast: a resposta nova o mostra uma única vez', async () => {
+      const { http, fixture } = await setup(full);
+      goalsRequest(http).flush({ items: [] });
+
+      await changeData(http, fixture);
+      goalsRequest(http).flush(pending);
+      expect(TestBed.inject(NoticeService).toasts()).toHaveLength(1);
+
+      await changeData(http, fixture);
+      http.expectNone((r) => r.url === `${API}/goals`);
+      expect(TestBed.inject(NoticeService).toasts()).toHaveLength(1);
+    });
+
+    it('saindo do painel depois da recarga, a busca das metas é cancelada', async () => {
+      const { http, fixture } = await setup(full);
+      goalsRequest(http).flush({ items: [] });
+      await changeData(http, fixture);
+      const request = goalsRequest(http);
+      fixture.destroy();
+      expect(request.cancelled).toBe(true);
+    });
   });
 
   it('o seletor de mês é o primeiro elemento, acima do saldo e do painel do mês', async () => {

@@ -67,6 +67,9 @@ app:
   timezone: America/Sao_Paulo
   base-url: ${APP_BASE_URL:http://localhost:4200}
   mail-from: ${MAIL_FROM:no-reply@gefinc.local}
+  goals:
+    # Aporte automático: tentativas de hora em hora, sempre no horário de São Paulo ("-" desliga).
+    auto-contribution-cron: "0 5 * * * *"
   mail:
     outbox:
       poll-interval: 5s

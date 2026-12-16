@@ -1,4 +1,4 @@
-import { InjectionToken } from '@angular/core';
+import { InjectionToken, type Signal } from '@angular/core';
 
 /** Endereço base da API, ex.: `/api/v1` (web em dev, com proxy), `https://api.<dominio>/api/v1` (web em produção e mobile). */
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
@@ -22,3 +22,6 @@ export const SESSION_ENDED = new InjectionToken<(reason: SessionEndReason) => vo
 
 /** Chamado quando a sessão se perde de vez: o app navega para o login (rascunhos já salvos). */
 export const LOGIN_REDIRECT = new InjectionToken<() => void>('LOGIN_REDIRECT');
+
+/** Verdadeiro enquanto algo cobre a tela inteira (bloqueio do app): avisos de tempo curto esperam. */
+export const SCREEN_COVERED = new InjectionToken<Signal<boolean>>('SCREEN_COVERED');
