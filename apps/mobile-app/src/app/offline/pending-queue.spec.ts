@@ -225,6 +225,16 @@ describe('PendingQueue (operações feitas sem conexão)', () => {
       expect(q.ops()[0].body).toEqual({ amount: '20.00', version: 5 });
     });
 
+    it('a segunda edição do lançamento não apaga a categoria escolhida na primeira', async () => {
+      const q = queue();
+      await q.enqueue({ ...edit('10.00'), body: { categoryId: 11, amount: '10.00', version: 3 } });
+
+      await q.enqueue({ ...edit('20.00'), body: { description: 'Mercado', amount: '20.00', version: 3 } });
+
+      expect(q.ops()).toHaveLength(1);
+      expect(q.ops()[0].body).toEqual({ categoryId: 11, description: 'Mercado', amount: '20.00', version: 3 });
+    });
+
     it('não une quando há outra operação do mesmo lançamento no meio (a ordem importa)', async () => {
       const q = queue();
       await q.enqueue(edit('10.00'));

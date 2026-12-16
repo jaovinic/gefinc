@@ -15,7 +15,7 @@ import { NewPendingOp, PendingQueue } from './pending-queue';
 import { UserScope } from './user-scope';
 
 /** Operações que podem ser feitas sem conexão e enviadas depois (FR-029). */
-function queueable(req: HttpRequest<unknown>, base: string): NewPendingOp | null {
+function queueable(req: HttpRequest<unknown>, base: string, categories: () => { id: number; name: string }[]): NewPendingOp | null {
   const path = req.url.slice(base.length).split('?')[0];
   if (req.method === 'POST') {
     if (path === '/transaction-groups') {
@@ -39,11 +39,13 @@ function queueable(req: HttpRequest<unknown>, base: string): NewPendingOp | null
   }
   const tx = /^\/transactions\/(\d+)$/.exec(path);
   if (req.method === 'PATCH' && tx) {
-    const body = (req.body ?? {}) as { description?: string; amount?: string; dueDate?: string };
+    const body = (req.body ?? {}) as { description?: string; amount?: string; dueDate?: string; categoryId?: number };
+    const category = body.categoryId ? categories().find((c) => c.id === body.categoryId)?.name : undefined;
     const parts = [
       body.description ? `descrição "${body.description}"` : null,
       body.amount ? `valor ${formatBRL(body.amount)}` : null,
       body.dueDate ? `vencimento ${isoToBR(body.dueDate)}` : null,
+      body.categoryId ? (category ? `categoria "${category}"` : 'categoria') : null,
     ].filter(Boolean);
     return {
       kind: 'EDIT_TX',
@@ -137,7 +139,7 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
     return get(req, next, { cache, network, state, background, notices, scope }, overlay, base);
   }
 
-  const op = queueable(req, base);
+  const op = queueable(req, base, () => reference.categories());
   if (op === null) {
     return network.online() ? next(req) : throwError(() => offlineRequired());
   }

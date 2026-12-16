@@ -45,6 +45,13 @@ public class Transaction {
   @Column(name = "reference_month", nullable = false)
   private LocalDate referenceMonth;
 
+  /**
+   * Mês reservado no grupo (no máximo uma ocorrência), igual ao de referência; nulo nas repetições
+   * semanal e quinzenal.
+   */
+  @Column(name = "month_slot")
+  private LocalDate monthSlot;
+
   @Column(nullable = false, precision = 19, scale = 2)
   private BigDecimal amount;
 
@@ -85,6 +92,12 @@ public class Transaction {
     this.installmentNumber = installmentNumber;
     this.amount = amount;
     reschedule(dueDate);
+    this.monthSlot = referenceMonth;
+  }
+
+  /** Deixa outras ocorrências do grupo no mesmo mês (semanal e quinzenal). */
+  void releaseMonthSlot() {
+    this.monthSlot = null;
   }
 
   public Long getId() {
@@ -159,6 +172,9 @@ public class Transaction {
   public void reschedule(LocalDate dueDate) {
     this.dueDate = dueDate;
     this.referenceMonth = dueDate.withDayOfMonth(1);
+    if (monthSlot != null) {
+      this.monthSlot = referenceMonth;
+    }
   }
 
   public void markPaid(LocalDate paymentDate) {

@@ -105,8 +105,9 @@ export class PendingQueue {
 
   /**
    * Põe a operação no fim da fila. Edição que segue outra edição do mesmo registro, esta ainda não enviada e
-   * a última do registro na fila, é unida a ela: a nova substitui o corpo (mantendo a `version` que a fila
-   * já guarda) e a chave original fica, pois nunca saiu para o servidor.
+   * a última do registro na fila, é unida a ela (mantendo a `version` que a fila já guarda) e a chave original
+   * fica, pois nunca saiu para o servidor. A edição de lançamento traz só o que mudou e soma-se à anterior; as
+   * demais mandam o registro inteiro e o substituem.
    */
   async enqueue(input: NewPendingOp): Promise<PendingOp> {
     const merged = this.mergeInto(input);
@@ -163,7 +164,8 @@ export class PendingQueue {
       return null;
     }
     const kept = versionOf(last.body);
-    const body = kept === undefined ? input.body : { ...(input.body as object), version: kept };
+    const next = input.kind === 'EDIT_TX' ? { ...(last.body as object), ...(input.body as object) } : input.body;
+    const body = kept === undefined ? next : { ...(next as object), version: kept };
     return { ...last, body, label: input.label };
   }
 

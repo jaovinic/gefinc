@@ -72,6 +72,28 @@ export function fixedOccurrenceDueDate(
   return invoiceDueDate(format(ym, Math.min(day, daysInMonth(ym))), closingDay, dueDay);
 }
 
+/** Repetições de um lançamento fixo (`RecurrenceFrequency` do contrato). */
+export type Frequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'SEMIANNUAL' | 'ANNUAL';
+
+const DAYS_PER_STEP = { WEEKLY: 7, BIWEEKLY: 14 } as const;
+const MONTHS_PER_STEP = { MONTHLY: 1, QUARTERLY: 3, SEMIANNUAL: 6, ANNUAL: 12 } as const;
+
+/**
+ * Data da ocorrência de índice `index` (0 = a própria âncora), sempre a partir da âncora. Mesma regra
+ * do backend (`FixedSchedule.step`); os dois usam os vetores de
+ * `packages/core-models/fixtures/recurrence.json`. No cartão, a data é a da compra e passa por
+ * {@link invoiceDueDate}.
+ */
+export function recurrenceDueDate(anchorIso: string, frequency: Frequency, index: number): string {
+  const { ym, day } = parse(anchorIso);
+  if (frequency === 'WEEKLY' || frequency === 'BIWEEKLY') {
+    const date = new Date(Date.UTC(ym.year, ym.month - 1, day + DAYS_PER_STEP[frequency] * index));
+    return date.toISOString().slice(0, 10);
+  }
+  const target = addMonths(ym, MONTHS_PER_STEP[frequency] * index);
+  return format(target, Math.min(day, daysInMonth(target)));
+}
+
 /**
  * Vencimento mensal: o mês do `firstDueIso` mais `monthsAfter`, no dia `anchorDay` (limitado ao último
  * dia do mês), de modo que 31/01 → 28/02 → 31/03 preserva o dia original.

@@ -63,7 +63,7 @@ function menuLabels(fixture: { detectChanges(): void }, el: HTMLElement, descrip
 describe('TransactionsPage', () => {
   async function setup(
     content: unknown[] = [pending, late, paid, fixedIncome],
-    options: { compact?: boolean; query?: Record<string, string> } = {},
+    options: { compact?: boolean; query?: Record<string, string>; categories?: unknown[] } = {},
   ) {
     const extra: unknown[] = [];
     if (options.compact !== undefined) {
@@ -79,7 +79,12 @@ describe('TransactionsPage', () => {
     const fixture = TestBed.createComponent(TransactionsPage);
     fixture.detectChanges();
     ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page(content));
-    ctx.flushReference();
+    if (options.categories) {
+      ctx.expectGet('/accounts').flush(ACCOUNTS);
+      ctx.expectGet('/categories').flush(options.categories);
+    } else {
+      ctx.flushReference();
+    }
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -560,6 +565,342 @@ describe('TransactionsPage', () => {
     expect(end.request.body).toEqual({ endMonth: '2026-11' });
     end.flush({});
     listRequest(http).flush(page([]));
+  });
+
+  describe('reajuste de lançamento fixo', () => {
+    const rent = {
+      ...pending, id: 8, groupId: 107, description: 'Aluguel', recurrenceType: 'FIXED', recurrenceFrequency: 'MONTHLY',
+      installmentNumber: 3, amount: '1000.00', dueDate: '2026-11-20', version: 2,
+    };
+    const scopeRadio = (el: HTMLElement, value: 'SINGLE' | 'NEXT') => el.querySelector<HTMLInputElement>(`input[name="editScope"][value="${value}"]`);
+
+    async function openEdit(tx: object = rent, categories?: unknown[]) {
+      const ctx = await setup([tx], { categories });
+      chooseAction(ctx.fixture, ctx.el, 'Aluguel', 'Editar');
+      await ctx.fixture.whenStable();
+      ctx.fixture.detectChanges();
+      return ctx;
+    }
+
+    function changeValue(el: HTMLElement, fixture: { detectChanges(): void }) {
+      type(el, 'gef-money-input input', '110000');
+      fixture.detectChanges();
+    }
+
+    function chooseNext(el: HTMLElement, fixture: { detectChanges(): void }) {
+      (scopeRadio(el, 'NEXT') as HTMLInputElement).click();
+      fixture.detectChanges();
+    }
+
+    it('só pergunta o alcance quando o valor muda, com "Só esta ocorrência" marcado', async () => {
+      const { http, el, fixture } = await openEdit();
+      expect(scopeRadio(el, 'SINGLE')).toBeNull();
+
+      changeValue(el, fixture);
+      expect(scopeRadio(el, 'SINGLE')?.checked).toBe(true);
+      expect(el.textContent).toContain('Só esta ocorrência');
+      expect(el.textContent).not.toContain('Sobrescreve');
+      expect(el.textContent).not.toContain('O novo valor vale só');
+      chooseNext(el, fixture);
+      expect(el.textContent).toContain('Sobrescreve ajustes pontuais');
+      (scopeRadio(el, 'SINGLE') as HTMLInputElement).click();
+      fixture.detectChanges();
+
+      clickButton(el, 'Salvar');
+      const patch = http.expectOne({ method: 'PATCH', url: `${API}/transactions/8` });
+      expect(patch.request.body).toMatchObject({ amount: '1100.00', version: 2 });
+      patch.flush(rent);
+      listRequest(http).flush(page([rent]));
+    });
+
+    it('não pergunta em avulso', async () => {
+      const single = await openEdit({ ...rent, recurrenceType: 'VARIABLE', recurrenceFrequency: undefined });
+      changeValue(single.el, single.fixture);
+      expect(scopeRadio(single.el, 'SINGLE')).toBeNull();
+    });
+
+    it('não pergunta em receita fixa já recebida', async () => {
+      const received = await openEdit({ ...rent, categoryId: 20, status: 'PAID', paymentDate: dayIso(-2), dueDate: dayIso(-2) });
+      changeValue(received.el, received.fixture);
+      expect(scopeRadio(received.el, 'SINGLE')).toBeNull();
+    });
+
+    it('"Esta e as próximas" reajusta a partir da ocorrência, sem PATCH quando só o valor mudou', async () => {
+      const { http, el, fixture } = await openEdit();
+      changeValue(el, fixture);
+      chooseNext(el, fixture);
+      clickButton(el, 'Salvar');
+
+      const change = http.expectOne({ method: 'POST', url: `${API}/transaction-groups/107/amount-changes` });
+      expect(change.request.body).toEqual({ fromMonth: '2026-11', amount: '1100.00', fromInstallmentNumber: 3 });
+      change.flush({ transactions: [{ ...rent, amount: '1100.00', version: 3 }] });
+      http.expectNone({ method: 'PATCH', url: `${API}/transactions/8` });
+      listRequest(http).flush(page([rent]));
+    });
+
+    it('"Esta e as próximas" envia depois o vencimento e a descrição com a versão devolvida', async () => {
+      const { http, el, fixture } = await openEdit();
+      changeValue(el, fixture);
+      chooseNext(el, fixture);
+      type(el, '#editDescription', 'Aluguel novo');
+      fillDate(el, '#editDue', '2026-11-25');
+      fixture.detectChanges();
+      clickButton(el, 'Salvar');
+
+      http.expectNone({ method: 'PATCH', url: `${API}/transactions/8` });
+      http
+        .expectOne({ method: 'POST', url: `${API}/transaction-groups/107/amount-changes` })
+        .flush({ transactions: [{ ...rent, amount: '1100.00', version: 3 }] });
+      const patch = http.expectOne({ method: 'PATCH', url: `${API}/transactions/8` });
+      expect(patch.request.body).toEqual({ description: 'Aluguel novo', dueDate: '2026-11-25', version: 3 });
+      patch.flush(rent);
+      listRequest(http).flush(page([rent]));
+    });
+
+    it('avisa com clareza quando o valor é salvo mas o vencimento é recusado', async () => {
+      const { http, el, fixture } = await openEdit();
+      changeValue(el, fixture);
+      chooseNext(el, fixture);
+      fillDate(el, '#editDue', '2026-12-20');
+      fixture.detectChanges();
+      clickButton(el, 'Salvar');
+      http
+        .expectOne({ method: 'POST', url: `${API}/transaction-groups/107/amount-changes` })
+        .flush({ transactions: [{ ...rent, version: 3 }] });
+      http
+        .expectOne({ method: 'PATCH', url: `${API}/transactions/8` })
+        .flush({ code: 'CONFLICT', detail: 'Já existe uma ocorrência neste mês.' }, { status: 409, statusText: 'Conflict' });
+      listRequest(http).flush(page([rent]));
+      fixture.detectChanges();
+
+      const alert = el.querySelector('[role="alert"]')?.textContent;
+      expect(alert).toContain('O valor foi atualizado');
+      expect(alert).toContain('Já existe uma ocorrência neste mês.');
+      expect(el.querySelector('#editDue')).toBeNull();
+    });
+
+    it('não envia o PATCH quando o reajuste falha, e o erro fica no painel', async () => {
+      const { http, el, fixture } = await openEdit();
+      changeValue(el, fixture);
+      chooseNext(el, fixture);
+      type(el, '#editDescription', 'Aluguel novo');
+      clickButton(el, 'Salvar');
+      http
+        .expectOne({ method: 'POST', url: `${API}/transaction-groups/107/amount-changes` })
+        .error(new ProgressEvent('error'), { status: 0 });
+      fixture.detectChanges();
+
+      http.expectNone({ method: 'PATCH', url: `${API}/transactions/8` });
+      expect(el.textContent).toContain('Sem conexão');
+      expect(el.querySelector('#editDescription')).not.toBeNull();
+    });
+
+    describe('categoria', () => {
+      const editCategory = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-testid="edit-category"]');
+      const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+
+      function openCategories(el: HTMLElement, fixture: { detectChanges(): void }) {
+        (editCategory(el)?.querySelector('button') as HTMLButtonElement).click();
+        fixture.detectChanges();
+      }
+
+      function chooseCategory(el: HTMLElement, fixture: { detectChanges(): void }, name: string) {
+        openCategories(el, fixture);
+        (options().find((o) => o.textContent?.trim() === name) as HTMLElement).click();
+        fixture.detectChanges();
+      }
+
+      const installment = { ...rent, recurrenceType: 'INSTALLMENT', recurrenceFrequency: undefined, totalInstallments: 5 };
+      const paidRent = { ...rent, status: 'PAID', paymentDate: '2026-11-20' };
+      const patchUrl = { method: 'PATCH', url: `${API}/transactions/8` };
+      const changeUrl = { method: 'POST', url: `${API}/transaction-groups/107/amount-changes` };
+
+      it('oferece só categorias do mesmo tipo', async () => {
+        const { el, fixture } = await openEdit();
+        openCategories(el, fixture);
+        expect(options().map((o) => o.textContent?.trim())).toEqual(['Alimentação', 'Lazer']);
+      });
+
+      it('"Só esta ocorrência" é o padrão e vai num único PATCH', async () => {
+        const { http, el, fixture } = await openEdit();
+        expect(scopeRadio(el, 'SINGLE')).toBeNull();
+        chooseCategory(el, fixture, 'Lazer');
+        expect(scopeRadio(el, 'SINGLE')?.checked).toBe(true);
+        expect(el.textContent).toContain('Aplicar a nova categoria em');
+
+        clickButton(el, 'Salvar');
+        http.expectNone(changeUrl);
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toMatchObject({ categoryId: 11, version: 2 });
+        patch.flush(rent);
+        listRequest(http).flush(page([rent]));
+      });
+
+      it('troca a categoria de uma ocorrência já paga, avisando que ela não entra no lote', async () => {
+        const { http, el, fixture } = await openEdit(paidRent);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        expect(el.textContent).toContain('inclusive esta, que já está paga');
+        expect(el.textContent).toContain('Sobrescreve ajustes pontuais de categoria');
+        (scopeRadio(el, 'SINGLE') as HTMLInputElement).click();
+        fixture.detectChanges();
+
+        clickButton(el, 'Salvar');
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toEqual({ description: 'Aluguel', categoryId: 11, version: 2 });
+        patch.flush(paidRent);
+        listRequest(http).flush(page([paidRent]));
+      });
+
+      const receivedSalary = { ...rent, categoryId: 20, status: 'PAID', amount: '5000.00', paymentDate: dayIso(-2), dueDate: dayIso(-2) };
+
+      it('em receita fixa recebida, o valor novo é só dela e o aviso não diz que ela não muda', async () => {
+        const freelance = { id: 21, name: 'Freelance', type: 'INCOME', colorHex: '#38BDF8' };
+        const { http, el, fixture } = await openEdit(receivedSalary, [...CATEGORIES, freelance]);
+        type(el, 'gef-money-input input', '550000');
+        chooseCategory(el, fixture, 'Freelance');
+        chooseNext(el, fixture);
+        expect(el.textContent).toContain('O novo valor vale só para esta ocorrência');
+        expect(el.textContent).toContain('Os outros já recebidos não mudam. Nesta, que já está recebida, a categoria não muda.');
+        expect(el.textContent).not.toContain('inclusive esta');
+
+        clickButton(el, 'Salvar');
+        const change = http.expectOne(changeUrl);
+        expect(change.request.body).toEqual({ fromMonth: receivedSalary.dueDate.slice(0, 7), categoryId: 21, fromInstallmentNumber: 3 });
+        change.flush({ transactions: [{ ...receivedSalary, version: 3 }] });
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toEqual({ amount: '5500.00', version: 3 });
+        patch.flush(receivedSalary);
+        listRequest(http).flush(page([receivedSalary]));
+      });
+
+      it('em receita fixa recebida, mudando só o valor, avisa que ele vale só para esta', async () => {
+        const { el, fixture } = await openEdit(receivedSalary);
+        expect(el.textContent).not.toContain('O novo valor vale só');
+        changeValue(el, fixture);
+        expect(scopeRadio(el, 'SINGLE')).toBeNull();
+        expect(el.textContent).toContain('O novo valor vale só para esta ocorrência');
+      });
+
+      it('"Esta e as próximas" só com a categoria envia o lote e nenhum PATCH', async () => {
+        const { http, el, fixture } = await openEdit();
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+
+        const change = http.expectOne(changeUrl);
+        expect(change.request.body).toEqual({ fromMonth: '2026-11', categoryId: 11, fromInstallmentNumber: 3 });
+        change.flush({ transactions: [{ ...rent, categoryId: 11, version: 3 }] });
+        http.expectNone(patchUrl);
+        listRequest(http).flush(page([rent]));
+      });
+
+      it('valor e categoria usam um único diálogo: lote primeiro, descrição depois', async () => {
+        const { http, el, fixture } = await openEdit();
+        changeValue(el, fixture);
+        chooseCategory(el, fixture, 'Lazer');
+        expect(el.querySelectorAll('input[name="editScope"]')).toHaveLength(2);
+        expect(el.textContent).toContain('Aplicar o novo valor e a nova categoria em');
+        chooseNext(el, fixture);
+        type(el, '#editDescription', 'Aluguel novo');
+        clickButton(el, 'Salvar');
+
+        http.expectNone(patchUrl);
+        const change = http.expectOne(changeUrl);
+        expect(change.request.body).toEqual({ fromMonth: '2026-11', amount: '1100.00', categoryId: 11, fromInstallmentNumber: 3 });
+        change.flush({ transactions: [{ ...rent, version: 3 }] });
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toEqual({ description: 'Aluguel novo', version: 3 });
+        patch.flush(rent);
+        listRequest(http).flush(page([rent]));
+      });
+
+      it('avisa quando a categoria é salva mas o restante é recusado, e recarrega', async () => {
+        const { http, el, fixture } = await openEdit();
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        fillDate(el, '#editDue', '2026-12-20');
+        fixture.detectChanges();
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...rent, version: 3 }] });
+        http.expectOne(patchUrl).flush({ code: 'CONFLICT', detail: 'Já existe uma ocorrência neste mês.' }, { status: 409, statusText: 'Conflict' });
+        listRequest(http).flush(page([rent]));
+        fixture.detectChanges();
+
+        const alert = el.querySelector('[role="alert"]')?.textContent;
+        expect(alert).toContain('A categoria foi atualizada');
+        expect(alert).toContain('Já existe uma ocorrência neste mês.');
+      });
+
+      it('no parcelado o valor vale só para a parcela e a categoria pode seguir para as próximas', async () => {
+        const { http, el, fixture } = await openEdit(installment);
+        changeValue(el, fixture);
+        chooseCategory(el, fixture, 'Lazer');
+        expect(el.textContent).toContain('Só esta parcela');
+        expect(el.textContent).toContain('O novo valor vale só para esta parcela');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+
+        const change = http.expectOne(changeUrl);
+        expect(change.request.body).toEqual({ fromMonth: '2026-11', categoryId: 11, fromInstallmentNumber: 3 });
+        change.flush({ transactions: [{ ...installment, version: 3 }] });
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toEqual({ amount: '1100.00', version: 3 });
+        patch.flush(installment);
+        listRequest(http).flush(page([installment]));
+      });
+
+      it('no parcelado, mudando só o valor, não há escolha de alcance', async () => {
+        const { el, fixture } = await openEdit(installment);
+        changeValue(el, fixture);
+        expect(scopeRadio(el, 'SINGLE')).toBeNull();
+        expect(el.textContent).toContain('O novo valor vale só para esta parcela');
+      });
+
+      it('em avulso troca direto, sem perguntar o alcance', async () => {
+        const single = { ...rent, recurrenceType: 'VARIABLE', recurrenceFrequency: undefined };
+        const { http, el, fixture } = await openEdit(single);
+        chooseCategory(el, fixture, 'Lazer');
+        expect(scopeRadio(el, 'SINGLE')).toBeNull();
+        clickButton(el, 'Salvar');
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).toMatchObject({ categoryId: 11 });
+        patch.flush(single);
+        listRequest(http).flush(page([single]));
+      });
+
+      it('não envia a categoria quando ela não muda', async () => {
+        const { http, el } = await openEdit();
+        clickButton(el, 'Salvar');
+        const patch = http.expectOne(patchUrl);
+        expect(patch.request.body).not.toHaveProperty('categoryId');
+        patch.flush(rent);
+        listRequest(http).flush(page([rent]));
+      });
+    });
+
+    it('"Alterar valor daqui" informa a ocorrência', async () => {
+      const { http, el, fixture } = await setup([rent]);
+      chooseAction(fixture, el, 'Aluguel', 'Alterar valor daqui');
+      expect(el.textContent).toContain('Novo valor de');
+      expect(el.textContent).not.toContain('Novo valor mensal');
+      changeValue(el, fixture);
+      clickButton(el, 'Aplicar');
+      const change = http.expectOne({ method: 'POST', url: `${API}/transaction-groups/107/amount-changes` });
+      expect(change.request.body).toEqual({ fromMonth: '2026-11', amount: '1100.00', fromInstallmentNumber: 3 });
+      change.flush({});
+      listRequest(http).flush(page([rent]));
+    });
+
+    it('encerrar um fixo semanal diz que o resto do mês é mantido; o mensal não diz', async () => {
+      const { el, fixture } = await setup([rent, { ...rent, id: 9, groupId: 108, description: 'Feira', recurrenceFrequency: 'WEEKLY' }]);
+      chooseAction(fixture, el, 'Aluguel', 'Encerrar aqui');
+      expect(el.querySelector('[role="alertdialog"]')?.textContent).not.toContain('até o fim do mês');
+      clickButton(el, 'Cancelar');
+      fixture.detectChanges();
+      chooseAction(fixture, el, 'Feira', 'Encerrar aqui');
+      expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('As ocorrências até o fim do mês são mantidas');
+    });
   });
 
   it('erro do servidor ao pagar aparece como alerta', async () => {

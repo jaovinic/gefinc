@@ -10,6 +10,7 @@ export type HolderType = Schemas['HolderType'];
 export type AccountIcon = Schemas['AccountIcon'];
 export type CategoryType = Schemas['CategoryType'];
 export type RecurrenceType = Schemas['RecurrenceType'];
+export type RecurrenceFrequency = Schemas['RecurrenceFrequency'];
 export type TransactionStatus = Schemas['TransactionStatus'];
 
 export type Problem = Schemas['Problem'];

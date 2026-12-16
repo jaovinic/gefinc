@@ -34,6 +34,7 @@ public class TransactionService {
   private final TransactionMapper mapper;
   private final InvoiceBalanceGuard guard;
   private final CategoryRepository categories;
+  private final CategorySwap categorySwap;
   private final IncomeSettlement incomeSettlement;
   private final Clock clock;
 
@@ -45,6 +46,7 @@ public class TransactionService {
       TransactionMapper mapper,
       InvoiceBalanceGuard guard,
       CategoryRepository categories,
+      CategorySwap categorySwap,
       IncomeSettlement incomeSettlement,
       Clock clock) {
     this.transactions = transactions;
@@ -54,6 +56,7 @@ public class TransactionService {
     this.mapper = mapper;
     this.guard = guard;
     this.categories = categories;
+    this.categorySwap = categorySwap;
     this.incomeSettlement = incomeSettlement;
     this.clock = clock;
   }
@@ -102,13 +105,16 @@ public class TransactionService {
     Transaction tx = load(userId, id);
     boolean hasFinancialChange = patch.amount() != null || patch.dueDate() != null;
     boolean hasDescription = patch.description() != null;
-    boolean card = hasFinancialChange && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
+    boolean hasCategory = patch.categoryId() != null;
+    boolean card =
+        (hasFinancialChange || hasCategory)
+            && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
-    if (!hasFinancialChange && !hasDescription) {
-      throw ApiException.validation("Informe a descrição, o valor ou o vencimento.");
+    if (!hasFinancialChange && !hasDescription && !hasCategory) {
+      throw ApiException.validation("Informe a descrição, o valor, o vencimento ou a categoria.");
     }
     if (hasFinancialChange && tx.isPaid() && !autoIncome) {
       throw new ApiException(
@@ -123,6 +129,13 @@ public class TransactionService {
             .withFieldError("description", "Informe a descrição.");
       }
     }
+    if (hasCategory) {
+      categorySwap.require(userId, tx.getCategoryId(), patch.categoryId());
+    }
+    boolean categoryChanged = hasCategory && patch.categoryId() != tx.getCategoryId();
+    // A trava do grupo (depois da conta) protege a sincronização da categoria dele.
+    TransactionGroup group =
+        categoryChanged ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow() : group(tx);
     boolean dueDateChanged = patch.dueDate() != null && !patch.dueDate().equals(tx.getDueDate());
     if (dueDateChanged) {
       if (card) {
@@ -143,23 +156,47 @@ public class TransactionService {
         tx.markPaid(tx.getDueDate());
       }
     }
-    TransactionGroup group = group(tx);
-    if (newDescription != null) {
-      group.setDescription(newDescription);
-      groups.saveAndFlush(group);
+    if (categoryChanged) {
+      tx.setCategoryId(patch.categoryId());
     }
-    if (hasFinancialChange) {
-      try {
-        transactions.saveAndFlush(tx);
-      } catch (DataIntegrityViolationException e) {
-        throw new ApiException(
-            ErrorCode.CONFLICT, "Já existe uma ocorrência deste lançamento no mês escolhido.");
-      }
-      if (card) {
+    if (hasFinancialChange || categoryChanged) {
+      flush(tx, dueDateChanged);
+      if (card && hasFinancialChange) {
         guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
       }
     }
+    // Fora do fixo, o grupo não fica preso a uma categoria que nenhuma ocorrência usa.
+    boolean groupAbandoned =
+        categoryChanged
+            && group.getRecurrenceType() != RecurrenceType.FIXED
+            && !transactions.existsByGroupIdAndUserIdAndCategoryId(
+                group.getId(), userId, group.getCategoryId());
+    if (groupAbandoned) {
+      group.setCategoryId(patch.categoryId());
+    }
+    if (newDescription != null) {
+      group.setDescription(newDescription);
+    }
+    if (groupAbandoned || newDescription != null) {
+      groups.saveAndFlush(group);
+    }
     return mapper.toResponse(tx, group);
+  }
+
+  private void flush(Transaction tx, boolean dueDateChanged) {
+    try {
+      transactions.saveAndFlush(tx);
+      if (dueDateChanged) {
+        transactions.checkMonthSlotNow();
+      }
+    } catch (DataIntegrityViolationException e) {
+      // A categoria pode ter sido excluída entre a validação e a gravação.
+      if (String.valueOf(e.getMostSpecificCause().getMessage()).contains("fk_tx_category")) {
+        throw ApiException.notFound("Categoria não encontrada.");
+      }
+      throw new ApiException(
+          ErrorCode.CONFLICT, "Já existe uma ocorrência deste lançamento no mês escolhido.");
+    }
   }
 
   @Transactional

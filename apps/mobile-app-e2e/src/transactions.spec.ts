@@ -106,7 +106,7 @@ test.describe('lançamentos completos no celular', () => {
     await openTab(page, 'Lançamentos');
 
     const form = await openNewTransaction(page);
-    await chooseOption(page, form, 'Tipo', 'Fixo mensal');
+    await chooseOption(page, form, 'Tipo', 'Fixo');
     await form.getByLabel('Descrição ou loja').fill('Internet');
     await chooseAccount(page, form, 'Itaú');
     await chooseOption(page, form, 'Categoria', 'Serviços');
@@ -132,6 +132,91 @@ test.describe('lançamentos completos no celular', () => {
     await chooseAction(page, 'Internet', 'Encerrar aqui');
     await expect(page.getByRole('alertdialog')).toContainText('As ocorrências pendentes depois deste mês serão removidas');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Encerrar lançamento' }).click();
+    await page.getByRole('button', { name: 'Próximo mês' }).click();
+    await expect(page.getByText('Nenhum lançamento neste mês')).toBeVisible();
+  });
+
+  test('fixo: troca a categoria só nesta ocorrência ou nesta e nas próximas', async ({ page, request }) => {
+    // muitas idas ao painel de edição: passa do tempo padrão com as demais suítes rodando em paralelo
+    test.slow();
+    const { user } = await seed(request);
+    await signIn(page, user.email);
+    await openTab(page, 'Lançamentos');
+
+    const form = await openNewTransaction(page);
+    await chooseOption(page, form, 'Tipo', 'Fixo');
+    await form.getByLabel('Descrição ou loja').fill('Internet');
+    await chooseAccount(page, form, 'Itaú');
+    await chooseOption(page, form, 'Categoria', 'Serviços');
+    await form.getByLabel('Valor').fill('9990');
+    await fillDate(form.getByLabel('Data da compra'), todayIso());
+    await fillDate(form.getByLabel(/vencimento/i), todayIso());
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(card(page, 'Internet')).toContainText('Fixo');
+
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    const category = dialog.getByTestId('edit-category');
+    const nextMonth = page.getByRole('button', { name: 'Próximo mês' });
+    const previousMonth = page.getByRole('button', { name: 'Mês anterior' });
+
+    async function changeCategory(name: string, scope: 'Só esta ocorrência' | 'Esta e as próximas') {
+      await chooseAction(page, 'Internet', 'Editar');
+      await chooseOption(page, dialog, 'Categoria', name);
+      await expect(dialog.getByRole('radio', { name: 'Só esta ocorrência' })).toBeChecked();
+      await dialog.getByRole('radio', { name: scope }).check();
+      await dialog.getByRole('button', { name: 'Salvar' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(card(page, 'Internet')).toBeVisible();
+    }
+
+    async function expectCategory(name: string) {
+      await chooseAction(page, 'Internet', 'Editar');
+      await expect(category).toContainText(name);
+      await dialog.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+
+    await changeCategory('Lazer', 'Só esta ocorrência');
+    await expectCategory('Lazer');
+    await nextMonth.click();
+    await expectCategory('Serviços');
+
+    await changeCategory('Moradia', 'Esta e as próximas');
+    await expectCategory('Moradia');
+    await nextMonth.click();
+    await expectCategory('Moradia');
+    await previousMonth.click();
+    await previousMonth.click();
+    await expectCategory('Lazer');
+  });
+
+  test('fixo semanal: repete dentro do mês e encerrar mantém o restante do mês', async ({ page, request }) => {
+    const { user } = await seed(request);
+    await signIn(page, user.email);
+    await openTab(page, 'Lançamentos');
+
+    const form = await openNewTransaction(page);
+    await chooseOption(page, form, 'Tipo', 'Fixo');
+    await chooseOption(page, form, 'Repetição', 'Semanal');
+    await form.getByLabel('Descrição ou loja').fill('Diarista');
+    await chooseAccount(page, form, 'Itaú');
+    await chooseOption(page, form, 'Categoria', 'Serviços');
+    await form.getByLabel('Valor').fill('15000');
+    await fillDate(form.getByLabel('Data da compra'), todayIso());
+    await fillDate(form.getByLabel(/vencimento/i), todayIso());
+    await form.getByRole('button', { name: 'Salvar' }).click();
+    await expect(page.getByRole('dialog', { name: 'Novo lançamento' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Próximo mês' }).click();
+    const cards = card(page, 'Diarista');
+    await expect(cards.nth(3)).toBeVisible();
+    const inMonth = await cards.count();
+
+    await cards.last().getByRole('button', { name: 'Ações para Diarista' }).click();
+    await page.getByRole('menuitem', { name: 'Encerrar aqui', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('As ocorrências até o fim do mês são mantidas');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Encerrar lançamento' }).click();
+    await expect(cards).toHaveCount(inMonth);
     await page.getByRole('button', { name: 'Próximo mês' }).click();
     await expect(page.getByText('Nenhum lançamento neste mês')).toBeVisible();
   });

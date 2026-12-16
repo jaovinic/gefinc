@@ -60,6 +60,14 @@ public class TransactionGroup {
   @Column(name = "end_month")
   private LocalDate endMonth;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "recurrence_frequency", nullable = false, updatable = false)
+  private RecurrenceFrequency recurrenceFrequency = RecurrenceFrequency.MONTHLY;
+
+  /** Lançamento fixo excluído que manteve ocorrências pagas: nada mais é gerado. */
+  @Column(name = "generation_closed", nullable = false)
+  private boolean generationClosed;
+
   @Version private long version;
 
   @Column(name = "created_at", nullable = false, updatable = false)
@@ -77,7 +85,9 @@ public class TransactionGroup {
       long categoryId,
       LocalDate purchaseDate,
       LocalDate firstDueDate,
+      RecurrenceFrequency recurrenceFrequency,
       Instant createdAt) {
+    this.recurrenceFrequency = recurrenceFrequency;
     this.userId = userId;
     this.description = description;
     this.recurrenceType = recurrenceType;
@@ -134,8 +144,20 @@ public class TransactionGroup {
     return endMonth;
   }
 
+  public RecurrenceFrequency getRecurrenceFrequency() {
+    return recurrenceFrequency;
+  }
+
+  public boolean isGenerationClosed() {
+    return generationClosed;
+  }
+
   public long getVersion() {
     return version;
+  }
+
+  public void closeGeneration() {
+    this.generationClosed = true;
   }
 
   public void setDescription(String description) {

@@ -15,6 +15,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
   List<Transaction> findByGroupIdAndUserIdOrderByInstallmentNumber(long groupId, long userId);
 
+  boolean existsByGroupIdAndUserIdAndCategoryId(long groupId, long userId, long categoryId);
+
+  /**
+   * A unicidade do mês é adiada até o commit; antecipa a checagem para o conflito ser tratado aqui.
+   */
+  @Modifying
+  @Query(value = "SET CONSTRAINTS uq_tx_group_month_slot IMMEDIATE", nativeQuery = true)
+  void checkMonthSlotNow();
+
   @Query(
       "select coalesce(max(t.installmentNumber), 0) from Transaction t where t.groupId = :groupId")
   int maxInstallment(@Param("groupId") long groupId);

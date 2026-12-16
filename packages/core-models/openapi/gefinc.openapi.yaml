@@ -1744,8 +1744,11 @@ paths:
         `firstDueDate` é obrigatório (`422` se ausente). Conta inativa responde `422` (`ACCOUNT_INACTIVE`).
         - `VARIABLE`: 1 ocorrência.
         - `INSTALLMENT`: N parcelas, uma por mês. Soma = `totalAmount` (resto na primeira parcela).
-        - `FIXED`: ocorrências mensais para os próximos 12 meses; no cartão, cada mês é tratado
-          como compra no dia de `purchaseDate` daquele mês (limitado ao último dia do mês).
+        - `FIXED`: ocorrências na repetição de `recurrenceFrequency` (padrão mensal), sempre a partir da
+          primeira data (dias 29 a 31 usam o último dia dos meses curtos, sem acumular), até o mês corrente
+          mais 11, com ao menos uma em mês futuro. No cartão, cada ocorrência é uma compra na data da
+          repetição de `purchaseDate` e o vencimento vem da fatura. Uma primeira data que exigiria mais de
+          1200 ocorrências responde `422` (`firstDueDate`, ou `purchaseDate` no cartão).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1840,7 +1843,12 @@ paths:
       - $ref: '#/components/parameters/GroupId'
     post:
       tags: [Transaction Groups]
-      summary: Altera o valor de um lançamento fixo a partir de um mês (FR-020)
+      summary: Altera valor e/ou categoria das ocorrências a partir de um mês (FR-020, FR-712)
+      description: |
+        Alcança só as ocorrências não pagas, numa única transação. Informe `amount`, `categoryId` ou
+        os dois (`422` sem nenhum). `amount` só em lançamento fixo; `categoryId` vale em fixo e
+        parcelado (avulso responde `422`). No fixo, a categoria passa também ao grupo, mesmo sem
+        pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1849,19 +1857,30 @@ paths:
           application/json:
             schema:
               type: object
-              required: [fromMonth, amount]
+              required: [fromMonth]
               properties:
                 fromMonth: { $ref: '#/components/schemas/Month' }
                 amount: { $ref: '#/components/schemas/Money' }
+                categoryId:
+                  type: integer
+                  format: int64
+                  description: Nova categoria, do mesmo tipo (receita ou despesa) da atual.
+                fromInstallmentNumber:
+                  type: integer
+                  minimum: 1
+                  description: >-
+                    Altera as pendentes a partir desta ocorrência (`installmentNumber`) e prevalece sobre
+                    `fromMonth`. Deve estar dentro das ocorrências já geradas (`422`).
       responses:
         '200':
-          description: Ocorrências pendentes a partir do mês foram atualizadas
+          description: Ocorrências pendentes a partir do mês (ou da ocorrência) foram atualizadas
           headers:
             Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TransactionGroupDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
   /transaction-groups/{groupId}/end:
@@ -1974,7 +1993,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Transactions]
-      summary: Edita descrição, valor ou vencimento de uma ocorrência (FR-025)
+      summary: Edita descrição, valor, vencimento ou categoria de uma ocorrência (FR-025, FR-710)
       description: |
         `description` atualiza a descrição do grupo (refletida em todas as ocorrências do grupo) e
         pode ser alterada inclusive em ocorrências já pagas quando não há alteração financeira.
@@ -1982,6 +2001,11 @@ paths:
         (fora do cartão): também na já recebida. O status só é reavaliado quando o `dueDate` muda:
         novo `dueDate` hoje ou anterior fica `PAID` (com `paymentDate` = novo `dueDate`) e `dueDate`
         futuro fica `PENDING`. Editar só o valor ou a descrição não altera `status` nem `paymentDate`.
+
+        `categoryId` vale em qualquer status (não é mudança financeira) e altera só esta ocorrência;
+        a categoria precisa ser do mesmo tipo (`422` em `categoryId`) e do usuário (`404`). Fora do
+        lançamento fixo, quando nenhuma ocorrência usa mais a categoria do grupo, ele assume a nova.
+        Vencimento que leve ocorrência mensal a um mês já ocupado responde `409`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2637,6 +2661,10 @@ components:
     RecurrenceType:
       type: string
       enum: [FIXED, VARIABLE, INSTALLMENT]
+    RecurrenceFrequency:
+      type: string
+      enum: [WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY, SEMIANNUAL, ANNUAL]
+      description: De quanto em quanto tempo um lançamento fixo se repete (`BIWEEKLY` = a cada 14 dias)
     TransactionStatus:
       type: string
       enum: [PENDING, PAID]
@@ -3681,6 +3709,12 @@ components:
             com 1 parcela) em conta `CHECKING` ou `CASH`, com vencimento de hoje ou anterior. Em cartão de
             crédito, crediário, receita, `FIXED`, `INSTALLMENT` com 2+ parcelas ou vencimento futuro, `true`
             responde `422` com erro no campo `payNow` e nada é gravado. Omitido equivale a `false`.
+        recurrenceFrequency:
+          allOf:
+            - $ref: '#/components/schemas/RecurrenceFrequency'
+          description: >-
+            Repetição do lançamento `FIXED`; omitido equivale a `MONTHLY`. Nos demais tipos, um valor
+            diferente de `MONTHLY` responde `422` com erro no campo `recurrenceFrequency`.
     TransactionGroupUpdate:
       type: object
       required: [description, categoryId, version]
@@ -3701,6 +3735,10 @@ components:
         categoryId: { type: integer, format: int64 }
         purchaseDate: { type: string, format: date }
         endMonth: { $ref: '#/components/schemas/Month' }
+        recurrenceFrequency:
+          allOf:
+            - $ref: '#/components/schemas/RecurrenceFrequency'
+          description: Presente só em lançamento `FIXED`
         version: { type: integer, format: int64 }
         transactions:
           type: array
@@ -3724,6 +3762,10 @@ components:
         categoryId: { type: integer, format: int64 }
         description: { type: string }
         recurrenceType: { $ref: '#/components/schemas/RecurrenceType' }
+        recurrenceFrequency:
+          allOf:
+            - $ref: '#/components/schemas/RecurrenceFrequency'
+          description: Presente só em lançamento `FIXED`
         installmentNumber: { type: integer }
         totalInstallments: { type: integer }
         amount: { $ref: '#/components/schemas/Money' }
@@ -3754,6 +3796,7 @@ components:
         description: { type: string, minLength: 1, maxLength: 120 }
         amount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date }
+        categoryId: { type: integer, format: int64 }
         version: { type: integer, format: int64 }
     TransactionPage:
       type: object

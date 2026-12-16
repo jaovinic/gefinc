@@ -131,4 +131,30 @@ class GroupImpactAndDeleteIT extends IntegrationTestBase {
                 "SELECT count(*) FROM transactions WHERE group_id = ?", Integer.class, id))
         .isEqualTo(1);
   }
+
+  @Test
+  void fixoSemanalExcluidoNaoRecriaAsPendentesDoMesDaUltimaPaga() throws Exception {
+    Map<String, Object> body =
+        api.fixedBody("Diarista", "100.00", checking, shopping, "2026-11-05", "2026-11-05");
+    body.put("recurrenceFrequency", "WEEKLY");
+    JsonNode fixed = api.createGroup(ana, body);
+    long id = fixed.get("id").asLong();
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transactions/" + fixed.get("transactions").get(1).get("id").asLong() + "/pay",
+            Map.of("paymentDate", "2026-11-10"))
+        .andExpect(status().isOk());
+
+    api.call(ana, HttpMethod.DELETE, "/transaction-groups/" + id + "?confirm=true", null)
+        .andExpect(status().isNoContent());
+    job.topUp();
+    clock.advance(Duration.ofDays(90));
+    job.topUp();
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM transactions WHERE group_id = ?", Integer.class, id))
+        .isEqualTo(1);
+  }
 }

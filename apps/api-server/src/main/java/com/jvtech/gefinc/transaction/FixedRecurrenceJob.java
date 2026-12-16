@@ -6,9 +6,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Rotina diária que completa a janela de 12 meses das ocorrências dos lançamentos fixos. É
- * idempotente (a unicidade por grupo e mês impede duplicatas) e ignora grupos encerrados e contas
- * inativas.
+ * Rotina diária que completa a janela de ocorrências dos lançamentos fixos. É idempotente (a
+ * unicidade por grupo e número da ocorrência impede duplicatas), ignora grupos encerrados e contas
+ * inativas e trata cada grupo numa transação própria.
  */
 @Component
 public class FixedRecurrenceJob {

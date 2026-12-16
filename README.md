@@ -107,8 +107,9 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
 - **Transferências entre contas:** movimentações entre contas bancárias/dinheiro com histórico próprio e reflexo imediato nos saldos sem distorcer receitas/despesas.
 
 ### 🧾 Lançamentos, Faturas & Fluxo de Caixa
-- **Receitas e despesas:** avulsas/variáveis, fixas recorrentes mensais e parceladas com geração automática das parcelas futuras.
+- **Receitas e despesas:** avulsas/variáveis, fixas (semanais, quinzenais, mensais, trimestrais, semestrais ou anuais, com reajuste desta ocorrência em diante) e parceladas com geração automática das parcelas futuras. A categoria pode ser trocada na tela de lançamentos, só na ocorrência ou nela e nas próximas.
 - **Faturas e projeção:** consulta consolidada por cartão, pagamento parcial ou quitação integral da fatura (sem dupla contagem dos itens quitados) e projeção de faturas futuras.
+- **Implantação:** faça backup do banco antes e suba a API **antes** de os clientes serem publicados: o Cloudflare Pages publica web e mobile a partir da `main` automaticamente e a API sobe manualmente, então suba a API antes do merge ou pause o Pages ([guia](docs/deploy-self-hosted-cloudflare-tunnel.md)). Cliente novo com API antiga tem os campos novos ignorados ("Anual" cria um fixo mensal; trocar a categoria só de uma ocorrência responde sucesso sem mudar nada). Depois da migração `V30`, voltar a versão da API exige restaurar o backup: a API antiga não atualiza `month_slot` (mudar o mês de uma ocorrência viola `ck_tx_month_slot`), trata fixo anual como mensal e grava linhas novas sem a unicidade mensal.
 - **Painel do mês (Dashboard):** saldo geral até hoje, indicadores mensais (**A pagar**, **Pago**, **Atrasado**, **A receber**), **Gastos por categoria** (gráfico de rosca), **Distribuição por cartão** e **Distribuição por crediário**.
 - **Fluxo de caixa:** visão projetada de entradas, saídas e saldo residual mês a mês.
 

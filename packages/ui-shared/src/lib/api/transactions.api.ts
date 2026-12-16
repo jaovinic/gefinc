@@ -106,10 +106,19 @@ export class TransactionsApi {
       .pipe(map((response) => response.status === 202));
   }
 
-  changeAmount(id: number, fromMonth: Month, amount: Money): Observable<TransactionGroupDetail> {
+  /** `fromInstallmentNumber`, se informado, prevalece sobre o mês. Informe `amount`, `categoryId` ou os dois. */
+  changeAmount(
+    id: number,
+    fromMonth: Month,
+    amount: Money | undefined,
+    fromInstallmentNumber?: number,
+    categoryId?: number,
+  ): Observable<TransactionGroupDetail> {
     return this.http.post<TransactionGroupDetail>(`${this.base}/transaction-groups/${id}/amount-changes`, {
       fromMonth,
-      amount,
+      ...(amount !== undefined ? { amount } : {}),
+      ...(fromInstallmentNumber !== undefined ? { fromInstallmentNumber } : {}),
+      ...(categoryId !== undefined ? { categoryId } : {}),
     });
   }
 

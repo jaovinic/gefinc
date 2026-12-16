@@ -3,13 +3,14 @@ import type {
   Category,
   CategoryType,
   HolderType,
+  RecurrenceFrequency,
   RecurrenceType,
   Transaction,
   TransactionPage,
   TransactionStatus,
 } from '@gefinc/core-models';
 import { holdsBalance } from '@gefinc/ui-shared';
-import { fixedOccurrenceDueDate, invoiceDueDate, monthlyDueDate, scheduleInstallments } from '@gefinc/utils';
+import { invoiceDueDate, monthlyDueDate, recurrenceDueDate, scheduleInstallments } from '@gefinc/utils';
 import type { PendingOp } from './pending-queue';
 
 export interface OverlayContext {
@@ -46,6 +47,8 @@ interface GroupBody {
   firstDueDate?: string;
   /** "Dar baixa hoje" na criação: despesa avulsa fora de cartão, com vencimento até hoje. */
   payNow?: boolean;
+  /** Só no fixo; ausente (operação antiga) é mensal. */
+  recurrenceFrequency?: RecurrenceFrequency;
 }
 
 interface Row {
@@ -54,6 +57,9 @@ interface Row {
   amount: string;
   dueDate: string;
 }
+
+/** Ocorrências que o servidor aceita gerar de uma vez num lançamento fixo. */
+const MAX_FIXED_ROWS = 1200;
 
 /** Linhas criadas só no aparelho têm identificador negativo até o servidor confirmar. */
 export function isPendingRow(tx: Transaction): boolean {
@@ -128,6 +134,8 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
           }
         }
       }
+      // A categoria vale só para esta ocorrência, e é sempre do mesmo tipo (receita ou despesa).
+      item.categoryId = editBody.categoryId ?? item.categoryId;
       if (editTransaction(item, editBody, ctx)) {
         rescheduled.add(item.id);
       }
@@ -153,6 +161,10 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
   if (rescheduled.size > 0) {
     items = items.filter((t) => !rescheduled.has(t.id) || inWindow(t.dueDate, query));
     items.sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : b.id - a.id));
+  }
+  // Quem trocou de categoria deixa de combinar com o filtro de categoria da tela.
+  if (query.categoryId) {
+    items = items.filter((t) => t.categoryId === query.categoryId);
   }
   // Itens que mudaram de status deixam de combinar com o filtro de status da tela.
   if (query.status) {
@@ -183,12 +195,14 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
       // "dar baixa hoje" nasce paga na data do vencimento.
       const settled = (income && row.dueDate <= ctx.today) || paidOnCreate(body, row, income, ctx);
       const tx = {
-        id: -(sequence * 1000 + row.number),
+        // Faixa maior que o teto de ocorrências por grupo: identificadores nunca se repetem.
+        id: -(sequence * 10_000 + row.number),
         groupId: -sequence,
         accountId: body.accountId,
         categoryId: body.categoryId,
         description: body.description,
         recurrenceType: body.recurrenceType,
+        ...(body.recurrenceType === 'FIXED' ? { recurrenceFrequency: body.recurrenceFrequency ?? 'MONTHLY' } : {}),
         installmentNumber: row.number,
         totalInstallments: row.total,
         amount: row.amount,
@@ -327,20 +341,24 @@ function rowsFor(body: GroupBody, ctx: OverlayContext): Row[] {
     }
   }
   if (body.recurrenceType === 'FIXED') {
+    const frequency = body.recurrenceFrequency ?? 'MONTHLY';
+    const dueDateOf = (index: number): string =>
+      card
+        ? invoiceDueDate(recurrenceDueDate(body.purchaseDate, frequency, index), closingDay as number, dueDay as number)
+        : recurrenceDueDate(body.firstDueDate ?? body.purchaseDate, frequency, index);
+    // Mesmo horizonte do servidor: mês corrente mais 11, com ao menos uma ocorrência em mês futuro.
+    const current = ctx.today.slice(0, 7);
+    const horizon = monthlyDueDate(ctx.today, 11, 1).slice(0, 7);
     const rows: Row[] = [];
-    for (let i = 0; i < 12; i++) {
-      let dueDate: string;
-      if (card) {
-        const base = new Date(`${body.purchaseDate}T00:00:00`);
-        const target = new Date(base.getFullYear(), base.getMonth() + i, 1);
-        dueDate = fixedOccurrenceDueDate(body.purchaseDate, target.getFullYear(), target.getMonth() + 1, closingDay as number, dueDay as number);
-      } else {
-        const first = body.firstDueDate ?? body.purchaseDate;
-        dueDate = monthlyDueDate(first, i, Number(first.slice(8, 10)));
+    for (let i = 0; i <= MAX_FIXED_ROWS; i++) {
+      const dueDate = dueDateOf(i);
+      if (i > 0 && dueDate.slice(0, 7) > horizon && dueDateOf(i - 1).slice(0, 7) > current) {
+        return rows;
       }
-      rows.push({ number: 1, total: 1, amount: body.totalAmount, dueDate });
+      rows.push({ number: i + 1, total: 1, amount: body.totalAmount, dueDate });
     }
-    return rows;
+    // Acima do teto o servidor recusa: nada é fabricado.
+    return [];
   }
   const dueDate = card ? invoiceDueDate(body.purchaseDate, closingDay as number, dueDay as number) : (body.firstDueDate ?? body.purchaseDate);
   return [{ number: 1, total: 1, amount: body.totalAmount, dueDate }];

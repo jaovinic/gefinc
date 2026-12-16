@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fixedOccurrenceDueDate, invoiceDueDate } from './due-date';
+import { fixedOccurrenceDueDate, invoiceDueDate, recurrenceDueDate, type Frequency } from './due-date';
 
 interface DueDateVector {
   name: string;
@@ -44,5 +44,29 @@ describe('validação de entrada', () => {
     expect(() => invoiceDueDate('2026-13-01', 10, 17)).toThrow();
     expect(() => invoiceDueDate('2026-11-05', 0, 17)).toThrow();
     expect(() => invoiceDueDate('2026-11-05', 10, 32)).toThrow();
+  });
+});
+
+interface RecurrenceVectors {
+  dates: { name: string; anchor: string; frequency: Frequency; index: number; expected: string }[];
+  card: { name: string; purchaseDate: string; frequency: Frequency; index: number; closingDay: number; dueDay: number; expected: string }[];
+}
+
+const recurrence = JSON.parse(
+  readFileSync(resolve(__dirname, '../../../core-models/fixtures/recurrence.json'), 'utf-8'),
+) as RecurrenceVectors;
+
+describe('recurrenceDueDate (vetores compartilhados com o backend)', () => {
+  it('há vetores suficientes', () => {
+    expect(recurrence.dates.length).toBeGreaterThanOrEqual(13);
+    expect(recurrence.card.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(recurrence.dates)('$name', ({ anchor, frequency, index, expected }) => {
+    expect(recurrenceDueDate(anchor, frequency, index)).toBe(expected);
+  });
+
+  it.each(recurrence.card)('$name', ({ purchaseDate, frequency, index, closingDay, dueDay, expected }) => {
+    expect(invoiceDueDate(recurrenceDueDate(purchaseDate, frequency, index), closingDay, dueDay)).toBe(expected);
   });
 });

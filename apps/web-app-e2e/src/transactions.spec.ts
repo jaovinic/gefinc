@@ -3,12 +3,15 @@ import { createAccount, register, todayIso, uniqueEmail, chooseAccount, chooseOp
 
 async function newTransaction(
   page: Page,
-  fields: { description: string; account: string; category: string; cents: string; recurrence?: string; due: string; installments?: string },
+  fields: { description: string; account: string; category: string; cents: string; recurrence?: string; frequency?: string; due: string; installments?: string },
 ) {
   await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
   const form = page.locator('gef-group-form');
   if (fields.recurrence) {
-    await chooseOption(page, form, 'Tipo', { FIXED: 'Fixo mensal', INSTALLMENT: 'Parcelado', VARIABLE: 'Avulso' }[fields.recurrence]);
+    await chooseOption(page, form, 'Tipo', { FIXED: 'Fixo', INSTALLMENT: 'Parcelado', VARIABLE: 'Avulso' }[fields.recurrence]);
+  }
+  if (fields.frequency) {
+    await chooseOption(page, form, 'Repetição', fields.frequency);
   }
   await form.getByLabel('Descrição ou loja').fill(fields.description);
   await chooseAccount(page, form, fields.account);
@@ -119,6 +122,85 @@ test.describe('receitas e despesas', () => {
     await chooseAction(page, 'Internet', 'Encerrar aqui');
     await expect(page.getByRole('alertdialog')).toContainText('As ocorrências pendentes depois deste mês serão removidas');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Encerrar lançamento' }).click();
+    await page.getByRole('button', { name: 'Próximo mês' }).click();
+    await expect(page.getByText('Nenhum lançamento neste mês')).toBeVisible();
+  });
+
+  test('fixo semanal: repete dentro do mês e reajusta desta ocorrência em diante', async ({ page }) => {
+    await register(page, uniqueEmail());
+    await createAccount(page, 'Itaú', 'CHECKING');
+    await page.getByRole('link', { name: 'Lançamentos' }).click();
+
+    await newTransaction(page, { description: 'Feira', account: 'Itaú', category: 'Alimentação', cents: '5000', recurrence: 'FIXED', frequency: 'Semanal', due: todayIso() });
+    await page.getByRole('button', { name: 'Próximo mês' }).click();
+    // lista do vencimento mais recente ao mais antigo; todo mês tem ao menos quatro semanas
+    const rows = page.getByRole('row', { name: /Feira/ });
+    await expect(rows.nth(3)).toBeVisible();
+
+    await rows.nth(1).getByRole('button', { name: 'Ações para Feira' }).click();
+    await page.getByRole('menuitem', { name: 'Editar', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    await dialog.getByLabel('Valor').fill('6000');
+    await expect(dialog.getByRole('radio', { name: 'Só esta ocorrência' })).toBeChecked();
+    await dialog.getByRole('radio', { name: 'Esta e as próximas' }).check();
+    await expect(dialog).toContainText('Sobrescreve ajustes pontuais');
+    await dialog.getByRole('button', { name: 'Salvar' }).click();
+
+    await expect(rows.nth(0)).toContainText('R$ 60,00');
+    await expect(rows.nth(1)).toContainText('R$ 60,00');
+    await expect(rows.nth(2)).toContainText('R$ 50,00');
+  });
+
+  test('fixo: troca a categoria só nesta ocorrência ou nesta e nas próximas', async ({ page }) => {
+    await register(page, uniqueEmail());
+    await createAccount(page, 'Itaú', 'CHECKING');
+    await page.getByRole('link', { name: 'Lançamentos' }).click();
+
+    await newTransaction(page, { description: 'Internet', account: 'Itaú', category: 'Serviços', cents: '9990', recurrence: 'FIXED', due: todayIso() });
+    const row = page.getByRole('row', { name: /Internet/ });
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    const category = dialog.getByTestId('edit-category');
+    const nextMonth = page.getByRole('button', { name: 'Próximo mês' });
+    const previousMonth = page.getByRole('button', { name: 'Mês anterior' });
+
+    async function changeCategory(name: string, scope: 'Só esta ocorrência' | 'Esta e as próximas') {
+      await chooseAction(page, 'Internet', 'Editar');
+      await chooseOption(page, dialog, 'Categoria', name);
+      await expect(dialog.getByRole('radio', { name: 'Só esta ocorrência' })).toBeChecked();
+      await dialog.getByRole('radio', { name: scope }).check();
+      await dialog.getByRole('button', { name: 'Salvar' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(row).toBeVisible();
+    }
+
+    async function expectCategory(name: string) {
+      await chooseAction(page, 'Internet', 'Editar');
+      await expect(category).toContainText(name);
+      await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    }
+
+    await expect(row).toBeVisible();
+    await changeCategory('Lazer', 'Só esta ocorrência');
+    await expectCategory('Lazer');
+    await nextMonth.click();
+    await expectCategory('Serviços');
+
+    await changeCategory('Moradia', 'Esta e as próximas');
+    await expectCategory('Moradia');
+    await nextMonth.click();
+    await expectCategory('Moradia');
+    await previousMonth.click();
+    await previousMonth.click();
+    await expectCategory('Lazer');
+  });
+
+  test('fixo anual: não aparece no mês seguinte', async ({ page }) => {
+    await register(page, uniqueEmail());
+    await createAccount(page, 'Itaú', 'CHECKING');
+    await page.getByRole('link', { name: 'Lançamentos' }).click();
+
+    await newTransaction(page, { description: 'IPVA', account: 'Itaú', category: 'Serviços', cents: '120000', recurrence: 'FIXED', frequency: 'Anual', due: todayIso() });
+    await expect(page.getByRole('row', { name: /IPVA/ })).toContainText('Fixo');
     await page.getByRole('button', { name: 'Próximo mês' }).click();
     await expect(page.getByText('Nenhum lançamento neste mês')).toBeVisible();
   });

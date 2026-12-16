@@ -107,6 +107,25 @@ class CashflowIT extends IntegrationTestBase {
   }
 
   @Test
+  void despesasPeriodicasCaemNosMesesCertosDaProjecao() throws Exception {
+    Map<String, Object> ipva =
+        api.fixedBody("IPVA", "1200.00", checking, food, "2026-01-20", "2026-01-20");
+    ipva.put("recurrenceFrequency", "ANNUAL");
+    api.createGroup(ana, ipva);
+    Map<String, Object> seguro =
+        api.fixedBody("Seguro", "300.00", checking, food, "2026-12-15", "2026-12-15");
+    seguro.put("recurrenceFrequency", "QUARTERLY");
+    api.createGroup(ana, seguro);
+
+    api.call(ana, HttpMethod.GET, "/cashflow?from=2026-12&months=4", null)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].expectedExpense").value("300.00"))
+        .andExpect(jsonPath("$[1].expectedExpense").value("1200.00"))
+        .andExpect(jsonPath("$[2].expectedExpense").value("0.00"))
+        .andExpect(jsonPath("$[3].expectedExpense").value("300.00"));
+  }
+
+  @Test
   void despesaMaiorQueAReceitaDaSaldoNegativo() throws Exception {
     api.createGroup(
         ana, api.variableBody("Reforma", "9000.00", checking, food, "2026-11-08", "2026-11-12"));

@@ -56,6 +56,7 @@ public class TransactionMapper {
         tx.getCategoryId(),
         group.getDescription(),
         group.getRecurrenceType(),
+        frequencyOf(group),
         tx.getInstallmentNumber(),
         group.getTotalInstallments(),
         tx.getAmount(),
@@ -87,11 +88,19 @@ public class TransactionMapper {
     }
   }
 
+  /** A repetição só existe no lançamento fixo; nos demais tipos o campo é omitido. */
+  private static RecurrenceFrequency frequencyOf(TransactionGroup group) {
+    return group.getRecurrenceType() == RecurrenceType.FIXED
+        ? group.getRecurrenceFrequency()
+        : null;
+  }
+
   public GroupDetailResponse toDetail(TransactionGroup group, List<Transaction> transactions) {
     return new GroupDetailResponse(
         group.getId(),
         group.getDescription(),
         group.getRecurrenceType(),
+        frequencyOf(group),
         group.getTotalInstallments(),
         group.getTotalAmount(),
         group.getAccountId(),

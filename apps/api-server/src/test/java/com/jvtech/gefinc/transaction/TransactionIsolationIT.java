@@ -96,6 +96,72 @@ class TransactionIsolationIT extends IntegrationTestBase {
   }
 
   @Test
+  void outroUsuarioNaoReajustaLancamentoFixoAlheio() throws Exception {
+    long fixed =
+        api.createGroup(
+                ana,
+                api.fixedBody(
+                    "Internet", "99.90", anaAccount, anaCategory, "2026-11-20", "2026-11-20"))
+            .get("id")
+            .asLong();
+
+    api.call(
+            bia,
+            HttpMethod.POST,
+            "/transaction-groups/" + fixed + "/amount-changes",
+            Map.of("fromMonth", "2026-11", "amount", "1.00", "fromInstallmentNumber", 1))
+        .andExpect(status().isNotFound());
+
+    assertThat(api.get(ana, "/transaction-groups/" + fixed).get("totalAmount").asText())
+        .isEqualTo("99.90");
+  }
+
+  @Test
+  void outroUsuarioNaoTrocaACategoriaDeLancamentoAlheio() throws Exception {
+    JsonNode fixed =
+        api.createGroup(
+            ana,
+            api.fixedBody(
+                "Internet", "99.90", anaAccount, anaCategory, "2026-11-20", "2026-11-20"));
+    long group = fixed.get("id").asLong();
+    long first = fixed.get("transactions").get(0).get("id").asLong();
+    long biaCategory = api.category(bia, "Lazer");
+
+    api.call(
+            bia,
+            HttpMethod.PATCH,
+            "/transactions/" + first,
+            Map.of("categoryId", biaCategory, "version", 0))
+        .andExpect(status().isNotFound());
+    api.call(
+            bia,
+            HttpMethod.POST,
+            "/transaction-groups/" + group + "/amount-changes",
+            Map.of("fromMonth", "2026-11", "categoryId", biaCategory))
+        .andExpect(status().isNotFound());
+    api.call(
+            ana,
+            HttpMethod.PATCH,
+            "/transactions/" + first,
+            Map.of("categoryId", biaCategory, "version", 0))
+        .andExpect(status().isNotFound());
+    api.call(
+            ana,
+            HttpMethod.POST,
+            "/transaction-groups/" + group + "/amount-changes",
+            Map.of("fromMonth", "2026-11", "categoryId", biaCategory))
+        .andExpect(status().isNotFound());
+
+    assertThat(
+            api.get(ana, "/transaction-groups/" + group)
+                .get("transactions")
+                .get(0)
+                .get("categoryId")
+                .asLong())
+        .isEqualTo(anaCategory);
+  }
+
+  @Test
   void naoCriaLancamentoComContaOuCategoriaDeOutroUsuario() throws Exception {
     long biaAccount = api.checking(bia, "Nubank");
     long biaCategory = api.category(bia, "Lazer");

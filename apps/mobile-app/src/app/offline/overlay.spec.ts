@@ -111,6 +111,53 @@ describe('applyPending (lista de lançamentos com as operações ainda não envi
     expect(applyPending(empty(), [op], ctx, { month: '2027-03' }).content[0]).toMatchObject({ recurrenceType: 'FIXED', dueDate: '2027-03-12' });
   });
 
+  describe('lançamento fixo criado sem conexão, com repetição', () => {
+    const fixed = (over: object) =>
+      create({ ...base, recurrenceType: 'FIXED', totalAmount: '50.00', firstDueDate: '2026-11-12', ...over });
+    const dates = (rows: Transaction[]) => rows.map((t) => t.dueDate).reverse();
+
+    it('semanal: várias no mesmo mês, até o horizonte do servidor, com número e identificador únicos', () => {
+      const rows = applyPending(empty(), [fixed({ recurrenceFrequency: 'WEEKLY' })], ctx, {}).content;
+
+      expect(rows).toHaveLength(51);
+      expect(dates(rows).slice(0, 4)).toEqual(['2026-11-12', '2026-11-19', '2026-11-26', '2026-12-03']);
+      expect(rows[0]).toMatchObject({ dueDate: '2027-10-28', installmentNumber: 51, totalInstallments: 1, recurrenceFrequency: 'WEEKLY' });
+      expect(new Set(rows.map((t) => t.id)).size).toBe(51);
+      expect(new Set(rows.map((t) => t.installmentNumber)).size).toBe(51);
+    });
+
+    it('cada repetição segue o calendário e garante uma ocorrência futura', () => {
+      const of = (frequency: string, firstDueDate: string) =>
+        dates(applyPending(empty(), [fixed({ recurrenceFrequency: frequency, firstDueDate })], ctx, {}).content);
+
+      expect(of('BIWEEKLY', '2026-11-12')).toHaveLength(26);
+      expect(of('QUARTERLY', '2026-11-30')).toEqual(['2026-11-30', '2027-02-28', '2027-05-30', '2027-08-30']);
+      expect(of('SEMIANNUAL', '2026-11-05')).toEqual(['2026-11-05', '2027-05-05']);
+      expect(of('ANNUAL', '2026-11-05')).toEqual(['2026-11-05', '2027-11-05']);
+      expect(of('ANNUAL', '2027-03-05')).toEqual(['2027-03-05']);
+    });
+
+    it('sem o campo é mensal, e o horizonte conta a partir de hoje', () => {
+      const rows = applyPending(empty(), [fixed({ firstDueDate: '2026-09-12' })], ctx, {}).content;
+
+      expect(rows).toHaveLength(14);
+      expect(rows[0]).toMatchObject({ dueDate: '2027-10-12', recurrenceFrequency: 'MONTHLY' });
+    });
+
+    it('semanal no cartão: o vencimento da fatura se repete e a ocorrência mais nova vem primeiro', () => {
+      const rows = applyPending(empty(), [fixed({ accountId: 2, recurrenceFrequency: 'WEEKLY', purchaseDate: '2026-11-12', firstDueDate: undefined })], ctx, {
+        month: '2026-12',
+      }).content;
+
+      expect(rows.map((t) => t.dueDate)).toEqual(Array(5).fill('2026-12-17'));
+      expect(rows.map((t) => t.installmentNumber)).toEqual([5, 4, 3, 2, 1]);
+    });
+
+    it('não fabrica linhas quando a data é antiga demais para o servidor aceitar', () => {
+      expect(applyPending(empty(), [fixed({ recurrenceFrequency: 'WEEKLY', firstDueDate: '1990-01-01' })], ctx, {}).content).toHaveLength(0);
+    });
+  });
+
   it('marca como atrasado o que já venceu', () => {
     const op = create({ ...base, recurrenceType: 'VARIABLE', totalAmount: '10.00', firstDueDate: '2026-11-05' });
 
@@ -519,5 +566,22 @@ describe('applyPending - dar baixa hoje na criação (payNow)', () => {
     const created = create({ ...base, description: 'Supermercado Local', recurrenceType: 'VARIABLE', totalAmount: '50.00', firstDueDate: '2026-11-12' });
     expect(applyPending(empty(), [created], ctx, { month: '2026-11', q: 'MERCADO' }).content).toHaveLength(1);
     expect(applyPending(empty(), [created], ctx, { month: '2026-11', q: 'padaria' }).content).toHaveLength(0);
+  });
+
+  it('trocar a categoria via EDIT_TX vale só para a ocorrência, marcada como pendente', () => {
+    const page = pageOf(
+      item({ id: 5, groupId: 50, recurrenceType: 'FIXED', dueDate: '2026-11-10' }),
+      item({ id: 6, groupId: 50, recurrenceType: 'FIXED', dueDate: '2026-12-10' }),
+    );
+    const edited = applyPending(page, [editTx(5, { categoryId: 11 })], ctx, {});
+    expect(edited.content.map((t) => [t.id, t.categoryId])).toEqual([[5, 11], [6, 10]]);
+    expect(edited.content.map((t) => isPendingChange(t))).toEqual([true, false]);
+  });
+
+  it('o item que troca de categoria sai da lista filtrada pela anterior', () => {
+    const page = pageOf(item({ id: 5 }), item({ id: 6, groupId: 51 }));
+    const edited = applyPending(page, [editTx(5, { categoryId: 11 })], ctx, { categoryId: 10 });
+    expect(edited.content.map((t) => t.id)).toEqual([6]);
+    expect(edited.totalElements).toBe(1);
   });
 });
