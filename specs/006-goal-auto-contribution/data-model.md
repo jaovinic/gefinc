@@ -102,8 +102,10 @@ preexistente) verificam só o item 1 e não mexem em conta.
 | `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 A conta precisa ser bancária ou dinheiro (`Account.holdsBalance`) e ativa: validada no `PUT` e revalidada em cada execução.
-Índice parcial `(start_date) WHERE active AND account_id IS NOT NULL` para o job. Removida fisicamente ao remover o automático ou ao
-excluir a meta.
+A exceção é o `PUT` com `active=false` que mantém a conta já gravada, aceito com ela inativa (pausar).
+Índice parcial `ix_gs_due (start_date) WHERE active AND account_id IS NOT NULL` para o job e índice por dono
+`ix_gs_user_account (user_id, account_id)` (princípio V; serve também ao `SET NULL` da conta). Removida fisicamente ao remover o
+automático ou ao excluir a meta.
 
 ### Situação (derivada, não gravada)
 
@@ -114,7 +116,7 @@ excluir a meta.
 | `PAUSED` | `active = false` |
 | `ACTIVE` | demais |
 
-Reativar a conta devolve a situação a `ACTIVE` sem nenhuma escrita.
+Reativar a conta devolve a situação a `ACTIVE`, ou a `PAUSED` se o automático foi pausado, sem nenhuma escrita.
 
 ### Ocorrências (função pura de `start_date`, `frequency` e data `d >= start_date`)
 
@@ -133,10 +135,20 @@ Reativar a conta devolve a situação a `ACTIVE` sem nenhuma escrita.
 | `result` | `VARCHAR(24) NOT NULL` | `CHECK IN ('EXECUTED','INSUFFICIENT_BALANCE')` |
 | `contribution_id` | `BIGINT` anulável | `(contribution_id, user_id) → goal_contributions (id, user_id) ON DELETE SET NULL (contribution_id)` |
 | `updated_at` | `TIMESTAMPTZ NOT NULL` | |
+| `dismissed_at` | `TIMESTAMPTZ` anulável | descarte do aviso do dia pulado; só o descarte escreve (o job não o sobrescreve) |
+
+Índices por dono: `ix_gsr_user_goal_date (user_id, goal_id, occurrence_date)` e `ix_gsr_user_contribution (user_id,
+contribution_id) WHERE contribution_id IS NOT NULL` (princípio V; o segundo serve ao `SET NULL` da movimentação).
 
 **PK `(goal_id, occurrence_date)`.** A FK aponta para a meta, não para a agenda: remover e recriar o automático no mesmo dia não
 permite novo débito. `INSUFFICIENT_BALANCE` pode virar `EXECUTED` numa tentativa posterior do mesmo dia; `EXECUTED` é final, mesmo
 com o aporte excluído (`contribution_id` nulo).
+
+### Aviso de ocorrência pulada (derivado)
+
+Por meta não excluída: execuções `INSUFFICIENT_BALANCE` com `occurrence_date` anterior a hoje (`America/Sao_Paulo`) e
+`dismissed_at` nulo, resumidas em quantidade e último dia. Não depende da agenda, do status da meta nem de aportes
+posteriores. O descarte marca essas execuções até a data informada, inclusive, sem alcançar hoje ou depois.
 
 ## `AccountUsage` (campo aditivo)
 

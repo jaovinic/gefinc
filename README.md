@@ -112,6 +112,11 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
 - **Painel do mês (Dashboard):** saldo geral até hoje, indicadores mensais (**A pagar**, **Pago**, **Atrasado**, **A receber**), **Gastos por categoria** (gráfico de rosca), **Distribuição por cartão** e **Distribuição por crediário**.
 - **Fluxo de caixa:** visão projetada de entradas, saídas e saldo residual mês a mês.
 
+### 🎯 Metas financeiras
+- **Aporte e resgate movimentam contas:** o aporte sai de uma conta bancária ou em dinheiro (exige saldo realizado) e o resgate volta para ela ou outra, sem criar transferência, receita ou despesa. O que está guardado em metas não soma no Saldo Geral.
+- **Aporte automático:** um por meta, diário, semanal, a cada 15 dias ou mensal (dias 29 a 31 usam o último dia do mês mais curto). Início hoje aporta ao salvar. Só executa no próprio dia e com saldo, tentando de hora em hora (:05, até 23:05, horário de São Paulo); sem saldo até lá, a ocorrência é pulada, sem acúmulo nem aporte parcial. Com a conta excluída ou inativa o automático não executa (inativa: dá para pausar, e sem pausa ele volta a executar na reativação); concluir ou arquivar a meta o desliga. Ocorrência pulada por falta de saldo gera um toast no painel do mês e um aviso na tela de Metas até ser descartado, só dentro do app (sem notificação push). Enquanto houver automático com conta utilizável, o resgate vai para ela. O horário do job é configurável em `app.goals.auto-contribution-cron` (`-` desliga).
+- **Implantação:** faça backup do banco antes e pare a instância anterior (instância única). Depois da migração `V28`, voltar a versão da API exige restaurar o backup (`funding` e `origin` são `NOT NULL` sem padrão).
+
 ### 🔐 Autenticação, Segurança & Experiência
 - **Cadastro com nome de exibição:** o usuário já informa seu nome na criação de conta (com atualização posterior em *Minha conta* e exibição imediata no cabeçalho).
 - **Sessões seguras:** JWT com *refresh token* em cookie `HttpOnly` no web e armazenamento seguro no mobile, rotação de tokens, gestão de sessões ativas e recuperação de senha por e-mail.
@@ -282,6 +287,7 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 - [003 — Redesign de Contas Bancárias](specs/003-bank-accounts-ui-redesign/)
 - [004 — Transferências entre Contas](specs/004-account-transfers/)
 - [005 — Painel Administrativo, Auditoria e LGPD](specs/005-admin-panel/)
+- [006 — Metas que movimentam contas e aporte automático](specs/006-goal-auto-contribution/)
 
 ### Entidades Principais
 - `users`, `auth_sessions`, `refresh_tokens`, `user_notices`, `account_deletion_requests`: autenticação, sessões, papéis (`USER`/`ADMIN`/`ROOT`) e ciclo LGPD.
@@ -289,6 +295,7 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 - `categories`: categorias de receitas e despesas com cores personalizadas.
 - `transaction_groups` & `transactions`: lançamentos avulsos, fixos e parcelados, com vencimento, liquidação e conta pagadora (`paid_from_account_id`).
 - `invoice_payments` & `account_transfers`: pagamentos/quitação de faturas de cartão e transferências entre contas.
+- `financial_goals`, `goal_contributions`, `goal_schedules`, `goal_schedule_runs`: metas, razão de aportes e resgates, agenda do aporte automático e resultado de cada ocorrência.
 - `audit_logs`, `system_parameters`, `invitations`: governança administrativa e auditoria.
 
 ---

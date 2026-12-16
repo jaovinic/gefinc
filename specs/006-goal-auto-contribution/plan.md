@@ -1,6 +1,6 @@
 # Implementation Plan: Metas que movimentam contas e aporte automático
 
-**Branch**: `fix/budgets-goals-ui-audit` | **Date**: 2026-12-14 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/goal-auto-contribution` (fases 1 e 2: `fix/budgets-goals-ui-audit`) | **Date**: 2026-12-14 | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `/specs/006-goal-auto-contribution/spec.md`
 
 ## Summary
@@ -35,7 +35,7 @@ razão (precedente `TransferQueryCountIT`)
 ## Constitution Check
 
 *GATE: avaliado antes da pesquisa (Fase 0) e reavaliado após o desenho (Fase 1). Resultado: **aprovado com pendência de emenda**
-(III e V) e com o desvio de branch registrado em Complexity Tracking.*
+(III e V) e com o desvio de branch registrado em Complexity Tracking. A emenda foi aplicada depois (constituição 1.5.0).*
 
 ### Antes da pesquisa (Fase 0)
 
@@ -130,9 +130,16 @@ tela de transferências **não mudam** por causa de metas.
   usuário ainda utilizável, sem `EXECUTED` hoje.
 - Sem saldo: grava ou mantém `INSUFFICIENT_BALANCE`; a hora seguinte tenta de novo, até 23:05.
 - `PUT auto-contribution` chama a mesma rotina na própria transação quando hoje é ocorrência. `active=true` em meta não ativa é
-  recusado. `DELETE` remove a agenda (execuções ficam).
+  recusado. `DELETE` remove a agenda (execuções ficam). Com a conta inativa, só a pausa na mesma conta é aceita.
 - Sem ShedLock: a trava da meta e a PK `(goal_id, occurrence_date)` impedem débito duplo.
 - O status da meta não muda ao atingir o alvo (`GoalService.java:212-214` só o altera a pedido); coberto por teste.
+
+### Aviso de ocorrência pulada
+
+Só dentro do app, sem push (decisão do dono do produto). `GET /goals` resume, em uma consulta agrupada e filtrada pelo dono,
+os dias `INSUFFICIENT_BALANCE` anteriores a hoje com `dismissed_at` nulo; `POST .../skipped-contributions/dismiss` grava
+`dismissed_at` até a data vista. A coluna não é inserível nem atualizável pela entidade, para o job nunca sobrescrever um
+descarte. O painel do mês mostra um toast depois da entrada e a tela de Metas mantém o aviso até o descarte.
 
 ### API e frontend
 
@@ -162,6 +169,8 @@ tela de transferências **não mudam** por causa de metas.
 | D10 | `linked_account_id` e `transfer_id` ficam na tabela, sem uso; as FKs `SET NULL` não bloqueiam nada | Nenhum DDL destrutivo; remoção pode vir em migração futura |
 | D11 | Situação do automático é derivada | Conta reativada volta a valer sem escrita |
 | D12 | Metas no fluxo mensal em campos próprios | Não distorce receitas e despesas previstas, como já vale para transferências |
+| D13 | Aviso de dia pulado é `dismissed_at` na própria execução, sem tabela de notificações e sem push | Decisão do dono do produto; o registro do dia já existe |
+| D14 | Pausar é aceito com a conta inativa, na mesma conta | Decisão do dono do produto: sem isso o automático voltaria sozinho na reativação |
 
 ## Riscos
 
@@ -194,6 +203,7 @@ apps/api-server/src/main/resources/db/migration/   # V28, V29
 packages/core-models/                              # contrato
 packages/ui-shared/src/lib/{goals,accounts,invoices,api}/
 apps/mobile-app/src/app/offline/                   # só testes
+apps/mobile-app/src/app/lock/                      # lock.providers.ts: toast do painel espera o desbloqueio
 ```
 
 ## Complexity Tracking
@@ -207,8 +217,15 @@ apps/mobile-app/src/app/offline/                   # só testes
 
 ## Pendências
 
-1. **Emenda à constituição** (1.5.0, MINOR): incluir `financial_goals`, `goal_contributions`, `goal_schedules` e
-   `goal_schedule_runs` (e `category_budgets`, também ausente) nas listas dos Princípios III e V. Não aplicada aqui (T047).
+1. **Emenda à constituição** (1.5.0, MINOR): **aplicada** (T047). Inclui:
+   - `financial_goals`, `goal_contributions`, `goal_schedules`, `goal_schedule_runs` e `category_budgets` nas listas de
+     dados financeiros dos Princípios III e V;
+   - `email_outbox` nas tabelas administrativas (Princípio V) e `refresh_tokens` e `password_reset_tokens` como tabelas de
+     autenticação, fora do filtro por `user_id` do token;
+   - quatro exceções ao isolamento no Princípio III, cada uma restrita à própria rotina: o job do aporte automático
+     (`GoalScheduleRepository.findCandidates`), coberto por teste com agendas de dois usuários em
+     `GoalAutoContributionJobIT`, e, registrando comportamento já existente sem mudança de código, `FixedRecurrenceJob`,
+     `IdempotencyCleanupJob` e `AccountDeletionJob`.
 2. **Arquivo de instruções do projeto** (raiz do repositório) ainda aponta para o plano da feature 003; atualizar a referência
    fica a critério do dono do repositório.
 
