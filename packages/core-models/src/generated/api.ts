@@ -2725,6 +2725,187 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista tags do usuário */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lista de tags ordenadas por nome */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Tag"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Cria uma tag */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TagInput"];
+                };
+            };
+            responses: {
+                /** @description Criada */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Tag"];
+                    };
+                };
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Exclui uma tag e remove suas associações com lançamentos */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tagId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Excluída */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Renomeia ou altera a cor de uma tag */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tagId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TagPatch"];
+                };
+            };
+            responses: {
+                /** @description Atualizada */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Tag"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        trace?: never;
+    };
+    "/tags/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumo financeiro consolidado por tag no período
+         * @description Retorna os totais de entradas, saídas, saldo e contagem por tag e o total consolidado sem duplicação quando um lançamento possui múltiplas tags.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Mês de vencimento (`YYYY-MM`) */
+                    month?: components["schemas"]["Month"];
+                    /** @description Vencimento a partir desta data (inclusiva) */
+                    dateFrom?: string;
+                    /** @description Vencimento até esta data (inclusiva) */
+                    dateTo?: string;
+                    /** @description Filtra por uma ou mais tags (até 20) */
+                    tagIds?: number[];
+                    /** @description Filtra pelo titular efetivo da conta (`PF` ou `PJ`) */
+                    holderType?: components["schemas"]["HolderType"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Resumo consolidado por tag */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TagSummary"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/categories": {
         parameters: {
             query?: never;
@@ -3961,7 +4142,9 @@ export interface paths {
                     status?: components["schemas"]["TransactionStatus"];
                     /** @description Filtra lançamentos pelo titular efetivo da conta (`PF` ou `PJ`); cartões herdam o titular da conta bancária vinculada */
                     holderType?: components["schemas"]["HolderType"];
-                    /** @description Busca literal na descrição do lançamento, sem diferenciar maiúsculas e minúsculas (até 120 caracteres). Combinável com os demais filtros. */
+                    /** @description Filtra lançamentos associados a qualquer uma das tags informadas (até 20) */
+                    tagIds?: number[];
+                    /** @description Busca literal na descrição ou observação do lançamento, sem diferenciar maiúsculas e minúsculas (até 120 caracteres). Combinável com os demais filtros. */
                     q?: string;
                     page?: number;
                     size?: number;
@@ -5670,6 +5853,36 @@ export interface components {
             type: components["schemas"]["CategoryType"];
             colorHex: string;
         };
+        Tag: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            colorHex: string;
+        };
+        TagInput: {
+            name: string;
+            colorHex: string;
+        };
+        TagPatch: {
+            name?: string;
+            colorHex?: string;
+        };
+        TagSummaryItem: {
+            tag: components["schemas"]["Tag"];
+            incomeTotal: components["schemas"]["Money"];
+            expenseTotal: components["schemas"]["Money"];
+            balance: components["schemas"]["Money"];
+            /** Format: int64 */
+            transactionCount: number;
+        };
+        TagSummary: {
+            items: components["schemas"]["TagSummaryItem"][];
+            incomeTotal: components["schemas"]["Money"];
+            expenseTotal: components["schemas"]["Money"];
+            balance: components["schemas"]["Money"];
+            /** Format: int64 */
+            transactionCount: number;
+        };
         /** @enum {string} */
         BudgetStatus: "OK" | "WARNING" | "EXCEEDED";
         /** @enum {string} */
@@ -5916,11 +6129,19 @@ export interface components {
             payNow?: boolean;
             /** @description Repetição do lançamento `FIXED`; omitido equivale a `MONTHLY`. Nos demais tipos, um valor diferente de `MONTHLY` responde `422` com erro no campo `recurrenceFrequency`. */
             recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
+            /** @description Observação livre opcional sobre o lançamento (até 500 caracteres). */
+            notes?: string;
+            /** @description IDs das tags associadas ao lançamento (até 20). */
+            tagIds?: number[];
         };
         TransactionGroupUpdate: {
             description: string;
             /** Format: int64 */
             categoryId: number;
+            /** @description Observação livre opcional (string vazia limpa o campo). */
+            notes?: string;
+            /** @description Se informado, substitui as tags do grupo (lista vazia remove todas). */
+            tagIds?: number[];
             /** Format: int64 */
             version: number;
         };
@@ -5928,6 +6149,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             description: string;
+            notes?: string;
+            tags?: components["schemas"]["Tag"][];
             recurrenceType: components["schemas"]["RecurrenceType"];
             totalInstallments: number;
             totalAmount: components["schemas"]["Money"];
@@ -5960,6 +6183,8 @@ export interface components {
             /** Format: int64 */
             categoryId: number;
             description: string;
+            notes?: string;
+            tags?: components["schemas"]["Tag"][];
             recurrenceType?: components["schemas"]["RecurrenceType"];
             /** @description Presente só em lançamento `FIXED` */
             recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
@@ -5991,6 +6216,10 @@ export interface components {
             dueDate?: string;
             /** Format: int64 */
             categoryId?: number;
+            /** @description Atualiza a observação do grupo (string vazia limpa o campo). */
+            notes?: string;
+            /** @description Se informado, substitui as tags do grupo (lista vazia remove todas). */
+            tagIds?: number[];
             /** Format: int64 */
             version: number;
         };

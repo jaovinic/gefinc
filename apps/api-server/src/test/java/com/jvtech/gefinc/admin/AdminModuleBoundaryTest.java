@@ -26,7 +26,7 @@ class AdminModuleBoundaryTest {
   private static final Pattern FORBIDDEN =
       Pattern.compile(
           "\\bcom\\.jvtech\\.gefinc\\."
-              + "(account|budget|category|goal|transaction|invoice|transfer|dashboard)\\b");
+              + "(account|budget|category|goal|tag|transaction|invoice|transfer|dashboard)\\b");
 
   /**
    * SQL contra tabela financeira: o nome depois de uma cláusula que acessa tabela. Cobre os nomes
@@ -36,7 +36,7 @@ class AdminModuleBoundaryTest {
   private static final Pattern FINANCIAL_SQL =
       Pattern.compile(
           "\\b(?:from|join|into|update|truncate|table)\\s+(?:only\\s+)?(?:public\\.)?\"?"
-              + "(?:accounts|cards|categories|transactions|transfers|invoices|account_transfers"
+              + "(?:accounts|cards|categories|tags|transaction_group_tags|transactions|transfers|invoices|account_transfers"
               + "|transaction_groups|invoice_payments|category_budgets|financial_goals"
               + "|goal_contributions|goal_schedules|goal_schedule_runs)\\b",
           Pattern.CASE_INSENSITIVE);
@@ -115,6 +115,8 @@ class AdminModuleBoundaryTest {
     assertThat(sqlViolations("\"UPDATE transfers SET x = 1\"")).hasSize(1);
     for (String table :
         List.of(
+            "tags",
+            "transaction_group_tags",
             "category_budgets",
             "financial_goals",
             "goal_contributions",
@@ -135,6 +137,7 @@ class AdminModuleBoundaryTest {
     assertThat(violations("import com.jvtech.gefinc.dashboard.Dash;")).hasSize(1);
     assertThat(violations("import com.jvtech.gefinc.goal.GoalService;")).hasSize(1);
     assertThat(violations("import com.jvtech.gefinc.budget.BudgetService;")).hasSize(1);
+    assertThat(violations("import com.jvtech.gefinc.tag.TagService;")).hasSize(1);
     assertThat(violations("import com.jvtech.gefinc.auth.AuthService;")).isEmpty();
     assertThat(violations("import com.jvtech.gefinc.user.User;")).isEmpty();
     assertThat(violations("import com.jvtech.gefinc.common.error.ApiException;")).isEmpty();

@@ -3,6 +3,8 @@ package com.jvtech.gefinc.transaction;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
+import com.jvtech.gefinc.tag.TagDtos.TagResponse;
+import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupDetailResponse;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
 import java.time.Clock;
@@ -25,25 +27,43 @@ public class TransactionMapper {
 
   private final Clock clock;
   private final CategoryRepository categories;
+  private final TagService tagService;
 
-  public TransactionMapper(Clock clock, CategoryRepository categories) {
+  public TransactionMapper(Clock clock, CategoryRepository categories, TagService tagService) {
     this.clock = clock;
     this.categories = categories;
+    this.tagService = tagService;
   }
 
   public TransactionResponse toResponse(Transaction tx, TransactionGroup group) {
-    return toResponse(tx, group, new IncomeLookup());
+    List<TagResponse> tags = tagService.tagsOfGroup(tx.getUserId(), group.getId());
+    return toResponse(tx, group, tags, new IncomeLookup());
   }
 
-  /** Converte várias ocorrências com, no máximo, uma consulta de categorias por usuário. */
+  /** Converte várias ocorrências carregando categorias e tags em lote (evita N+1). */
   public List<TransactionResponse> toResponses(
       List<Transaction> transactions, Function<Transaction, TransactionGroup> groupOf) {
+    if (transactions.isEmpty()) {
+      return List.of();
+    }
+    long userId = transactions.get(0).getUserId();
+    Set<Long> groupIds =
+        transactions.stream().map(Transaction::getGroupId).collect(Collectors.toSet());
+    Map<Long, List<TagResponse>> tagsByGroup = tagService.tagsByGroupIds(userId, groupIds);
     IncomeLookup lookup = new IncomeLookup();
-    return transactions.stream().map(t -> toResponse(t, groupOf.apply(t), lookup)).toList();
+    return transactions.stream()
+        .map(
+            t ->
+                toResponse(
+                    t,
+                    groupOf.apply(t),
+                    tagsByGroup.getOrDefault(t.getGroupId(), List.of()),
+                    lookup))
+        .toList();
   }
 
   private TransactionResponse toResponse(
-      Transaction tx, TransactionGroup group, IncomeLookup lookup) {
+      Transaction tx, TransactionGroup group, List<TagResponse> tags, IncomeLookup lookup) {
     LocalDate today = LocalDate.now(clock);
     boolean overdue =
         tx.getStatus() == TransactionStatus.PENDING
@@ -55,6 +75,8 @@ public class TransactionMapper {
         tx.getAccountId(),
         tx.getCategoryId(),
         group.getDescription(),
+        group.getNotes(),
+        tags,
         group.getRecurrenceType(),
         frequencyOf(group),
         tx.getInstallmentNumber(),
@@ -96,9 +118,13 @@ public class TransactionMapper {
   }
 
   public GroupDetailResponse toDetail(TransactionGroup group, List<Transaction> transactions) {
+    List<TagResponse> tags = tagService.tagsOfGroup(group.getUserId(), group.getId());
+    IncomeLookup lookup = new IncomeLookup();
     return new GroupDetailResponse(
         group.getId(),
         group.getDescription(),
+        group.getNotes(),
+        tags,
         group.getRecurrenceType(),
         frequencyOf(group),
         group.getTotalInstallments(),
@@ -108,6 +134,6 @@ public class TransactionMapper {
         group.getPurchaseDate(),
         group.getEndMonth() == null ? null : YearMonth.from(group.getEndMonth()),
         group.getVersion(),
-        transactions.stream().map(t -> toResponse(t, group)).toList());
+        transactions.stream().map(t -> toResponse(t, group, tags, lookup)).toList());
   }
 }

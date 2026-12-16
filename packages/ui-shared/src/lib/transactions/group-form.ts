@@ -11,6 +11,7 @@ import { AmountModeSwitch } from './amount-mode-switch';
 import { MoneyInput } from '../money-input/money-input';
 import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
+import { TagPicker } from '../tags/tag-picker';
 import { incomeDateHint } from './income-hint';
 import { KindSwitch } from './kind-switch';
 import { formatBRL, invoiceDueDate, isValidMoney, isoToBR, monthLabelBR, multiplyMoney, recurrenceDueDate, scheduleInstallments, todayIso } from '@gefinc/utils';
@@ -49,7 +50,7 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select, TagPicker],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4 gef-card gef-form-card" novalidate>
       <h2 class="text-title-md font-semibold">Novo lançamento</h2>
@@ -202,6 +203,28 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
           }
         </div>
       }
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <gef-tag-picker label="Tags (opcional)" formControlName="tagIds" />
+          @if (serverErrors()['tagIds']; as message) {
+            <p class="gef-field-error">{{ message }}</p>
+          }
+        </div>
+        <div>
+          <label class="gef-label" for="notes">Observações (opcional)</label>
+          <textarea
+            id="notes"
+            class="gef-input min-h-[4.5rem] resize-y"
+            formControlName="notes"
+            maxlength="500"
+            rows="2"
+            placeholder="Detalhes livres sobre este lançamento…"
+          ></textarea>
+          @if (serverErrors()['notes']; as message) {
+            <p class="gef-field-error">{{ message }}</p>
+          }
+        </div>
+      </div>
       @if (recurrence() === 'INSTALLMENT' && installmentPreview().length > 0) {
         <div class="gef-card space-y-3 p-3">
           <p class="financial-value text-body-base font-semibold" aria-live="polite" data-testid="installment-summary">{{ summary() }}</p>
@@ -268,6 +291,8 @@ export class GroupForm implements OnInit {
     totalInstallments: [{ value: 2, disabled: true }, [installmentCount]],
     purchaseDate: [todayIso(), Validators.required],
     firstDueDate: [todayIso()],
+    notes: ['', [Validators.maxLength(500)]],
+    tagIds: [[] as number[]],
   });
 
   private readonly accountId = signal(0);
@@ -479,6 +504,8 @@ export class GroupForm implements OnInit {
           totalInstallments: initial.totalInstallments ?? 2,
           purchaseDate: date,
           firstDueDate: kind === 'INCOME' ? date : (initial.firstDueDate ?? initial.purchaseDate),
+          notes: initial.notes ?? '',
+          tagIds: initial.tagIds ?? [],
         });
         this.reconcile(kind);
       });
@@ -487,6 +514,7 @@ export class GroupForm implements OnInit {
 
   ngOnInit(): void {
     this.reference.refresh();
+    this.reference.refreshTags();
     this.form.controls.accountId.valueChanges.subscribe((v) => {
       this.accountId.set(Number(v));
       this.accountNotice.set('');
@@ -601,6 +629,8 @@ export class GroupForm implements OnInit {
       this.form.markAllAsTouched();
       return;
     }
+    const notes = value.notes.trim();
+    const tagIds = value.tagIds;
     const input: TransactionGroupInput = {
       description: value.description.trim(),
       recurrenceType: value.recurrenceType,
@@ -612,6 +642,8 @@ export class GroupForm implements OnInit {
       purchaseDate: value.purchaseDate,
       ...(card ? {} : { firstDueDate: income ? value.purchaseDate : value.firstDueDate }),
       ...(this.canPayNow() && this.payNow() ? { payNow: true } : {}),
+      ...(notes ? { notes } : {}),
+      ...(tagIds.length > 0 ? { tagIds } : {}),
     };
     this.error.set(null);
     this.serverErrors.set({});

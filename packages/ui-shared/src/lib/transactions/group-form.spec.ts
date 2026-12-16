@@ -31,6 +31,7 @@ describe('GroupForm', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -287,6 +288,7 @@ describe('GroupForm parcelado', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -364,6 +366,7 @@ describe('GroupForm parcelado - valor da parcela ou total', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -661,6 +664,7 @@ describe('GroupForm - falha de conexão e toque duplo', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -723,6 +727,7 @@ describe('GroupForm - preenchimento inicial (corrigir uma operação recusada)',
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -826,6 +831,7 @@ describe('GroupForm - receita entra na conta', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -999,6 +1005,7 @@ describe('GroupForm - dar baixa hoje (payNow)', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 
@@ -1111,6 +1118,7 @@ describe('GroupForm - aviso de limite de crédito do cartão', () => {
     http
       .match((r) => r.url === `${API}/budgets`)
       .forEach((r) => r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }));
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     http.verify();
   });
 

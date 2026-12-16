@@ -27,6 +27,7 @@ class TransactionSearch {
       HolderType holderType,
       LocalDate dateFrom,
       LocalDate dateTo,
+      List<Long> tagIds,
       String q) {}
 
   record Row(Transaction transaction, TransactionGroup group) {}
@@ -91,10 +92,18 @@ class TransactionSearch {
       where.append(" and t.dueDate <= :dateTo");
       params.add(new Object[] {"dateTo", filter.dateTo()});
     }
+    if (filter.tagIds() != null && !filter.tagIds().isEmpty()) {
+      where.append(
+          " and exists (select 1 from TransactionGroupTag gt"
+              + " where gt.groupId = g.id and gt.userId = :userId and gt.tagId in :tagIds)");
+      params.add(new Object[] {"tagIds", filter.tagIds()});
+    }
     if (filter.q() != null) {
       String term = filter.q().strip();
       if (!term.isEmpty()) {
-        where.append(" and lower(g.description) like :q escape '\\'");
+        where.append(
+            " and (lower(g.description) like :q escape '\\'"
+                + " or lower(coalesce(g.notes, '')) like :q escape '\\')");
         params.add(new Object[] {"q", "%" + escapeLike(term.toLowerCase(Locale.ROOT)) + "%"});
       }
     }

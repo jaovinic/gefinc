@@ -89,6 +89,7 @@ describe('OfflineWarmup (aquece a cópia local com a rede)', () => {
     '/accounts?includeInactive=true',
     '/accounts?includeInactive=false',
     '/categories',
+    '/tags',
     '/balances',
     `/dashboard?month=${month}`,
     `/dashboard/history?months=6&until=${month}`,
@@ -197,7 +198,7 @@ describe('OfflineWarmup (aquece a cópia local com a rede)', () => {
   it('falha de rede interrompe o aquecimento e não gasta o intervalo: o próximo gatilho tenta de novo', async () => {
     authenticated.set(true);
     TestBed.tick();
-    expect(await drain({ '/balances': 0 })).toEqual(FULL.slice(0, 4));
+    expect(await drain({ '/balances': 0 })).toEqual(FULL.slice(0, 5));
 
     online.set(false);
     TestBed.tick();

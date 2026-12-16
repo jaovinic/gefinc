@@ -70,6 +70,8 @@ export function messageFor(problem: ApiProblem): string {
       return problem.detail ?? 'A conta está suspensa ou aguardando exclusão e não pode receber esta ação.';
     case ERROR_CODES.staleVersion:
       return 'Este registro foi alterado em outro dispositivo. Recarregue para ver a versão atual.';
+    case ERROR_CODES.tagNameTaken:
+      return 'Já existe uma tag com este nome.';
     case ADMIN_ERROR_CODES.maintenance:
       return (typeof problem.extras['message'] === 'string' && (problem.extras['message'] as string).trim().length > 0)
         ? (problem.extras['message'] as string)

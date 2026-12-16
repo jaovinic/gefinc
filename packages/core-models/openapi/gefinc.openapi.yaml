@@ -18,6 +18,7 @@ tags:
   - name: Auth
   - name: Accounts
   - name: Categories
+  - name: Tags
   - name: Budgets
   - name: Goals
   - name: Transaction Groups
@@ -1272,6 +1273,105 @@ paths:
               schema: { $ref: '#/components/schemas/AccountUsage' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  # ---------------------------------------------------------------- Tags
+  /tags:
+    get:
+      tags: [Tags]
+      summary: Lista tags do usuário
+      responses:
+        '200':
+          description: Lista de tags ordenadas por nome
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Tag' }
+    post:
+      tags: [Tags]
+      summary: Cria uma tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TagInput' }
+      responses:
+        '201':
+          description: Criada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tag' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tags/{tagId}:
+    parameters:
+      - name: tagId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [Tags]
+      summary: Renomeia ou altera a cor de uma tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TagPatch' }
+      responses:
+        '200':
+          description: Atualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tag' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Tags]
+      summary: Exclui uma tag e remove suas associações com lançamentos
+      responses:
+        '204': { description: Excluída }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tags/summary:
+    get:
+      tags: [Tags]
+      summary: Resumo financeiro consolidado por tag no período
+      description: >-
+        Retorna os totais de entradas, saídas, saldo e contagem por tag e o total consolidado sem
+        duplicação quando um lançamento possui múltiplas tags.
+      parameters:
+        - name: month
+          in: query
+          description: Mês de vencimento (`YYYY-MM`)
+          schema: { $ref: '#/components/schemas/Month' }
+        - name: dateFrom
+          in: query
+          description: Vencimento a partir desta data (inclusiva)
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          description: Vencimento até esta data (inclusiva)
+          schema: { type: string, format: date }
+        - name: tagIds
+          in: query
+          description: Filtra por uma ou mais tags (até 20)
+          schema:
+            type: array
+            maxItems: 20
+            items: { type: integer, format: int64 }
+        - name: holderType
+          in: query
+          description: Filtra pelo titular efetivo da conta (`PF` ou `PJ`)
+          schema: { $ref: '#/components/schemas/HolderType' }
+      responses:
+        '200':
+          description: Resumo consolidado por tag
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TagSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
   # ---------------------------------------------------------- Categories
   /categories:
     get:
@@ -1958,10 +2058,17 @@ paths:
           in: query
           description: Filtra lançamentos pelo titular efetivo da conta (`PF` ou `PJ`); cartões herdam o titular da conta bancária vinculada
           schema: { $ref: '#/components/schemas/HolderType' }
+        - name: tagIds
+          in: query
+          description: Filtra lançamentos associados a qualquer uma das tags informadas (até 20)
+          schema:
+            type: array
+            maxItems: 20
+            items: { type: integer, format: int64 }
         - name: q
           in: query
           description: >-
-            Busca literal na descrição do lançamento, sem diferenciar maiúsculas e minúsculas
+            Busca literal na descrição ou observação do lançamento, sem diferenciar maiúsculas e minúsculas
             (até 120 caracteres). Combinável com os demais filtros.
           schema: { type: string, maxLength: 120 }
         - name: page
@@ -3401,6 +3508,45 @@ components:
         type: { $ref: '#/components/schemas/CategoryType' }
         colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
 
+    Tag:
+      type: object
+      required: [id, name, colorHex]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+    TagInput:
+      type: object
+      required: [name, colorHex]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 50 }
+        colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+    TagPatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 50 }
+        colorHex: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+    TagSummaryItem:
+      type: object
+      required: [tag, incomeTotal, expenseTotal, balance, transactionCount]
+      properties:
+        tag: { $ref: '#/components/schemas/Tag' }
+        incomeTotal: { $ref: '#/components/schemas/Money' }
+        expenseTotal: { $ref: '#/components/schemas/Money' }
+        balance: { $ref: '#/components/schemas/Money' }
+        transactionCount: { type: integer, format: int64 }
+    TagSummary:
+      type: object
+      required: [items, incomeTotal, expenseTotal, balance, transactionCount]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TagSummaryItem' }
+        incomeTotal: { $ref: '#/components/schemas/Money' }
+        expenseTotal: { $ref: '#/components/schemas/Money' }
+        balance: { $ref: '#/components/schemas/Money' }
+        transactionCount: { type: integer, format: int64 }
+
     BudgetStatus:
       type: string
       enum: [OK, WARNING, EXCEEDED]
@@ -3715,12 +3861,30 @@ components:
           description: >-
             Repetição do lançamento `FIXED`; omitido equivale a `MONTHLY`. Nos demais tipos, um valor
             diferente de `MONTHLY` responde `422` com erro no campo `recurrenceFrequency`.
+        notes:
+          type: string
+          maxLength: 500
+          description: Observação livre opcional sobre o lançamento (até 500 caracteres).
+        tagIds:
+          type: array
+          maxItems: 20
+          items: { type: integer, format: int64 }
+          description: IDs das tags associadas ao lançamento (até 20).
     TransactionGroupUpdate:
       type: object
       required: [description, categoryId, version]
       properties:
         description: { type: string, minLength: 1, maxLength: 120 }
         categoryId: { type: integer, format: int64 }
+        notes:
+          type: string
+          maxLength: 500
+          description: Observação livre opcional (string vazia limpa o campo).
+        tagIds:
+          type: array
+          maxItems: 20
+          items: { type: integer, format: int64 }
+          description: Se informado, substitui as tags do grupo (lista vazia remove todas).
         version: { type: integer, format: int64 }
     TransactionGroupDetail:
       type: object
@@ -3728,6 +3892,10 @@ components:
       properties:
         id: { type: integer, format: int64 }
         description: { type: string }
+        notes: { type: string }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/Tag' }
         recurrenceType: { $ref: '#/components/schemas/RecurrenceType' }
         totalInstallments: { type: integer }
         totalAmount: { $ref: '#/components/schemas/Money' }
@@ -3761,6 +3929,10 @@ components:
         accountId: { type: integer, format: int64 }
         categoryId: { type: integer, format: int64 }
         description: { type: string }
+        notes: { type: string }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/Tag' }
         recurrenceType: { $ref: '#/components/schemas/RecurrenceType' }
         recurrenceFrequency:
           allOf:
@@ -3797,6 +3969,15 @@ components:
         amount: { $ref: '#/components/schemas/Money' }
         dueDate: { type: string, format: date }
         categoryId: { type: integer, format: int64 }
+        notes:
+          type: string
+          maxLength: 500
+          description: Atualiza a observação do grupo (string vazia limpa o campo).
+        tagIds:
+          type: array
+          maxItems: 20
+          items: { type: integer, format: int64 }
+          description: Se informado, substitui as tags do grupo (lista vazia remove todas).
         version: { type: integer, format: int64 }
     TransactionPage:
       type: object

@@ -82,6 +82,7 @@ describe('TransactionsPage', () => {
     if (options.categories) {
       ctx.expectGet('/accounts').flush(ACCOUNTS);
       ctx.expectGet('/categories').flush(options.categories);
+      ctx.http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
     } else {
       ctx.flushReference();
     }
@@ -922,7 +923,7 @@ describe('TransactionsPage', () => {
       jest.useFakeTimers();
       const { http, el, fixture } = await setup();
 
-      type(el, 'input[aria-label="Pesquisar por descrição"]', 'mercado');
+      type(el, 'input[aria-label="Pesquisar por descrição ou observação"]', 'mercado');
       fixture.detectChanges();
       http.expectNone((r) => r.url === `${API}/transactions`);
 
@@ -1153,7 +1154,9 @@ describe('TransactionsPage - itens pendentes de envio (app móvel)', () => {
 describe('TransactionsPage - alterações pendentes de envio e exclusão sem conexão (app móvel)', () => {
   afterEach(() => {
     jest.useRealTimers();
-    TestBed.inject(HttpTestingController).verify();
+    const http = TestBed.inject(HttpTestingController);
+    http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
+    http.verify();
   });
 
   async function setup(options: { compact?: boolean; offlineWrites?: boolean } = {}) {

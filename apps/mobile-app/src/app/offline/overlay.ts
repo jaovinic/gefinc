@@ -5,6 +5,7 @@ import type {
   HolderType,
   RecurrenceFrequency,
   RecurrenceType,
+  Tag,
   Transaction,
   TransactionPage,
   TransactionStatus,
@@ -16,6 +17,7 @@ import type { PendingOp } from './pending-queue';
 export interface OverlayContext {
   accounts: Account[];
   categories: Category[];
+  tags?: Tag[];
   /** Hoje em ISO (AAAA-MM-DD), para marcar o que já venceu. */
   today: string;
 }
@@ -32,6 +34,7 @@ export interface OverlayQuery {
   kind?: CategoryType;
   status?: TransactionStatus;
   recurrenceType?: RecurrenceType;
+  tagIds?: number[];
   q?: string;
   holderType?: HolderType;
 }
@@ -49,6 +52,8 @@ interface GroupBody {
   payNow?: boolean;
   /** Só no fixo; ausente (operação antiga) é mensal. */
   recurrenceFrequency?: RecurrenceFrequency;
+  notes?: string;
+  tagIds?: number[];
 }
 
 interface Row {
@@ -78,6 +83,8 @@ interface EditBody {
   dueDate?: string;
   description?: string;
   categoryId?: number;
+  notes?: string;
+  tagIds?: number[];
 }
 
 /**
@@ -113,6 +120,7 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
       for (const item of items.filter((t) => t.groupId === op.entity?.id)) {
         item.description = body.description ?? item.description;
         item.categoryId = body.categoryId ?? item.categoryId;
+        applyGroupNotesAndTags(item, body, ctx);
         mark(item);
       }
       continue;
@@ -125,13 +133,18 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
     mark(item);
     if (op.kind === 'EDIT_TX') {
       const editBody = op.body as EditBody;
-      if (editBody.description) {
-        const trimmed = editBody.description.trim();
-        if (trimmed) {
-          for (const sibling of items.filter((t) => t.groupId === item.groupId)) {
+      const groupChanged =
+        (editBody.description && editBody.description.trim().length > 0) ||
+        editBody.notes !== undefined ||
+        editBody.tagIds !== undefined;
+      if (groupChanged) {
+        const trimmed = editBody.description?.trim();
+        for (const sibling of items.filter((t) => t.groupId === item.groupId)) {
+          if (trimmed) {
             sibling.description = trimmed;
-            mark(sibling);
           }
+          applyGroupNotesAndTags(sibling, editBody, ctx);
+          mark(sibling);
         }
       }
       // A categoria vale só para esta ocorrência, e é sempre do mesmo tipo (receita ou despesa).
@@ -170,9 +183,17 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
   if (query.status) {
     items = items.filter((t) => t.status === query.status);
   }
+  if (query.tagIds && query.tagIds.length > 0) {
+    const wanted = new Set(query.tagIds);
+    items = items.filter((t) => (t.tags ?? []).some((tag) => wanted.has(tag.id)));
+  }
   const searchTerm = query.q?.trim().toLowerCase();
   if (searchTerm) {
-    items = items.filter((t) => t.description.toLowerCase().includes(searchTerm));
+    items = items.filter(
+      (t) =>
+        t.description.toLowerCase().includes(searchTerm) ||
+        (t.notes ?? '').toLowerCase().includes(searchTerm),
+    );
   }
   const dropped = initial - items.length;
 
@@ -194,6 +215,8 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
       // Receita com data de hoje ou anterior já entra na conta; a futura fica a receber até a data. Despesa com
       // "dar baixa hoje" nasce paga na data do vencimento.
       const settled = (income && row.dueDate <= ctx.today) || paidOnCreate(body, row, income, ctx);
+      const cleanNotes = body.notes?.trim();
+      const resolvedTags = body.tagIds && body.tagIds.length > 0 ? resolveTags(body.tagIds, ctx) : [];
       const tx = {
         // Faixa maior que o teto de ocorrências por grupo: identificadores nunca se repetem.
         id: -(sequence * 10_000 + row.number),
@@ -201,6 +224,8 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
         accountId: body.accountId,
         categoryId: body.categoryId,
         description: body.description,
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        tags: resolvedTags,
         recurrenceType: body.recurrenceType,
         ...(body.recurrenceType === 'FIXED' ? { recurrenceFrequency: body.recurrenceFrequency ?? 'MONTHLY' } : {}),
         installmentNumber: row.number,
@@ -311,11 +336,52 @@ function matches(tx: Transaction, query: OverlayQuery, ctx: OverlayContext): boo
   if (query.kind && ctx.categories.find((c) => c.id === tx.categoryId)?.type !== query.kind) {
     return false;
   }
+  if (query.tagIds && query.tagIds.length > 0) {
+    const wanted = new Set(query.tagIds);
+    if (!(tx.tags ?? []).some((tag) => wanted.has(tag.id))) {
+      return false;
+    }
+  }
   const searchTerm = query.q?.trim().toLowerCase();
-  if (searchTerm && !tx.description.toLowerCase().includes(searchTerm)) {
+  if (
+    searchTerm &&
+    !tx.description.toLowerCase().includes(searchTerm) &&
+    !(tx.notes ?? '').toLowerCase().includes(searchTerm)
+  ) {
     return false;
   }
   return true;
+}
+
+function resolveTags(tagIds: number[], ctx: OverlayContext): Tag[] {
+  const byId = new Map((ctx.tags ?? []).map((t) => [t.id, t]));
+  const result: Tag[] = [];
+  const seen = new Set<number>();
+  for (const id of tagIds) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const tag = byId.get(id);
+    if (tag) {
+      result.push(tag);
+    }
+  }
+  return result;
+}
+
+function applyGroupNotesAndTags(target: Transaction, body: EditBody, ctx: OverlayContext): void {
+  if (body.notes !== undefined) {
+    const trimmed = body.notes.trim();
+    if (trimmed) {
+      target.notes = trimmed;
+    } else {
+      delete target.notes;
+    }
+  }
+  if (body.tagIds !== undefined) {
+    target.tags = resolveTags(body.tagIds, ctx);
+  }
 }
 
 function rowsFor(body: GroupBody, ctx: OverlayContext): Row[] {

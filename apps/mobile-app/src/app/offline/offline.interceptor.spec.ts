@@ -34,6 +34,7 @@ describe('offlineInterceptor', () => {
   const reference = {
     accounts: signal([{ id: 1, name: 'Itaú', type: 'CHECKING', active: true, version: 0 }]),
     categories: signal([{ id: 10, name: 'Alimentação', type: 'EXPENSE', colorHex: '#F97316' }]),
+    tags: signal([{ id: 7, name: 'Viagem', colorHex: '#3B82F6' }]),
   };
   let http: HttpClient;
   let backend: HttpTestingController;
@@ -877,6 +878,31 @@ describe('offlineInterceptor', () => {
 
       const miss = await new Promise<{ totalElements: number }>((resolve) =>
         http.get<never>(`${API}/transactions?month=2026-11&q=farmacia`).subscribe(resolve as never),
+      );
+      expect(miss.totalElements).toBe(0);
+    });
+
+    it('filtra lançamentos locais por tagIds e enfileira PATCH com notes sem expor o texto no rótulo', async () => {
+      online.set(false);
+      await new Promise((resolve) =>
+        http.patch(`${API}/transactions/5`, { notes: 'Segredo confidencial', tagIds: [7], version: 1 }).subscribe(resolve),
+      );
+      expect(queue.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'EDIT_TX',
+          label: 'Editar lançamento 5 (observação, tags)',
+        }),
+      );
+      expect((queue.enqueue.mock.calls[0][0] as { label: string }).label).not.toContain('Segredo');
+
+      ops.set([{ ...op, body: { ...(op.body as object), tagIds: [7] } }]);
+      cache.get.mockResolvedValue({ value: { content: [], page: 0, size: 25, totalElements: 0 }, syncedAt: new Date() });
+      const hit = await new Promise<{ totalElements: number }>((resolve) =>
+        http.get<never>(`${API}/transactions?month=2026-11&tagIds=7`).subscribe(resolve as never),
+      );
+      expect(hit.totalElements).toBe(1);
+      const miss = await new Promise<{ totalElements: number }>((resolve) =>
+        http.get<never>(`${API}/transactions?month=2026-11&tagIds=99`).subscribe(resolve as never),
       );
       expect(miss.totalElements).toBe(0);
     });

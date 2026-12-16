@@ -32,6 +32,9 @@ public class TransactionGroup {
   @Column(nullable = false)
   private String description;
 
+  @Column(name = "notes", length = 500)
+  private String notes;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "recurrence_type", nullable = false, updatable = false)
   private RecurrenceType recurrenceType;
@@ -112,6 +115,10 @@ public class TransactionGroup {
     return description;
   }
 
+  public String getNotes() {
+    return notes;
+  }
+
   public RecurrenceType getRecurrenceType() {
     return recurrenceType;
   }
@@ -162,6 +169,10 @@ public class TransactionGroup {
 
   public void setDescription(String description) {
     this.description = description;
+  }
+
+  public void setNotes(String notes) {
+    this.notes = notes;
   }
 
   public void setCategoryId(long categoryId) {

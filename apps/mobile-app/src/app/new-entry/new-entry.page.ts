@@ -20,6 +20,7 @@ import {
   ReferenceData,
   Select,
   type SelectOption,
+  TagPicker,
   TransactionsApi,
   accountsFor,
   belowMinimumPerInstallment,
@@ -51,6 +52,8 @@ interface Draft {
   amountMode?: AmountMode;
   /** Rascunhos antigos não têm: "dar baixa hoje" vem ligado. */
   payNow?: boolean;
+  notes?: string;
+  tagIds?: number[];
 }
 
 /** Máximo de parcelas oferecido na tela rápida (o servidor aceita até 120, no cadastro completo). */
@@ -73,7 +76,7 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
  */
 @Component({
   selector: 'gef-new-entry-page',
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, Icon, InstallmentSummaryCard, KindSwitch, OfflineBanner, ReactiveFormsModule, MoneyInput, RouterLink, Select, TagPicker],
   template: `
     <div class="gef-screen">
       <header class="gef-app-header">
@@ -197,6 +200,37 @@ const quickKind = (kind: CategoryType): QuickKind => (kind === 'INCOME' ? 'incom
             }
           </div>
         }
+        <div class="rounded-xl border border-gefinc-border">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-4 py-3 text-left text-body-base font-medium"
+            [attr.aria-expanded]="extrasOpen()"
+            data-testid="extras-toggle"
+            (click)="extrasOpen.set(!extrasOpen())"
+          >
+            <span>Observações e tags (opcional)</span>
+            <gef-icon [name]="extrasOpen() ? 'chevron-up' : 'chevron-down'" [size]="18" />
+          </button>
+          @if (extrasOpen()) {
+            <div class="space-y-4 border-t border-gefinc-border p-4">
+              <gef-tag-picker label="Tags" formControlName="tagIds" [offline]="!network.online()" />
+              <div>
+                <label class="gef-label" for="quickNotes">Observações</label>
+                <textarea
+                  id="quickNotes"
+                  class="gef-input min-h-[4.5rem] resize-y"
+                  formControlName="notes"
+                  maxlength="500"
+                  rows="2"
+                  placeholder="Anotações livres sobre este lançamento…"
+                ></textarea>
+                @if (serverErrors()['notes']; as message) {
+                  <p class="gef-field-error">{{ message }}</p>
+                }
+              </div>
+            </div>
+          }
+        </div>
         <button type="submit" class="gef-btn-primary" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Salvar' }}</button>
       </form>
     </div>
@@ -210,7 +244,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
   private readonly defaults = inject(QuickExpenseDefaults);
   private readonly route = inject(ActivatedRoute);
   private readonly notices = inject(NoticeService);
-  private readonly network = inject(NetworkStatus);
+  protected readonly network = inject(NetworkStatus);
   private readonly offline = inject(OfflineState);
   protected readonly reference = inject(ReferenceData);
   private readonly amountField = viewChild(MoneyInput);
@@ -226,7 +260,10 @@ export class NewEntryPage implements OnInit, OnDestroy {
     categoryId: [0],
     date: [todayIso(), Validators.required],
     installments: [1],
+    notes: ['', [Validators.maxLength(500)]],
+    tagIds: [[] as number[]],
   });
+  protected readonly extrasOpen = signal(false);
   protected readonly installmentOptions = INSTALLMENT_OPTIONS;
   protected readonly error = signal<string | null>(null);
   protected readonly serverErrors = signal<Record<string, string>>({});
@@ -367,7 +404,10 @@ export class NewEntryPage implements OnInit, OnDestroy {
       const draft = this.drafts.take<Draft>(DRAFT_KEY);
       if (draft) {
         this.kind.set(draft.kind);
-        this.form.patchValue({ ...draft, installments: draft.installments ?? 1 }, { emitEvent: false });
+        this.form.patchValue({ ...draft, installments: draft.installments ?? 1, notes: draft.notes ?? '', tagIds: draft.tagIds ?? [] }, { emitEvent: false });
+        if ((draft.notes && draft.notes.length > 0) || (draft.tagIds && draft.tagIds.length > 0)) {
+          this.extrasOpen.set(true);
+        }
         this.accountId.set(Number(draft.accountId));
         this.categoryId.set(Number(draft.categoryId));
         this.date.set(draft.date);
@@ -400,6 +440,7 @@ export class NewEntryPage implements OnInit, OnDestroy {
     void this.defaults.load('expense');
     void this.defaults.load('income');
     this.reference.refresh();
+    this.reference.refreshTags();
     this.unregisterDraft = this.drafts.register(
       DRAFT_KEY,
       (): Draft => ({ ...this.form.getRawValue(), installments: this.installments(), amountMode: this.amountMode(), payNow: this.payNow() }),
@@ -503,6 +544,8 @@ export class NewEntryPage implements OnInit, OnDestroy {
     }
     // O "hoje" é recalculado aqui: a tela pode ter ficado aberta na virada do dia.
     const payNow = this.payNow() && !income && !!account && holdsBalance(account) && !installment && value.date === todayIso();
+    const notes = value.notes.trim();
+    const tagIds = value.tagIds;
     const input: TransactionGroupInput = {
       description: value.description.trim() || category?.name || (income ? 'Receita' : 'Despesa'),
       recurrenceType: installment ? 'INSTALLMENT' : 'VARIABLE',
@@ -515,6 +558,8 @@ export class NewEntryPage implements OnInit, OnDestroy {
       // parcelado) segue o fechamento e o vencimento da fatura, sem firstDueDate.
       ...(income || account?.type !== 'CREDIT_CARD' ? { firstDueDate: value.date } : {}),
       ...(payNow ? { payNow: true } : {}),
+      ...(notes ? { notes } : {}),
+      ...(tagIds.length > 0 ? { tagIds } : {}),
     };
     this.error.set(null);
     this.serverErrors.set({});

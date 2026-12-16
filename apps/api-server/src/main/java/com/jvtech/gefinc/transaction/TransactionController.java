@@ -10,6 +10,7 @@ import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,6 +41,7 @@ public class TransactionController {
       @RequestParam(required = false) HolderType holderType,
       @RequestParam(required = false) LocalDate dateFrom,
       @RequestParam(required = false) LocalDate dateTo,
+      @RequestParam(required = false) List<Long> tagIds,
       @RequestParam(required = false) String q,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "50") int size) {
@@ -54,6 +56,7 @@ public class TransactionController {
             holderType,
             dateFrom,
             dateTo,
+            tagIds,
             q);
     return service.list(CurrentUser.id(), filter, page, size);
   }

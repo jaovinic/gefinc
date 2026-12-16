@@ -39,13 +39,22 @@ function queueable(req: HttpRequest<unknown>, base: string, categories: () => { 
   }
   const tx = /^\/transactions\/(\d+)$/.exec(path);
   if (req.method === 'PATCH' && tx) {
-    const body = (req.body ?? {}) as { description?: string; amount?: string; dueDate?: string; categoryId?: number };
+    const body = (req.body ?? {}) as {
+      description?: string;
+      amount?: string;
+      dueDate?: string;
+      categoryId?: number;
+      notes?: string;
+      tagIds?: number[];
+    };
     const category = body.categoryId ? categories().find((c) => c.id === body.categoryId)?.name : undefined;
     const parts = [
       body.description ? `descrição "${body.description}"` : null,
       body.amount ? `valor ${formatBRL(body.amount)}` : null,
       body.dueDate ? `vencimento ${isoToBR(body.dueDate)}` : null,
       body.categoryId ? (category ? `categoria "${category}"` : 'categoria') : null,
+      body.notes !== undefined ? 'observação' : null,
+      body.tagIds !== undefined ? 'tags' : null,
     ].filter(Boolean);
     return {
       kind: 'EDIT_TX',
@@ -90,6 +99,10 @@ const isNetworkError = (error: unknown): boolean => error instanceof HttpErrorRe
 function queryOf(req: HttpRequest<unknown>): OverlayQuery {
   const params = new URLSearchParams(req.urlWithParams.split('?')[1] ?? '');
   const number = (key: string) => (params.get(key) ? Number(params.get(key)) : undefined);
+  const tagIds = params
+    .getAll('tagIds')
+    .map((v) => Number(v))
+    .filter((n) => Number.isFinite(n) && n > 0);
   return {
     month: params.get('month') ?? undefined,
     dateFrom: params.get('dateFrom') ?? undefined,
@@ -99,6 +112,7 @@ function queryOf(req: HttpRequest<unknown>): OverlayQuery {
     kind: (params.get('kind') as CategoryType | null) ?? undefined,
     status: (params.get('status') as TransactionStatus | null) ?? undefined,
     recurrenceType: (params.get('recurrenceType') as RecurrenceType | null) ?? undefined,
+    tagIds: tagIds.length > 0 ? tagIds : undefined,
     q: params.get('q') ?? undefined,
     holderType: (params.get('holderType') as HolderType | null) ?? undefined,
   };
@@ -130,7 +144,7 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
     return applyPending(
       body as TransactionPage,
       queue.ops(),
-      { accounts: reference.accounts(), categories: reference.categories(), today: todayIso() },
+      { accounts: reference.accounts(), categories: reference.categories(), tags: reference.tags(), today: todayIso() },
       queryOf(req),
     );
   };

@@ -12,6 +12,7 @@ import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
+import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.Patch;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -52,9 +53,10 @@ class TransactionCategoryConflictTest {
             categories,
             new CategorySwap(categories),
             mock(IncomeSettlement.class),
+            mock(TagService.class),
             Clock.systemUTC());
 
-    assertThatThrownBy(() -> service.patch(7, 9, new Patch(null, null, null, 5L, 0L)))
+    assertThatThrownBy(() -> service.patch(7, 9, new Patch(null, null, null, 5L, null, null, 0L)))
         .isInstanceOf(ApiException.class)
         .hasMessage("Categoria não encontrada.");
   }

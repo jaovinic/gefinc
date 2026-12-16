@@ -11,6 +11,7 @@ export * from './password.validator';
 export * from './problem';
 export * from './accounts.api';
 export * from './categories.api';
+export * from './tags.api';
 export * from './budgets.api';
 export * from './goals.api';
 export * from './reference-data';
