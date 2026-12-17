@@ -57,6 +57,10 @@ export function messageFor(problem: ApiProblem): string {
       return 'Este e-mail já está cadastrado.';
     case 'TOO_MANY_REQUESTS':
       return 'Muitas solicitações ou tentativas. Aguarde alguns minutos e tente novamente.';
+    case ERROR_CODES.exportBusy:
+      return 'O servidor está ocupado gerando outras exportações. Tente novamente em alguns segundos.';
+    case ERROR_CODES.exportInProgress:
+      return 'Você já tem uma exportação em andamento. Aguarde ela terminar e tente novamente.';
     case ERROR_CODES.invalidResetToken:
       return 'Este link é inválido, já foi usado ou expirou. Solicite um novo.';
     case ADMIN_ERROR_CODES.accountSuspended:

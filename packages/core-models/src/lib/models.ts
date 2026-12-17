@@ -209,6 +209,8 @@ export const ERROR_CODES = {
   accountInactive: 'ACCOUNT_INACTIVE',
   accountInUse: 'ACCOUNT_IN_USE',
   categoryInUse: 'CATEGORY_IN_USE',
+  exportBusy: 'EXPORT_BUSY',
+  exportInProgress: 'EXPORT_IN_PROGRESS',
   goalHasBalance: 'GOAL_HAS_BALANCE',
   insufficientBalance: 'INSUFFICIENT_BALANCE',
   invoiceBalanceViolation: 'INVOICE_BALANCE_VIOLATION',

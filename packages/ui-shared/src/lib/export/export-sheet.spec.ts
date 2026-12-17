@@ -203,6 +203,28 @@ describe('ExportSheet', () => {
     expect(t.done).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'TOO_MANY_REQUESTS',
+      'Muitas exportações seguidas. Aguarde um instante e tente novamente.',
+      'Muitas exportações seguidas. Aguarde um instante e tente novamente.',
+    ],
+    ['EXPORT_BUSY', 'detalhe do servidor', 'O servidor está ocupado gerando outras exportações.'],
+    ['EXPORT_IN_PROGRESS', 'detalhe do servidor', 'Você já tem uma exportação em andamento.'],
+  ])('a recusa %s, com corpo em blob, mostra a mensagem própria', async (code, detail, expected) => {
+    const t = setup({ month: '2026-11' });
+    t.submit();
+    t.request('transactions.csv').flush(new Blob([JSON.stringify({ code, detail })]), {
+      status: 429,
+      statusText: 'Too Many Requests',
+    });
+    await t.settle();
+    await t.settle();
+
+    expect(t.byId('export-error').textContent).toContain(expected);
+    expect(t.byId<HTMLButtonElement>('export-submit').disabled).toBe(false);
+  });
+
   it('sem conexão diz que exportar precisa de internet e não grava nada', async () => {
     const t = setup({ month: '2026-11' });
     t.submit();

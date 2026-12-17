@@ -22,6 +22,16 @@ describe('problem', () => {
     expect(messageFor(toProblem(http(500, {})))).toContain('erro inesperado');
   });
 
+  it('distingue servidor ocupado de exportação já em andamento, sem repetir a mensagem de cota', () => {
+    expect(messageFor(toProblem(http(429, { code: 'EXPORT_BUSY' })))).toBe(
+      'O servidor está ocupado gerando outras exportações. Tente novamente em alguns segundos.',
+    );
+    expect(messageFor(toProblem(http(429, { code: 'EXPORT_IN_PROGRESS' })))).toBe(
+      'Você já tem uma exportação em andamento. Aguarde ela terminar e tente novamente.',
+    );
+    expect(messageFor(toProblem(http(429, { code: 'TOO_MANY_REQUESTS' })))).toContain('Muitas solicitações');
+  });
+
   it('expõe a data limite da exclusão pendente', () => {
     const problem = toProblem(http(423, { code: 'ACCOUNT_DELETION_PENDING', deletionDate: '2026-12-10' }));
     expect(problem.extras['deletionDate']).toBe('2026-12-10');

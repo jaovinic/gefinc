@@ -4955,9 +4955,13 @@ export interface paths {
          * @description Mesmos filtros, validação e ordem (`dueDate desc, id desc`) de `GET /transactions`, sem paginação.
          *     Sem período, exporta o histórico inteiro. Lançamento dividido sai em **uma linha por fatia**; com
          *     `categoryId`, só as fatias daquela categoria. UTF-8 com BOM, fim de linha CRLF e textos protegidos
-         *     contra fórmula de planilha. Acima de 20.000 lançamentos responde `400` (nada é truncado). No
-         *     máximo 20 arquivos CSV por minuto por usuário e 3 gerações simultâneas em todo o servidor, nos
-         *     dois casos somando os três endpoints (ambos `429`).
+         *     contra fórmula de planilha. Acima de 20.000 lançamentos responde `400` (nada é truncado).
+         *
+         *     Uma exportação em andamento por usuário (CSV e PDF juntos), 3 gerações de CSV simultâneas em
+         *     todo o servidor e 20 arquivos CSV por minuto por usuário, somando os três endpoints. As três
+         *     recusas são `429` com `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS` (o usuário
+         *     já tem uma em andamento), `EXPORT_BUSY` (vagas do servidor ocupadas) e `TOO_MANY_REQUESTS`
+         *     (cota por minuto). As duas primeiras não consomem a cota.
          */
         get: {
             parameters: {
@@ -5014,7 +5018,9 @@ export interface paths {
          * Exporta o resumo por categoria em CSV
          * @description Soma dos lançamentos filtrados por natureza e categoria, com as fatias dos lançamentos divididos
          *     e sem dupla contagem. Receita fora de conta corrente ou dinheiro não entra. Mesmos filtros,
-         *     limites e formato de `/reports/transactions.csv`.
+         *     limites e formato de `/reports/transactions.csv`, inclusive uma exportação em andamento por
+         *     usuário e os três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`).
          */
         get: {
             parameters: {
@@ -5071,8 +5077,10 @@ export interface paths {
          * Exporta o histórico de transferências em CSV
          * @description Transferências pela data, da mais recente para a mais antiga. Sem período, exporta todas. `month`
          *     e o intervalo valem juntos (E). Com `holderType`, entra a transferência cuja origem ou destino é
-         *     do titular. Acima de 20.000 linhas responde `400`. Os limites de frequência e de gerações
-         *     simultâneas (`429`) são os de `/reports/transactions.csv`, compartilhados.
+         *     do titular. Acima de 20.000 linhas responde `400`. Os limites de frequência, de gerações
+         *     simultâneas e de uma exportação em andamento por usuário são os de `/reports/transactions.csv`,
+         *     compartilhados, com os mesmos três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`).
          */
         get: {
             parameters: {
@@ -5124,8 +5132,12 @@ export interface paths {
          *     desses filtros o documento é marcado como recorte filtrado e omite saldo e faturas. Com
          *     `categoryId`, o lançamento dividido aparece só com a parte daquela categoria, indicando o valor
          *     inteiro. Acima de
-         *     5.000 lançamentos responde `400`. No máximo 5 por minuto por usuário e 2 gerações simultâneas em
-         *     todo o servidor (ambos `429`).
+         *     5.000 lançamentos responde `400`.
+         *
+         *     Uma exportação em andamento por usuário (CSV e PDF juntos), 2 gerações de PDF simultâneas em
+         *     todo o servidor e 5 relatórios por minuto por usuário. As três recusas são `429` com
+         *     `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`. As duas primeiras não consomem a cota.
          */
         get: {
             parameters: {

@@ -255,6 +255,10 @@ export class ExportSheet implements OnInit {
       return 'Não foi possível salvar o arquivo. Tente novamente.';
     }
     const problem = toProblem(error);
-    return isOfflineProblem(problem) ? 'Exportar precisa de conexão com a internet.' : messageFor(problem);
+    if (isOfflineProblem(problem)) {
+      return 'Exportar precisa de conexão com a internet.';
+    }
+    // Na cota de exportação, o texto do servidor é mais preciso que o genérico de tentativas.
+    return problem.code === 'TOO_MANY_REQUESTS' ? (problem.detail ?? messageFor(problem)) : messageFor(problem);
   }
 }

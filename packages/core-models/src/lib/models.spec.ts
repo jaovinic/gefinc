@@ -16,6 +16,8 @@ describe('core-models', () => {
   it('expõe os códigos de erro tratados pelas interfaces', () => {
     expect(ERROR_CODES.staleVersion).toBe('STALE_VERSION');
     expect(ERROR_CODES.invoiceBalanceViolation).toBe('INVOICE_BALANCE_VIOLATION');
+    expect(ERROR_CODES.exportBusy).toBe('EXPORT_BUSY');
+    expect(ERROR_CODES.exportInProgress).toBe('EXPORT_IN_PROGRESS');
   });
 
   it('descreve as transferências entre contas como no contrato', () => {

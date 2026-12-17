@@ -15,6 +15,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.function.LongFunction;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -41,6 +43,10 @@ class ReportController {
       "Muitas exportações seguidas. Aguarde um instante e tente novamente.";
   private static final String PDF_LIMIT_MESSAGE =
       "Muitos relatórios seguidos. Aguarde um instante e tente novamente.";
+  private static final String BUSY_MESSAGE =
+      "O servidor está ocupado gerando outras exportações. Tente novamente em alguns segundos.";
+  private static final String IN_PROGRESS_MESSAGE =
+      "Você já tem uma exportação em andamento. Aguarde ela terminar e tente novamente.";
   private static final int BUSY_RETRY_SECONDS = 5;
   private static final int MIN_YEAR = 1900;
   private static final int MAX_YEAR = 2200;
@@ -52,6 +58,9 @@ class ReportController {
   private final Semaphore csvSlots;
   private final Semaphore pdfSlots;
   private final Clock clock;
+
+  /** Usuários com exportação em andamento (CSV e PDF juntos). Em memória: instância única. */
+  private final Set<Long> exporting = ConcurrentHashMap.newKeySet();
 
   ReportController(
       ReportDataService data,
@@ -173,32 +182,47 @@ class ReportController {
             accountId,
             categoryId,
             TagService.sanitizeFilterTagIds(tagIds));
-    long userId = CurrentUser.id();
-    pdfLimiter.acquire(Long.toString(userId), PDF_LIMIT_MESSAGE);
-    if (!pdfSlots.tryAcquire()) {
-      throw new TooManyRequestsException(PDF_LIMIT_MESSAGE, BUSY_RETRY_SECONDS);
-    }
-    try {
-      // A coleta usa uma transação curta; o desenho acontece fora dela, sem prender conexão.
-      byte[] pdf = renderer.render(data.summary(userId, request));
-      String period = month != null ? month.toString() : year.toString();
-      return file("gefinc-relatorio-" + period + ".pdf", MediaType.APPLICATION_PDF, pdf);
-    } finally {
-      pdfSlots.release();
-    }
+    // A coleta usa uma transação curta; o desenho acontece fora dela, sem prender conexão.
+    byte[] pdf =
+        generate(
+            pdfSlots,
+            pdfLimiter,
+            PDF_LIMIT_MESSAGE,
+            userId -> renderer.render(data.summary(userId, request)));
+    String period = month != null ? month.toString() : year.toString();
+    return file("gefinc-relatorio-" + period + ".pdf", MediaType.APPLICATION_PDF, pdf);
   }
 
-  /** Cota do usuário e vaga no servidor, ocupada enquanto o arquivo é montado. */
   private ResponseEntity<byte[]> export(String name, LongFunction<byte[]> generator) {
+    return csv(name, generate(csvSlots, csvLimiter, CSV_LIMIT_MESSAGE, generator));
+  }
+
+  /**
+   * Uma exportação por usuário, vaga no servidor e cota, nesta ordem: quem é recusado antes da cota
+   * não a consome. Usuário e vaga ficam ocupados enquanto o arquivo é montado.
+   */
+  private byte[] generate(
+      Semaphore slots,
+      PerKeyRateLimiter limiter,
+      String limitMessage,
+      LongFunction<byte[]> generator) {
     long userId = CurrentUser.id();
-    csvLimiter.acquire(Long.toString(userId), CSV_LIMIT_MESSAGE);
-    if (!csvSlots.tryAcquire()) {
-      throw new TooManyRequestsException(CSV_LIMIT_MESSAGE, BUSY_RETRY_SECONDS);
+    if (!exporting.add(userId)) {
+      throw new TooManyRequestsException(
+          ErrorCode.EXPORT_IN_PROGRESS, IN_PROGRESS_MESSAGE, BUSY_RETRY_SECONDS);
     }
     try {
-      return csv(name, generator.apply(userId));
+      if (!slots.tryAcquire()) {
+        throw new TooManyRequestsException(ErrorCode.EXPORT_BUSY, BUSY_MESSAGE, BUSY_RETRY_SECONDS);
+      }
+      try {
+        limiter.acquire(Long.toString(userId), limitMessage);
+        return generator.apply(userId);
+      } finally {
+        slots.release();
+      }
     } finally {
-      csvSlots.release();
+      exporting.remove(userId);
     }
   }
 
