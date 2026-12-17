@@ -48,3 +48,4 @@ export * from './lib/goals/goal-pace';
 export * from './lib/tags/tag-chip';
 export * from './lib/tags/tag-picker';
 export * from './lib/tags/tags-manager';
+export * from './lib/export/file-delivery';

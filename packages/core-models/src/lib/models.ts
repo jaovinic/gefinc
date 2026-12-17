@@ -12,6 +12,7 @@ export type CategoryType = Schemas['CategoryType'];
 export type RecurrenceType = Schemas['RecurrenceType'];
 export type RecurrenceFrequency = Schemas['RecurrenceFrequency'];
 export type TransactionStatus = Schemas['TransactionStatus'];
+export type CsvDelimiter = Schemas['CsvDelimiter'];
 
 export type Problem = Schemas['Problem'];
 export type ValidationProblem = Schemas['ValidationProblem'];
@@ -198,6 +199,7 @@ export const ACCOUNT_ICONS = [
 export const CATEGORY_TYPES = ['INCOME', 'EXPENSE'] as const satisfies readonly CategoryType[];
 export const RECURRENCE_TYPES = ['FIXED', 'VARIABLE', 'INSTALLMENT'] as const satisfies readonly RecurrenceType[];
 export const TRANSACTION_STATUSES = ['PENDING', 'PAID'] as const satisfies readonly TransactionStatus[];
+export const CSV_DELIMITERS = ['semicolon', 'comma'] as const satisfies readonly CsvDelimiter[];
 /** Tipos de conta que participam de transferências (cartão de crédito nunca; pagar fatura é outro fluxo). */
 export const TRANSFERABLE_ACCOUNT_TYPES = ['CHECKING', 'CASH'] as const satisfies readonly AccountType[];
 

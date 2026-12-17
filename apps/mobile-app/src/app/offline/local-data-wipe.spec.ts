@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { clearExportCache } from '../files/export-cache';
 import { CACHE_KEY_STORAGE, CacheCrypto } from './cache-crypto';
 import { CacheStore } from './cache-store';
 import { DevicePreferences } from '../lock/device-preferences';
@@ -6,6 +7,8 @@ import { RemindersService } from '../reminders/reminders.service';
 import { LocalDataWipe } from './local-data-wipe';
 import { PendingQueue } from './pending-queue';
 import { UserScope } from './user-scope';
+
+jest.mock('../files/export-cache', () => ({ clearExportCache: jest.fn(async () => undefined) }));
 
 describe('LocalDataWipe (dados locais ao encerrar a sessão)', () => {
   const cache = { clearUser: jest.fn(async () => undefined), clearAll: jest.fn(async () => undefined) };
@@ -58,5 +61,23 @@ describe('LocalDataWipe (dados locais ao encerrar a sessão)', () => {
     expect(queue.discardAll).not.toHaveBeenCalled();
     expect(crypto.reset).not.toHaveBeenCalled();
     expect(reminders.cancelAll).not.toHaveBeenCalled();
+  });
+
+  it('qualquer fim de sessão apaga os arquivos exportados que ficaram no cache', async () => {
+    const wipe = TestBed.inject(LocalDataWipe);
+    const clear = clearExportCache as jest.Mock;
+    for (const reason of ['logout', 'deleted', 'expired'] as const) {
+      clear.mockClear();
+      await wipe.onSessionEnded(reason);
+      expect(clear).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('falha ao apagar os arquivos exportados não interrompe o restante da limpeza', async () => {
+    (clearExportCache as jest.Mock).mockRejectedValueOnce(new Error('plugin indisponível'));
+
+    await TestBed.inject(LocalDataWipe).onSessionEnded('logout');
+
+    expect(crypto.reset).toHaveBeenCalled();
   });
 });

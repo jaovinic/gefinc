@@ -12,6 +12,7 @@ import { UserScope } from './user-scope';
  *
  * - Sair ou excluir a conta: apaga a cópia local, a fila de operações, as preferências do aparelho, os
  *   lembretes agendados e a chave de cifra.
+ * - Em qualquer caso: apaga os arquivos exportados (CSV e PDF) que ficaram no cache do app.
  * - Sessão perdida (expirada ou revogada): apaga só a cópia local, que se refaz sozinha. A fila e a
  *   chave ficam, para o mesmo usuário continuar de onde parou ao entrar de novo; os dados dela só são
  *   lidos com a chave e só pelo usuário a quem pertencem.
@@ -26,6 +27,7 @@ export class LocalDataWipe {
   private readonly reminders = inject(RemindersService);
 
   async onSessionEnded(reason: SessionEndReason): Promise<void> {
+    await this.clearExports();
     if (reason === 'expired') {
       const user = this.scope.id();
       if (user) {
@@ -46,5 +48,14 @@ export class LocalDataWipe {
     }
     await this.reminders.cancelAll();
     await this.crypto.reset();
+  }
+
+  private async clearExports(): Promise<void> {
+    try {
+      const { clearExportCache } = await import('../files/export-cache');
+      await clearExportCache();
+    } catch {
+      /* plugin indisponível: o restante da limpeza não pode parar */
+    }
   }
 }

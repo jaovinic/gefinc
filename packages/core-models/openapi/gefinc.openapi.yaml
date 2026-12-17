@@ -26,6 +26,8 @@ tags:
   - name: Invoices
   - name: Transfers
   - name: Dashboard
+  - name: Reports
+    description: Exportação de dados em CSV e PDF, gerada sob demanda e sem gravar arquivos no servidor.
   - name: Simulations
     description: Simulações financeiras sem persistência de dados.
   - name: Alerts
@@ -2453,6 +2455,124 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
 
   # ------------------------------------------------------------ Dashboard
+  # ---------------------------------------------------------------- Reports
+  /reports/transactions.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta os lançamentos filtrados em CSV
+      description: |
+        Mesmos filtros, validação e ordem (`dueDate desc, id desc`) de `GET /transactions`, sem paginação.
+        Sem período, exporta o histórico inteiro. Lançamento dividido sai em **uma linha por fatia**; com
+        `categoryId`, só as fatias daquela categoria. UTF-8 com BOM, fim de linha CRLF e textos protegidos
+        contra fórmula de planilha. Acima de 20.000 lançamentos responde `400` (nada é truncado). No
+        máximo 20 arquivos CSV por minuto por usuário e 3 gerações simultâneas em todo o servidor, nos
+        dois casos somando os três endpoints (ambos `429`).
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportKind'
+        - $ref: '#/components/parameters/ReportRecurrenceType'
+        - $ref: '#/components/parameters/ReportStatus'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportTagIds'
+        - $ref: '#/components/parameters/ReportQuery'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/categories.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta o resumo por categoria em CSV
+      description: |
+        Soma dos lançamentos filtrados por natureza e categoria, com as fatias dos lançamentos divididos
+        e sem dupla contagem. Receita fora de conta corrente ou dinheiro não entra. Mesmos filtros,
+        limites e formato de `/reports/transactions.csv`.
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportKind'
+        - $ref: '#/components/parameters/ReportRecurrenceType'
+        - $ref: '#/components/parameters/ReportStatus'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportTagIds'
+        - $ref: '#/components/parameters/ReportQuery'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/transfers.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta o histórico de transferências em CSV
+      description: |
+        Transferências pela data, da mais recente para a mais antiga. Sem período, exporta todas. `month`
+        e o intervalo valem juntos (E). Com `holderType`, entra a transferência cuja origem ou destino é
+        do titular. Acima de 20.000 linhas responde `400`. Os limites de frequência e de gerações
+        simultâneas (`429`) são os de `/reports/transactions.csv`, compartilhados.
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/summary.pdf:
+    get:
+      tags: [Reports]
+      summary: Relatório mensal ou anual em PDF
+      description: |
+        Exige exatamente um entre `month` e `year`. Sem conta, categoria ou tags, os totais são os mesmos
+        do Dashboard, com saldo na data final do período (limitada a hoje) e faturas de cartão. Com algum
+        desses filtros o documento é marcado como recorte filtrado e omite saldo e faturas. Com
+        `categoryId`, o lançamento dividido aparece só com a parte daquela categoria, indicando o valor
+        inteiro. Acima de
+        5.000 lançamentos responde `400`. No máximo 5 por minuto por usuário e 2 gerações simultâneas em
+        todo o servidor (ambos `429`).
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - name: year
+          in: query
+          description: Ano do relatório anual
+          schema: { type: integer, minimum: 1900, maximum: 2200 }
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportTagIds'
+      responses:
+        '200':
+          description: Relatório em PDF
+          headers:
+            Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /dashboard:
     get:
       tags: [Dashboard]
@@ -2822,13 +2942,83 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    ReportMonth:
+      name: month
+      in: query
+      description: Mês de vencimento (nas transferências, o mês da data)
+      schema: { $ref: '#/components/schemas/Month' }
+    ReportDateFrom:
+      name: dateFrom
+      in: query
+      description: A partir desta data (inclusiva)
+      schema: { type: string, format: date }
+    ReportDateTo:
+      name: dateTo
+      in: query
+      description: Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`.
+      schema: { type: string, format: date }
+    ReportAccountId:
+      name: accountId
+      in: query
+      schema: { type: integer, format: int64 }
+    ReportCategoryId:
+      name: categoryId
+      in: query
+      schema: { type: integer, format: int64 }
+    ReportKind:
+      name: kind
+      in: query
+      schema: { $ref: '#/components/schemas/CategoryType' }
+    ReportRecurrenceType:
+      name: recurrenceType
+      in: query
+      schema: { $ref: '#/components/schemas/RecurrenceType' }
+    ReportStatus:
+      name: status
+      in: query
+      schema: { $ref: '#/components/schemas/TransactionStatus' }
+    ReportHolderType:
+      name: holderType
+      in: query
+      description: Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada
+      schema: { $ref: '#/components/schemas/HolderType' }
+    ReportTagIds:
+      name: tagIds
+      in: query
+      description: Qualquer uma das tags informadas (até 20)
+      schema:
+        type: array
+        maxItems: 20
+        items: { type: integer, format: int64 }
+    ReportQuery:
+      name: q
+      in: query
+      description: Busca na descrição ou observação (até 120 caracteres)
+      schema: { type: string, maxLength: 120 }
+    CsvDelimiter:
+      name: delimiter
+      in: query
+      description: >-
+        `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto
+        decimal e `yyyy-MM-dd`
+      schema: { $ref: '#/components/schemas/CsvDelimiter' }
 
   headers:
+    ContentDisposition:
+      description: "`attachment` com o nome do arquivo"
+      schema: { type: string }
     IdempotentReplayed:
       description: "`true` quando a resposta é a original guardada para a chave de idempotência"
       schema: { type: string, enum: ['true'] }
 
   responses:
+    CsvFile:
+      description: Arquivo CSV (UTF-8 com BOM)
+      headers:
+        Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+      content:
+        text/csv:
+          schema: { type: string, format: binary }
     BadRequest:
       description: Requisição inválida (período, cabeçalho ou parâmetro malformado)
       content:
@@ -2890,6 +3080,10 @@ components:
           schema: { $ref: '#/components/schemas/MaintenanceProblem' }
 
   schemas:
+    CsvDelimiter:
+      type: string
+      enum: [semicolon, comma]
+      default: semicolon
     Money:
       type: string
       pattern: '^-?\d+\.\d{2}$'

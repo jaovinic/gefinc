@@ -78,6 +78,14 @@ public class DashboardService {
     }
   }
 
+  public record CategoryBreakdown(List<CategoryAmount> expense, List<CategoryAmount> income) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "CategoryBreakdown[REDACTED]";
+    }
+  }
+
   static final int MAX_HISTORY_MONTHS = 24;
 
   public record Comparison(
@@ -277,13 +285,13 @@ public class DashboardService {
     // Agregação por categoria considerando splits quando presentes (zero dupla contagem).
     accumulateCategoryTotals(
         byCategory,
-        categoryRows(userId, first, CategoryType.EXPENSE, false),
+        categoryRows(userId, first, first, CategoryType.EXPENSE, false),
         holderType,
         accountsById);
     Map<Long, BigDecimal> byIncomeCategory = new HashMap<>();
     accumulateCategoryTotals(
         byIncomeCategory,
-        categoryRows(userId, first, CategoryType.INCOME, true),
+        categoryRows(userId, first, first, CategoryType.INCOME, true),
         holderType,
         accountsById);
 
@@ -363,6 +371,36 @@ public class DashboardService {
     return points;
   }
 
+  /**
+   * Despesas e receitas por categoria nos meses de {@code from} a {@code to} (inclusive), com a
+   * mesma regra do painel do mês.
+   */
+  @Transactional
+  public CategoryBreakdown categoryTotals(
+      long userId, YearMonth from, YearMonth to, HolderType holderType) {
+    incomeSettlement.settleDue(userId);
+    Map<Long, Account> accountsById =
+        accounts.findAllOfUser(userId).stream()
+            .collect(Collectors.toMap(Account::getId, Function.identity()));
+    Map<Long, Category> categoriesById =
+        categories.findAllOfUser(userId).stream()
+            .collect(Collectors.toMap(Category::getId, Function.identity()));
+    Map<Long, BigDecimal> expense = new HashMap<>();
+    accumulateCategoryTotals(
+        expense,
+        categoryRows(userId, from.atDay(1), to.atDay(1), CategoryType.EXPENSE, false),
+        holderType,
+        accountsById);
+    Map<Long, BigDecimal> income = new HashMap<>();
+    accumulateCategoryTotals(
+        income,
+        categoryRows(userId, from.atDay(1), to.atDay(1), CategoryType.INCOME, true),
+        holderType,
+        accountsById);
+    return new CategoryBreakdown(
+        categoryAmounts(expense, categoriesById), categoryAmounts(income, categoriesById));
+  }
+
   static Double deltaPercent(BigDecimal current, BigDecimal previous) {
     if (previous == null || previous.signum() <= 0) {
       return null;
@@ -374,7 +412,7 @@ public class DashboardService {
         .doubleValue();
   }
 
-  static Double ratioPercent(BigDecimal part, BigDecimal total) {
+  public static Double ratioPercent(BigDecimal part, BigDecimal total) {
     if (total == null || total.signum() <= 0) {
       return null;
     }
@@ -624,11 +662,12 @@ public class DashboardService {
   }
 
   /**
-   * Totais por conta e categoria no mês usando {@code transaction_splits} quando a ocorrência é
-   * dividida e {@code transactions.category_id} quando não há divisão.
+   * Totais por conta e categoria nos meses de {@code from} a {@code to} usando {@code
+   * transaction_splits} quando a ocorrência é dividida e {@code transactions.category_id} quando
+   * não há divisão.
    */
   private List<Object[]> categoryRows(
-      long userId, LocalDate month, CategoryType type, boolean balanceAccountsOnly) {
+      long userId, LocalDate from, LocalDate to, CategoryType type, boolean balanceAccountsOnly) {
     String accountJoin = balanceAccountsOnly ? ", Account a" : "";
     String accountFilter =
         balanceAccountsOnly
@@ -642,14 +681,15 @@ public class DashboardService {
                     + accountJoin
                     + " where c.id = t.categoryId and c.userId = t.userId"
                     + accountFilter
-                    + " and c.type = :type and t.userId = :userId and t.referenceMonth = :month"
+                    + " and c.type = :type and t.userId = :userId and t.referenceMonth between :from and :to"
                     + " and not exists (select 1 from TransactionSplit s"
                     + " where s.transactionId = t.id and s.userId = t.userId)"
                     + " group by t.accountId, t.categoryId",
                 Object[].class)
             .setParameter("type", type)
             .setParameter("userId", userId)
-            .setParameter("month", month);
+            .setParameter("from", from)
+            .setParameter("to", to);
 
     var splitQuery =
         em.createQuery(
@@ -659,12 +699,13 @@ public class DashboardService {
                     + " where s.transactionId = t.id and s.userId = t.userId"
                     + " and c.id = s.categoryId and c.userId = s.userId"
                     + accountFilter
-                    + " and c.type = :type and t.userId = :userId and t.referenceMonth = :month"
+                    + " and c.type = :type and t.userId = :userId and t.referenceMonth between :from and :to"
                     + " group by t.accountId, s.categoryId",
                 Object[].class)
             .setParameter("type", type)
             .setParameter("userId", userId)
-            .setParameter("month", month);
+            .setParameter("from", from)
+            .setParameter("to", to);
 
     if (balanceAccountsOnly) {
       List<AccountType> balanceTypes = List.of(AccountType.CHECKING, AccountType.CASH);

@@ -14,6 +14,7 @@ const card = (fill: string): IconPath[] => [p('M3 6h18v12H3z', fill), p('M3 10h1
  */
 export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   // contas e cartões
+  download: [p('M12 3v12M7 10l5 5 5-5M5 21h14')],
   bank: [p('M3 9.5 12 4l9 5.5zM5.5 12v6M10 12v6M14 12v6M18.5 12v6M3 21h18')],
   building: [p('M5 21V4h9v17M14 9h5v12M9 8h1M9 12h1M9 16h1M17 13h.01M17 17h.01M3 21h18')],
   briefcase: [p('M4 8h16v12H4zM9 8V5h6v3M4 13h16')],

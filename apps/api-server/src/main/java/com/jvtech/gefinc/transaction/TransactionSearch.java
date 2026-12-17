@@ -2,12 +2,9 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.AccountType;
 import com.jvtech.gefinc.account.HolderType;
-import com.jvtech.gefinc.category.CategoryType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
-import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -17,26 +14,49 @@ import org.springframework.stereotype.Repository;
 @Repository
 class TransactionSearch {
 
-  record Filter(
-      YearMonth month,
-      Long accountId,
-      Long categoryId,
-      CategoryType kind,
-      RecurrenceType recurrenceType,
-      TransactionStatus status,
-      HolderType holderType,
-      LocalDate dateFrom,
-      LocalDate dateTo,
-      List<Long> tagIds,
-      String q) {}
-
   record Row(Transaction transaction, TransactionGroup group) {}
 
   record Result(List<Row> rows, long total) {}
 
   @PersistenceContext private EntityManager em;
 
-  Result search(long userId, Filter filter, int page, int size) {
+  private record Criteria(String where, List<Object[]> params) {}
+
+  Result search(long userId, TransactionFilter filter, int page, int size) {
+    return new Result(rows(userId, filter, page, size), count(userId, filter));
+  }
+
+  /** Quantas ocorrências o filtro alcança, sem carregar nenhuma. */
+  long count(long userId, TransactionFilter filter) {
+    Criteria criteria = criteria(filter);
+    Query count = em.createQuery("select count(t)" + criteria.where());
+    bind(count, userId, criteria);
+    return (Long) count.getSingleResult();
+  }
+
+  List<Row> rows(long userId, TransactionFilter filter, int page, int size) {
+    Criteria criteria = criteria(filter);
+    Query select =
+        em.createQuery("select t, g" + criteria.where() + " order by t.dueDate desc, t.id desc")
+            .setFirstResult(page * size)
+            .setMaxResults(size);
+    bind(select, userId, criteria);
+    List<Row> rows = new ArrayList<>();
+    for (Object result : select.getResultList()) {
+      Object[] pair = (Object[]) result;
+      rows.add(new Row((Transaction) pair[0], (TransactionGroup) pair[1]));
+    }
+    return rows;
+  }
+
+  private static void bind(Query query, long userId, Criteria criteria) {
+    query.setParameter("userId", userId);
+    for (Object[] param : criteria.params()) {
+      query.setParameter((String) param[0], param[1]);
+    }
+  }
+
+  private static Criteria criteria(TransactionFilter filter) {
     StringBuilder where =
         new StringBuilder(
             " from Transaction t, TransactionGroup g where g.id = t.groupId and g.userId = t.userId"
@@ -112,24 +132,7 @@ class TransactionSearch {
       }
     }
 
-    Query count = em.createQuery("select count(t)" + where);
-    Query select =
-        em.createQuery("select t, g" + where + " order by t.dueDate desc, t.id desc")
-            .setFirstResult(page * size)
-            .setMaxResults(size);
-    for (Query query : new Query[] {count, select}) {
-      query.setParameter("userId", userId);
-      for (Object[] param : params) {
-        query.setParameter((String) param[0], param[1]);
-      }
-    }
-    long total = (Long) count.getSingleResult();
-    List<Row> rows = new ArrayList<>();
-    for (Object result : select.getResultList()) {
-      Object[] pair = (Object[]) result;
-      rows.add(new Row((Transaction) pair[0], (TransactionGroup) pair[1]));
-    }
-    return new Result(rows, total);
+    return new Criteria(where.toString(), params);
   }
 
   private static String escapeLike(String value) {

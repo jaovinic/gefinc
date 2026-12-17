@@ -12,23 +12,33 @@ import org.springframework.data.repository.query.Param;
 /** Toda consulta é filtrada pelo usuário dono (Princípio III). */
 public interface TransferRepository extends JpaRepository<AccountTransfer, Long> {
 
+  String IN_PERIOD =
+      " from AccountTransfer t where t.userId = :userId"
+          + " and t.transferDate between :from and :to"
+          + " and (:accountId is null or t.fromAccountId = :accountId"
+          + " or t.toAccountId = :accountId)";
+
   Optional<AccountTransfer> findByIdAndUserId(long id, long userId);
 
   /**
    * Transferências do período, da mais recente para a mais antiga; com {@code accountId}, só as que
    * têm a conta como origem ou destino.
    */
-  @Query(
-      "select t from AccountTransfer t where t.userId = :userId"
-          + " and t.transferDate between :from and :to"
-          + " and (:accountId is null or t.fromAccountId = :accountId"
-          + " or t.toAccountId = :accountId) order by t.transferDate desc, t.id desc")
+  @Query("select t" + IN_PERIOD + " order by t.transferDate desc, t.id desc")
   Page<AccountTransfer> search(
       @Param("userId") long userId,
       @Param("from") LocalDate from,
       @Param("to") LocalDate to,
       @Param("accountId") Long accountId,
       Pageable pageable);
+
+  /** Quantas transferências {@link #search} alcança, sem carregar nenhuma. */
+  @Query("select count(t)" + IN_PERIOD)
+  long countBetween(
+      @Param("userId") long userId,
+      @Param("from") LocalDate from,
+      @Param("to") LocalDate to,
+      @Param("accountId") Long accountId);
 
   /** Transferências em que a conta é origem ou destino (impede a exclusão da conta). */
   @Query(

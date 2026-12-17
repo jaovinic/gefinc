@@ -14,3 +14,5 @@ export * from './lib/simulations/purchase-simulator';
 export * from './lib/simulations/purchase-simulator-page';
 export * from './lib/alerts/alerts-page';
 export * from './lib/alerts/alert-preferences-card';
+export * from './lib/auth/privacy/privacy-notice';
+export * from './lib/auth/register/invitation-accept';

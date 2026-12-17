@@ -32,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class TransactionService {
 
   private static final int MAX_PAGE_SIZE = 200;
-  private static final int MAX_SEARCH_LENGTH = 120;
 
   @PersistenceContext private EntityManager em;
 
@@ -110,41 +109,42 @@ public class TransactionService {
   }
 
   @Transactional
-  public TransactionPage list(long userId, TransactionSearch.Filter filter, int page, int size) {
+  public TransactionPage list(long userId, TransactionFilter filter, int page, int size) {
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
       throw new ApiException(ErrorCode.BAD_REQUEST, "Paginação inválida.");
     }
-    if (filter.dateFrom() != null
-        && filter.dateTo() != null
-        && filter.dateFrom().isAfter(filter.dateTo())) {
-      throw new ApiException(ErrorCode.BAD_REQUEST, "A data inicial não pode ser após a final.");
-    }
-    if (filter.q() != null && filter.q().strip().length() > MAX_SEARCH_LENGTH) {
-      throw new ApiException(ErrorCode.BAD_REQUEST, "Busca muito longa.");
-    }
-    List<Long> cleanTagIds = TagService.sanitizeFilterTagIds(filter.tagIds());
-    TransactionSearch.Filter normalizedFilter =
-        new TransactionSearch.Filter(
-            filter.month(),
-            filter.accountId(),
-            filter.categoryId(),
-            filter.kind(),
-            filter.recurrenceType(),
-            filter.status(),
-            filter.holderType(),
-            filter.dateFrom(),
-            filter.dateTo(),
-            cleanTagIds,
-            filter.q());
+    TransactionFilter normalized = filter.validated();
     incomeSettlement.settleDue(userId);
-    TransactionSearch.Result result = search.search(userId, normalizedFilter, page, size);
-    return new TransactionPage(
-        mapper.toResponses(
-            result.rows().stream().map(TransactionSearch.Row::transaction).toList(),
-            groupByTransaction(result.rows())),
-        page,
-        size,
-        result.total());
+    TransactionSearch.Result result = search.search(userId, normalized, page, size);
+    return new TransactionPage(toResponses(result.rows()), page, size, result.total());
+  }
+
+  /**
+   * Todas as ocorrências do filtro, na mesma ordem da listagem. Acima de {@code maxRows} a
+   * exportação é recusada: nunca se trunca em silêncio.
+   */
+  @Transactional
+  public List<TransactionResponse> export(long userId, TransactionFilter filter, int maxRows) {
+    TransactionFilter normalized = filter.validated();
+    incomeSettlement.settleDue(userId);
+    requireExportable(search.count(userId, normalized), maxRows);
+    List<TransactionSearch.Row> rows = search.rows(userId, normalized, 0, maxRows + 1);
+    // Outra requisição pode ter incluído linhas entre a contagem e a leitura.
+    requireExportable(rows.size(), maxRows);
+    return toResponses(rows);
+  }
+
+  private static void requireExportable(long total, int maxRows) {
+    if (total > maxRows) {
+      throw new ApiException(
+          ErrorCode.BAD_REQUEST,
+          "A exportação passa de " + maxRows + " lançamentos. Refine o período ou os filtros.");
+    }
+  }
+
+  private List<TransactionResponse> toResponses(List<TransactionSearch.Row> rows) {
+    return mapper.toResponses(
+        rows.stream().map(TransactionSearch.Row::transaction).toList(), groupByTransaction(rows));
   }
 
   private static Function<Transaction, TransactionGroup> groupByTransaction(

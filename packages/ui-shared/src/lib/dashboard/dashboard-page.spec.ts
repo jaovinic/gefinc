@@ -196,7 +196,8 @@ describe('DashboardPage', () => {
     FakeIntersectionObserver.visible = false;
     const reload = jest.spyOn(DashboardPage.prototype as unknown as { reloadPage(): void }, 'reloadPage').mockImplementation(() => undefined);
     const { el, fixture } = await setup(full);
-    const blocks = await fixture.getDeferBlocks();
+    // O primeiro bloco da tela é o do botão Exportar; os outros dois são os gráficos.
+    const [, ...blocks] = await fixture.getDeferBlocks();
     expect(blocks).toHaveLength(2);
     for (const block of blocks) await block.render(DeferBlockState.Error);
     fixture.detectChanges();
@@ -210,6 +211,36 @@ describe('DashboardPage', () => {
 
     const retry = alerts[0].querySelector('button') as HTMLButtonElement;
     expect(retry.textContent).toContain('Tentar novamente');
+    retry.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
+  it('oferece a exportação carregada sob demanda, já em PDF, com o mês e o titular do painel', async () => {
+    const { el, fixture, http } = await setup(full);
+    const [exportBlock] = await fixture.getDeferBlocks();
+    await exportBlock.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+
+    (el.querySelector('[data-testid="open-export-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect((el.querySelector('[data-testid="export-format-pdf"]') as HTMLInputElement).checked).toBe(true);
+    (el.querySelector('[data-testid="export-submit"]') as HTMLButtonElement).click();
+
+    const req = http.expectOne((r) => r.url === `${API}/reports/summary.pdf`);
+    expect(req.request.params.get('month')).toBe(month);
+    expect(req.request.params.has('holderType')).toBe(false);
+  });
+
+  it('se o trecho do Exportar não carregar, o botão vira "tentar de novo" e recarrega a tela', async () => {
+    const reload = jest.spyOn(DashboardPage.prototype as unknown as { reloadPage(): void }, 'reloadPage').mockImplementation(() => undefined);
+    const { el, fixture } = await setup(full);
+    const [exportBlock] = await fixture.getDeferBlocks();
+    await exportBlock.render(DeferBlockState.Error);
+    fixture.detectChanges();
+
+    const retry = el.querySelector('[data-testid="export-load-error"]') as HTMLButtonElement;
+    expect(retry.textContent).toContain('Exportar');
     retry.click();
     expect(reload).toHaveBeenCalledTimes(1);
     reload.mockRestore();

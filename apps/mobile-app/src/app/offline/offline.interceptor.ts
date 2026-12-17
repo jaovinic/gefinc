@@ -125,7 +125,8 @@ function queryOf(req: HttpRequest<unknown>): OverlayQuery {
  */
 export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
   const base = inject(API_BASE_URL);
-  if (!req.url.startsWith(base) || req.url.startsWith(`${base}/auth/`) || req.context.get(BYPASS_OFFLINE)) {
+  // Arquivo exportado (blob) é gerado na hora: nunca vai para a cópia local nem é servido dela.
+  if (!req.url.startsWith(base) || req.url.startsWith(`${base}/auth/`) || req.context.get(BYPASS_OFFLINE) || req.responseType === 'blob') {
     return next(req);
   }
   const cache = inject(CacheStore);

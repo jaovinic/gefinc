@@ -21,6 +21,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <jjwt.version>0.13.0</jjwt.version>
     <greenmail.version>2.1.14</greenmail.version>
+    <openpdf.version>3.0.5</openpdf.version>
     <swagger-request-validator.version>3.0.0</swagger-request-validator.version>
   </properties>
 
@@ -83,6 +84,19 @@
       <groupId>net.logstash.logback</groupId>
       <artifactId>logstash-logback-encoder</artifactId>
       <version>8.1</version>
+    </dependency>
+    <!-- Relatórios em PDF. Usado sem modificação, sob a MPL 2.0 (licença dupla LGPL/MPL). -->
+    <dependency>
+      <groupId>com.github.librepdf</groupId>
+      <artifactId>openpdf</artifactId>
+      <version>${openpdf.version}</version>
+      <exclusions>
+        <!-- Só serve a fontes WOFF2 e traz binários nativos por plataforma; usamos TTF. -->
+        <exclusion>
+          <groupId>com.aayushatharva.brotli4j</groupId>
+          <artifactId>brotli4j</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <!-- Testes -->

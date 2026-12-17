@@ -17,6 +17,8 @@ import { HolderSwitch } from '../holder-switch/holder-switch';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
 import { transferableAccounts } from '../accounts/account-rules';
+import { ExportButton } from '../export/export-button';
+import type { ExportContext } from '../export/export-sheet';
 import { Icon } from '../icons/icon';
 import { DateField } from '../date-field/date-field';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -63,7 +65,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ActionMenu, AnticipatePanel, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, SplitBadge, SplitEditor, TagChip, TagPicker, TagsManager],
+  imports: [AccountBadge, AccountPicker, ActionMenu, AnticipatePanel, ConfirmDialog, DateField, ExportButton, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, SplitBadge, SplitEditor, TagChip, TagPicker, TagsManager],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -84,6 +86,7 @@ export const IMPACT_WAIT_MS = 3_000;
             <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="tagsOpen.set(true)">
               Tags
             </button>
+            <gef-export-button [context]="exportContext()" />
             <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:flex-none md:w-auto" (click)="formOpen.set(true)">
               <gef-icon name="plus" [size]="18" />Novo lançamento
             </button>
@@ -741,6 +744,20 @@ export class TransactionsPage implements OnInit {
   private readonly incomeIds = computed(
     () => new Set(this.reference.categories().filter((c) => c.type === 'INCOME').map((c) => c.id)),
   );
+
+  /** Os mesmos filtros da listagem, para o arquivo sair igual ao que está na tela. */
+  protected readonly exportContext = computed<ExportContext>(() => ({
+    month: this.periodActive() ? null : this.month(),
+    dateFrom: this.dateFrom() || undefined,
+    dateTo: this.dateTo() || undefined,
+    kind: this.kind() || undefined,
+    status: this.status() || undefined,
+    accountId: this.accountId() || undefined,
+    categoryId: this.categoryId() || undefined,
+    holderType: this.holderView.effective(),
+    tagIds: this.selectedTagIds().length > 0 ? this.selectedTagIds() : undefined,
+    q: this.searchQuery() || undefined,
+  }));
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {

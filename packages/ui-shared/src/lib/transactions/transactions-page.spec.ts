@@ -108,6 +108,21 @@ describe('TransactionsPage', () => {
     http.verify();
   });
 
+  it('Exportar leva os filtros ativos da tela para o arquivo', async () => {
+    const { el, http, fixture } = await setup(undefined, { query: { month: '2026-12', status: 'PENDING', kind: 'EXPENSE' } });
+
+    (el.querySelector('[data-testid="open-export-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect((el.querySelector('[data-testid="export-format-transactions"]') as HTMLInputElement).checked).toBe(true);
+    (el.querySelector('[data-testid="export-submit"]') as HTMLButtonElement).click();
+
+    const req = http.expectOne((r) => r.url === `${API}/reports/transactions.csv`);
+    expect(req.request.params.get('month')).toBe('2026-12');
+    expect(req.request.params.get('status')).toBe('PENDING');
+    expect(req.request.params.get('kind')).toBe('EXPENSE');
+    expect(req.request.params.has('accountId')).toBe(false);
+  });
+
   it('despesa aparece em vermelho e receita em verde', async () => {
     const { el, http } = await setup();
     expect(el.querySelector('tbody td[data-kind="expense"]')?.className).toContain('text-gefinc-danger');
