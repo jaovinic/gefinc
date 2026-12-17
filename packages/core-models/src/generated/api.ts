@@ -3851,6 +3851,10 @@ export interface paths {
          *     principal); `skippedSplitCount` informa quantos pendentes ficaram com categoria diferente
          *     da pedida. Fora do lançamento fixo, se todas as pendentes são divididas e ficam de fora, o
          *     grupo mantém a categoria atual.
+         *
+         *     Cada ocorrência que muda de categoria tem a `version` incrementada em 1: uma edição feita
+         *     sobre a anterior responde `409 STALE_VERSION`. As pagas, as divididas e as que já estavam
+         *     na categoria pedida mantêm a `version`.
          */
         put: {
             parameters: {

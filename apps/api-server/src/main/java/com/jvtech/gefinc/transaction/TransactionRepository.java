@@ -13,6 +13,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
   Optional<Transaction> findByIdAndUserId(long id, long userId);
 
+  /** Só a conta, para travá-la antes de carregar o lançamento. */
+  @Query("select t.accountId from Transaction t where t.id = :id and t.userId = :userId")
+  Optional<Long> findAccountId(@Param("id") long id, @Param("userId") long userId);
+
   List<Transaction> findByGroupIdAndUserIdOrderByInstallmentNumber(long groupId, long userId);
 
   boolean existsByGroupIdAndUserIdAndCategoryId(long groupId, long userId, long categoryId);
@@ -37,10 +41,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
           + " and (t.accountId = :accountId or t.paidFromAccountId = :accountId)")
   long countByAccount(@Param("userId") long userId, @Param("accountId") long accountId);
 
-  /** Lançamentos divididos ficam de fora: a categoria deles é a da fatia principal. */
+  /**
+   * Lançamentos divididos ficam de fora: a categoria deles é a da fatia principal. Só as linhas que
+   * mudam de categoria ganham `version` nova.
+   */
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query(
-      "update Transaction t set t.categoryId = :to where t.groupId = :groupId and t.userId = :userId"
+      "update Transaction t set t.categoryId = :to, t.version = t.version + 1"
+          + " where t.groupId = :groupId and t.userId = :userId and t.categoryId <> :to"
           + " and t.status = com.jvtech.gefinc.transaction.TransactionStatus.PENDING"
           + " and not exists (select s.id from TransactionSplit s"
           + " where s.transactionId = t.id and s.userId = :userId)")

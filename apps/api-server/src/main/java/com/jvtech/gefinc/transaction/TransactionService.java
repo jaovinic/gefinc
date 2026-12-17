@@ -164,7 +164,6 @@ public class TransactionService {
   @Transactional
   public TransactionResponse patch(long userId, long id, Patch patch) {
     incomeSettlement.settleDue(userId);
-    Transaction tx = load(userId, id);
     boolean hasFinancialChange = patch.amount() != null || patch.dueDate() != null;
     boolean hasDescription = patch.description() != null;
     boolean hasCategory = patch.categoryId() != null;
@@ -172,8 +171,8 @@ public class TransactionService {
     boolean hasTags = patch.tagIds() != null;
     boolean hasSplits = patch.splits() != null;
     boolean card =
-        (hasFinancialChange || hasCategory || hasSplits)
-            && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
+        (hasFinancialChange || hasCategory || hasSplits) && lockAccountOfTransaction(userId, id);
+    Transaction tx = load(userId, id);
     Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
@@ -330,8 +329,8 @@ public class TransactionService {
   public TransactionResponse pay(
       long userId, long id, LocalDate paymentDate, Long paidFromAccountId) {
     incomeSettlement.settleDue(userId);
+    boolean card = lockAccountOfTransaction(userId, id);
     Transaction tx = load(userId, id);
-    boolean card = guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     if (tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento já está pago.");
     }
@@ -374,6 +373,7 @@ public class TransactionService {
   @Transactional
   public TransactionResponse unpay(long userId, long id) {
     incomeSettlement.settleDue(userId);
+    lockAccountOfTransaction(userId, id);
     Transaction tx = load(userId, id);
     if (!tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento não está pago.");
@@ -389,17 +389,28 @@ public class TransactionService {
           ErrorCode.CONFLICT,
           "Este item foi quitado por um pagamento de fatura. Desfaça o pagamento da fatura para reabri-lo.");
     }
-    guard.lockIfCard(userId, tx.getAccountId());
     tx.markPending();
     transactions.saveAndFlush(tx);
     events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group(tx));
   }
 
+  /**
+   * Trava a conta do lançamento e diz se ela é cartão. Vem antes de {@link #load}: uma entidade já
+   * carregada continuaria com o estado de antes da espera pela trava, mesmo se consultada de novo.
+   */
+  private boolean lockAccountOfTransaction(long userId, long id) {
+    long accountId =
+        transactions.findAccountId(id, userId).orElseThrow(TransactionService::notFound);
+    return guard.lockIfCard(userId, accountId).isPresent();
+  }
+
   private Transaction load(long userId, long id) {
-    return transactions
-        .findByIdAndUserId(id, userId)
-        .orElseThrow(() -> ApiException.notFound("Lançamento não encontrado."));
+    return transactions.findByIdAndUserId(id, userId).orElseThrow(TransactionService::notFound);
+  }
+
+  private static ApiException notFound() {
+    return ApiException.notFound("Lançamento não encontrado.");
   }
 
   private boolean isIncome(Transaction tx) {

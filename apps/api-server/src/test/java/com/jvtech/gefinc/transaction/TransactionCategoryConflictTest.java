@@ -32,6 +32,7 @@ class TransactionCategoryConflictTest {
     CategoryRepository categories = mock(CategoryRepository.class);
     InvoiceBalanceGuard guard = mock(InvoiceBalanceGuard.class);
     Transaction tx = new Transaction(1, 7, 3, 4, 1, BigDecimal.TEN, LocalDate.of(2026, 11, 5));
+    when(transactions.findAccountId(9, 7)).thenReturn(Optional.of(3L));
     when(transactions.findByIdAndUserId(9, 7)).thenReturn(Optional.of(tx));
     when(guard.lockIfCard(anyLong(), anyLong())).thenReturn(Optional.empty());
     when(accounts.findByIdAndUserId(3, 7)).thenReturn(Optional.of(mock(Account.class)));

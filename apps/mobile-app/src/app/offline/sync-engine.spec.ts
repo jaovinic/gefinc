@@ -347,10 +347,10 @@ describe('SyncEngine (envio das operações pendentes)', () => {
     });
 
     it.each([
-      ['+0 (o servidor não muda a version das ocorrências ao editar o grupo)', 3, 3],
-      ['+1', 4, 3],
-      ['+2', 5, 3],
-    ])('edição de grupo seguida de edição de uma ocorrência, resposta %s: a edição segue com a version que a fila guarda', async (_name, responded, expected) => {
+      ['+0 (a ocorrência não mudou de categoria): segue com a version da fila', 3, 3],
+      ['+1 (a edição do grupo trocou a categoria dela): herda a version nova', 4, 4],
+      ['+2 (alteração em outro aparelho no meio): não herda', 5, 3],
+    ])('edição de grupo seguida de edição de uma ocorrência, resposta %s', async (_name, responded, expected) => {
       await queue.enqueue(editGroup);
       await queue.enqueue(editTx(9, '25.00', 3));
 

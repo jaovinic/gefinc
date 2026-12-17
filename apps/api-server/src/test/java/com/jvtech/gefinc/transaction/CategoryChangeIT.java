@@ -464,6 +464,26 @@ class CategoryChangeIT extends IntegrationTestBase {
   }
 
   @Test
+  void edicaoDoGrupoSoIncrementaAVersaoDasOcorrenciasQueMudamDeCategoria() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(4, food);
+    pay(txId(group, 1));
+    divide(txId(group, 2), food, "60.00", health, "40.00");
+    patch(txId(group, 3), Map.of("categoryId", leisure, "version", 0)).andExpect(status().isOk());
+    List<Long> before = versionsOf(group);
+
+    put(group, "Sofá novo", leisure).andExpect(status().isOk());
+
+    // Só a pendente que trocou de categoria: a paga, a dividida e a que já estava nela não mudam.
+    assertThat(versionsOf(group))
+        .containsExactly(before.get(0), before.get(1), before.get(2), before.get(3) + 1);
+
+    List<Long> after = versionsOf(group);
+    put(group, "Só a descrição", leisure).andExpect(status().isOk());
+    assertThat(versionsOf(group)).isEqualTo(after);
+  }
+
+  @Test
   void patchSoComCategoriaEmDivididaResponde422SemGravarNada() throws Exception {
     long health = newCategory("Farmácia");
     long group = installments(2, food);
@@ -658,6 +678,13 @@ class CategoryChangeIT extends IntegrationTestBase {
 
   private long versionOf(long id) {
     return jdbc.queryForObject("SELECT version FROM transactions WHERE id = ?", Long.class, id);
+  }
+
+  private List<Long> versionsOf(long group) {
+    return jdbc.queryForList(
+        "SELECT version FROM transactions WHERE group_id = ? ORDER BY installment_number",
+        Long.class,
+        group);
   }
 
   private List<Long> categoriesOf(long group) {
