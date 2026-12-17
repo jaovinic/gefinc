@@ -39,6 +39,11 @@ export class LocalDataWipe {
     if (user) {
       await this.prefs.clear(user);
     }
+    try {
+      localStorage.removeItem('gefinc.mobile.notified-alerts');
+    } catch {
+      /* armazenamento indisponível */
+    }
     await this.reminders.cancelAll();
     await this.crypto.reset();
   }

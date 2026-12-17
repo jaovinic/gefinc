@@ -13,6 +13,10 @@ import com.jvtech.gefinc.admin.user.UserPolicyDtos.EmailChangeConfirmRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.EmailChangeRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.ForcePasswordResetRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.PendingEmailChangeView;
+import com.jvtech.gefinc.alert.AlertDtos.AlertPreferenceInput;
+import com.jvtech.gefinc.alert.AlertDtos.AlertPreferenceView;
+import com.jvtech.gefinc.alert.AlertDtos.FinancialAlertListView;
+import com.jvtech.gefinc.alert.AlertDtos.FinancialAlertView;
 import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.BudgetImpact;
 import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.BudgetMonthImpact;
 import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.CardLimitImpact;
@@ -159,6 +163,14 @@ class OpenApiSchemaParityTest {
     assertRecordMatchesSchema("CashflowImpact", CashflowImpact.class);
     assertRecordMatchesSchema("IncomeCommitmentImpact", IncomeCommitmentImpact.class);
     assertRecordMatchesSchema("PurchaseSimulationResult", PurchaseSimulationResult.class);
+  }
+
+  @Test
+  void asSchemasDeAlertasTemAsMesmasPropriedadesDosRecordsDaApi() throws IOException {
+    assertRecordMatchesSchema("FinancialAlert", FinancialAlertView.class);
+    assertRecordMatchesSchema("FinancialAlertList", FinancialAlertListView.class);
+    assertRecordMatchesSchema("AlertPreference", AlertPreferenceView.class);
+    assertRecordMatchesSchema("AlertPreferenceInput", AlertPreferenceInput.class);
   }
 
   @Test

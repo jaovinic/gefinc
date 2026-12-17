@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.budget;
 
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -23,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,12 +80,23 @@ public class BudgetService {
   private final CategoryBudgetRepository budgets;
   private final CategoryRepository categories;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   public BudgetService(
       CategoryBudgetRepository budgets, CategoryRepository categories, Clock clock) {
+    this(budgets, categories, clock, event -> {});
+  }
+
+  @Autowired
+  public BudgetService(
+      CategoryBudgetRepository budgets,
+      CategoryRepository categories,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.budgets = budgets;
     this.categories = categories;
     this.clock = clock;
+    this.events = events;
   }
 
   @Transactional(readOnly = true)
@@ -209,6 +223,7 @@ public class BudgetService {
     BudgetScope scope = monthlyBudget != null ? BudgetScope.MONTHLY : BudgetScope.DEFAULT;
     BigDecimal spent = scale(spentForCategory(userId, categoryId, targetMonth.atDay(1)));
 
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return toItem(
         category,
         effective,
@@ -235,6 +250,7 @@ public class BudgetService {
         existing.orElseThrow(() -> ApiException.notFound("Orçamento não encontrado."));
     budgets.delete(target);
     budgets.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   private Category requireExpenseCategory(long userId, long categoryId) {

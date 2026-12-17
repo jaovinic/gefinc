@@ -2,6 +2,7 @@ package com.jvtech.gefinc.user;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -92,6 +93,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
       "update User u set u.tokenVersion = u.tokenVersion + 1"
           + " where u.role <> com.jvtech.gefinc.user.UserRole.ROOT and u.id <> :currentAdminId")
   int incrementTokenVersionGlobal(@Param("currentAdminId") long currentAdminId);
+
+  /** IDs de usuários ativos (sem suspensão e sem exclusão pendente) para rotinas agendadas. */
+  @Query(
+      "select u.id from User u where u.suspendedAt is null and u.deletionRequestedAt is null"
+          + " order by u.id")
+  List<Long> findActiveUserIds();
 
   /** Projeção de {@link #findAuthState}. */
   interface UserAuthState {

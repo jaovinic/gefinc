@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
@@ -20,6 +21,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +48,7 @@ public class TransactionService {
   private final TagService tagService;
   private final TransactionSplitService splitService;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   TransactionService(
       TransactionRepository transactions,
@@ -59,6 +63,37 @@ public class TransactionService {
       TagService tagService,
       TransactionSplitService splitService,
       Clock clock) {
+    this(
+        transactions,
+        groups,
+        accounts,
+        search,
+        mapper,
+        guard,
+        categories,
+        categorySwap,
+        incomeSettlement,
+        tagService,
+        splitService,
+        clock,
+        event -> {});
+  }
+
+  @Autowired
+  TransactionService(
+      TransactionRepository transactions,
+      TransactionGroupRepository groups,
+      AccountRepository accounts,
+      TransactionSearch search,
+      TransactionMapper mapper,
+      InvoiceBalanceGuard guard,
+      CategoryRepository categories,
+      CategorySwap categorySwap,
+      IncomeSettlement incomeSettlement,
+      TagService tagService,
+      TransactionSplitService splitService,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.transactions = transactions;
     this.groups = groups;
     this.accounts = accounts;
@@ -71,6 +106,7 @@ public class TransactionService {
     this.tagService = tagService;
     this.splitService = splitService;
     this.clock = clock;
+    this.events = events;
   }
 
   @Transactional
@@ -263,6 +299,7 @@ public class TransactionService {
     if (hasTags) {
       tagService.syncGroupTags(userId, group.getId(), patch.tagIds());
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group);
   }
 
@@ -323,6 +360,7 @@ public class TransactionService {
     if (card) {
       guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group(tx));
   }
 
@@ -347,6 +385,7 @@ public class TransactionService {
     guard.lockIfCard(userId, tx.getAccountId());
     tx.markPending();
     transactions.saveAndFlush(tx);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group(tx));
   }
 

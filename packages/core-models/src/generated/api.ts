@@ -5259,6 +5259,190 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista alertas financeiros inteligentes do usuário autenticado */
+        get: {
+            parameters: {
+                query?: {
+                    includeRead?: boolean;
+                    includeDismissed?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lista de alertas com contagem de não lidos */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlertList"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marca um alerta como lido */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alerta marcado como lido */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlert"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dispensa um alerta (oculta da central sem recriar no mesmo período) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alerta dispensado */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlert"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Obtém as preferências de alertas inteligentes do usuário autenticado */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Preferências de alertas */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertPreference"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        /** Atualiza as preferências de alertas inteligentes do usuário autenticado */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AlertPreferenceInput"];
+                };
+            };
+            responses: {
+                /** @description Preferências atualizadas */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertPreference"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6797,6 +6981,50 @@ export interface components {
             budgetImpact?: components["schemas"]["BudgetImpact"] | null;
             cashflowImpact: components["schemas"]["CashflowImpact"];
             incomeCommitmentImpact: components["schemas"]["IncomeCommitmentImpact"];
+        };
+        /** @enum {string} */
+        AlertType: "BUDGET_WARNING" | "BUDGET_EXCEEDED" | "CARD_CLOSING_SOON" | "CARD_LOW_LIMIT" | "CASHFLOW_NEGATIVE" | "ATYPICAL_CATEGORY_SPENDING" | "ATYPICAL_TRANSACTION";
+        /** @enum {string} */
+        AlertSeverity: "INFO" | "WARNING" | "CRITICAL";
+        /** @enum {string} */
+        AlertResourceType: "BUDGET" | "CARD_INVOICE" | "ACCOUNT" | "CASHFLOW" | "TRANSACTION" | "CATEGORY";
+        FinancialAlert: {
+            /** Format: int64 */
+            id: number;
+            type: components["schemas"]["AlertType"];
+            severity: components["schemas"]["AlertSeverity"];
+            title: string;
+            message: string;
+            resourceType?: components["schemas"]["AlertResourceType"] | null;
+            /** Format: int64 */
+            resourceId?: number | null;
+            referenceMonth?: components["schemas"]["Month"] | null;
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: date-time */
+            dismissedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        FinancialAlertList: {
+            unreadCount: number;
+            items: components["schemas"]["FinancialAlert"][];
+        };
+        AlertPreference: {
+            budgetAlertsEnabled: boolean;
+            cardClosingAlertsEnabled: boolean;
+            cardClosingDaysBefore: number;
+            lowLimitAlertsEnabled: boolean;
+            cashflowAlertsEnabled: boolean;
+            atypicalSpendingAlertsEnabled: boolean;
+        };
+        AlertPreferenceInput: {
+            budgetAlertsEnabled: boolean;
+            cardClosingAlertsEnabled: boolean;
+            cardClosingDaysBefore: number;
+            lowLimitAlertsEnabled: boolean;
+            cashflowAlertsEnabled: boolean;
+            atypicalSpendingAlertsEnabled: boolean;
         };
     };
     responses: {

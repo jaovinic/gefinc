@@ -28,6 +28,8 @@ tags:
   - name: Dashboard
   - name: Simulations
     description: Simulações financeiras sem persistência de dados.
+  - name: Alerts
+    description: Alertas financeiros inteligentes e preferências de notificação.
   - name: Admin
     description: Painel administrativo. Exige papel administrador, verificado no servidor a cada requisição.
   - name: System
@@ -2638,6 +2640,91 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
+  # ---------------------------------------------------------------- Alerts
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: Lista alertas financeiros inteligentes do usuário autenticado
+      parameters:
+        - name: includeRead
+          in: query
+          schema: { type: boolean, default: true }
+        - name: includeDismissed
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Lista de alertas com contagem de não lidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlertList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /alerts/{id}/read:
+    post:
+      tags: [Alerts]
+      summary: Marca um alerta como lido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Alerta marcado como lido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlert' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /alerts/{id}/dismiss:
+    post:
+      tags: [Alerts]
+      summary: Dispensa um alerta (oculta da central sem recriar no mesmo período)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Alerta dispensado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlert' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /alerts/preferences:
+    get:
+      tags: [Alerts]
+      summary: Obtém as preferências de alertas inteligentes do usuário autenticado
+      responses:
+        '200':
+          description: Preferências de alertas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreference' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Alerts]
+      summary: Atualiza as preferências de alertas inteligentes do usuário autenticado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertPreferenceInput' }
+      responses:
+        '200':
+          description: Preferências atualizadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreference' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4705,3 +4792,92 @@ components:
             - type: 'null'
         cashflowImpact: { $ref: '#/components/schemas/CashflowImpact' }
         incomeCommitmentImpact: { $ref: '#/components/schemas/IncomeCommitmentImpact' }
+    AlertType:
+      type: string
+      enum:
+        - BUDGET_WARNING
+        - BUDGET_EXCEEDED
+        - CARD_CLOSING_SOON
+        - CARD_LOW_LIMIT
+        - CASHFLOW_NEGATIVE
+        - ATYPICAL_CATEGORY_SPENDING
+        - ATYPICAL_TRANSACTION
+    AlertSeverity:
+      type: string
+      enum: [INFO, WARNING, CRITICAL]
+    AlertResourceType:
+      type: string
+      enum: [BUDGET, CARD_INVOICE, ACCOUNT, CASHFLOW, TRANSACTION, CATEGORY]
+    FinancialAlert:
+      type: object
+      required:
+        - id
+        - type
+        - severity
+        - title
+        - message
+        - createdAt
+      properties:
+        id: { type: integer, format: int64 }
+        type: { $ref: '#/components/schemas/AlertType' }
+        severity: { $ref: '#/components/schemas/AlertSeverity' }
+        title: { type: string }
+        message: { type: string }
+        resourceType:
+          oneOf:
+            - $ref: '#/components/schemas/AlertResourceType'
+            - type: 'null'
+        resourceId:
+          type: [integer, 'null']
+          format: int64
+        referenceMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+        readAt:
+          type: [string, 'null']
+          format: date-time
+        dismissedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt: { type: string, format: date-time }
+    FinancialAlertList:
+      type: object
+      required: [unreadCount, items]
+      properties:
+        unreadCount: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FinancialAlert' }
+    AlertPreference:
+      type: object
+      required:
+        - budgetAlertsEnabled
+        - cardClosingAlertsEnabled
+        - cardClosingDaysBefore
+        - lowLimitAlertsEnabled
+        - cashflowAlertsEnabled
+        - atypicalSpendingAlertsEnabled
+      properties:
+        budgetAlertsEnabled: { type: boolean }
+        cardClosingAlertsEnabled: { type: boolean }
+        cardClosingDaysBefore: { type: integer, minimum: 1, maximum: 15 }
+        lowLimitAlertsEnabled: { type: boolean }
+        cashflowAlertsEnabled: { type: boolean }
+        atypicalSpendingAlertsEnabled: { type: boolean }
+    AlertPreferenceInput:
+      type: object
+      required:
+        - budgetAlertsEnabled
+        - cardClosingAlertsEnabled
+        - cardClosingDaysBefore
+        - lowLimitAlertsEnabled
+        - cashflowAlertsEnabled
+        - atypicalSpendingAlertsEnabled
+      properties:
+        budgetAlertsEnabled: { type: boolean }
+        cardClosingAlertsEnabled: { type: boolean }
+        cardClosingDaysBefore: { type: integer, minimum: 1, maximum: 15 }
+        lowLimitAlertsEnabled: { type: boolean }
+        cashflowAlertsEnabled: { type: boolean }
+        atypicalSpendingAlertsEnabled: { type: boolean }

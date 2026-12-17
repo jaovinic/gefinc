@@ -114,12 +114,16 @@ export interface ScheduledNotification {
   body: string;
   /** Rota aberta ao tocar no aviso. */
   route: string;
+  /** Canal Android opcional (padrão: `vencimentos`). */
+  channelId?: string;
 }
 
 export interface NotificationsPort {
   permission(): Promise<NotificationPermission>;
   requestPermission(): Promise<NotificationPermission>;
   cancelAll(): Promise<void>;
+  cancelByIds(ids: number[]): Promise<void>;
+  pendingIds(): Promise<number[]>;
   schedule(items: ScheduledNotification[]): Promise<void>;
   /** Chamado quando o usuário toca em um aviso. */
   onTap(listener: (route: string) => void): Promise<void>;
@@ -141,6 +145,11 @@ export function notificationsPort(): NotificationsPort {
         return double.permission;
       },
       cancelAll: async () => void (double.scheduled.length = 0),
+      cancelByIds: async (ids) => {
+        const keep = double.scheduled.filter((n) => !ids.includes(n.id));
+        double.scheduled.splice(0, double.scheduled.length, ...keep);
+      },
+      pendingIds: async () => double.scheduled.map((n) => n.id),
       schedule: async (items) => void double.scheduled.push(...items.map((i) => ({ id: i.id, at: i.at.toISOString(), title: i.title, body: i.body, route: i.route }))),
       onTap: async (listener) => void (double.tapListeners ??= []).push(listener),
     };
@@ -154,12 +163,19 @@ export function notificationsPort(): NotificationsPort {
         await LocalNotifications.cancel({ notifications });
       }
     },
+    cancelByIds: async (ids) => {
+      if (ids.length) {
+        await LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) });
+      }
+    },
+    pendingIds: async () => (await LocalNotifications.getPending()).notifications.map((n) => n.id),
     schedule: async (items) => {
       if (items.length === 0) {
         return;
       }
+      const ch = items[0].channelId ?? CHANNEL;
       try {
-        await LocalNotifications.createChannel({ id: CHANNEL, name: 'Lembretes de vencimento', importance: 3 });
+        await LocalNotifications.createChannel({ id: ch, name: ch === 'alertas' ? 'Alertas inteligentes' : 'Lembretes de vencimento', importance: 3 });
       } catch {
         // iOS e navegador não têm canais.
       }
@@ -168,7 +184,7 @@ export function notificationsPort(): NotificationsPort {
           id: i.id,
           title: i.title,
           body: i.body,
-          channelId: CHANNEL,
+          channelId: i.channelId ?? CHANNEL,
           // Alarme inexato: o exato faria o Android abrir a tela "Alarmes e lembretes" pedindo permissão.
           schedule: { at: i.at, allowWhileIdle: true },
           isExactNotification: false,

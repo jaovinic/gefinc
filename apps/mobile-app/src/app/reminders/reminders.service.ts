@@ -10,6 +10,8 @@ export type ReminderKindKey = 'dueTomorrow' | 'dueToday' | 'overdue';
 export type KindChange = { ok: true } | { ok: false; message: string };
 
 const DEBOUNCE_MS = 1_500;
+/** IDs a partir deste valor são reservados para alertas inteligentes (nunca cancelados ao reagendar vencimentos). */
+export const SMART_ALERT_NOTIFICATION_ID_MIN = 900_000_000;
 
 /**
  * Lembretes de vencimento agendados no próprio aparelho (notificações locais). Nada é enviado pelo
@@ -46,7 +48,7 @@ export class RemindersService {
   async reschedule(): Promise<void> {
     const prefs = this.prefs.reminders();
     if (!prefs.dueTomorrow && !prefs.dueToday && !prefs.overdue) {
-      await this.cancelAll();
+      await this.cancelRemindersOnly();
       return;
     }
     if ((await this.port.permission()) !== 'granted') {
@@ -62,9 +64,18 @@ export class RemindersService {
       return;
     }
     const plan = planReminders(summary, prefs, new Date());
-    await this.port.cancelAll();
+    await this.cancelRemindersOnly();
     await this.port.schedule(plan.map(({ id, at, title, body, route }) => ({ id, at, title, body, route })));
     this.scheduledCount.set(plan.length);
+  }
+
+  /** Cancela apenas os lembretes de vencimento, preservando notificações de alertas inteligentes. */
+  private async cancelRemindersOnly(): Promise<void> {
+    const ids = (await this.port.pendingIds()).filter((id) => id < SMART_ALERT_NOTIFICATION_ID_MIN);
+    if (ids.length) {
+      await this.port.cancelByIds(ids);
+    }
+    this.scheduledCount.set(0);
   }
 
   async cancelAll(): Promise<void> {

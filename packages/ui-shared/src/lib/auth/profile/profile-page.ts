@@ -6,6 +6,7 @@ import { Icon } from '../../icons/icon';
 import { GlassToggle } from '../../theme/glass-toggle';
 import { ThemeToggle } from '../../theme/theme-toggle';
 import { Avatar } from '../avatar/avatar';
+import { AlertPreferencesCard } from '../../alerts/alert-preferences-card';
 import { DeleteAccount } from '../delete-account/delete-account';
 import { PasswordField } from '../../password-field/password-field';
 import { PasswordLength, PasswordMatch } from '../../password-field/password-hints';
@@ -20,7 +21,7 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
  */
 @Component({
   selector: 'gef-profile-page',
-  imports: [Avatar, DeleteAccount, GlassToggle, Icon, ReactiveFormsModule, RouterLink, ThemeToggle, PasswordField, PasswordLength, PasswordMatch],
+  imports: [AlertPreferencesCard, Avatar, DeleteAccount, GlassToggle, Icon, ReactiveFormsModule, RouterLink, ThemeToggle, PasswordField, PasswordLength, PasswordMatch],
   template: `
     <section class="mx-auto max-w-2xl space-y-6">
       <h1 class="text-title-lg font-bold">Minha conta</h1>
@@ -42,6 +43,14 @@ function samePassword(group: AbstractControl): ValidationErrors | null {
             <gef-glass-toggle />
           </div>
         </section>
+      }
+
+      @if (alertPreferences()) {
+        @defer (on idle) {
+          <gef-alert-preferences-card />
+        } @placeholder {
+          <div class="gef-card p-4 text-body-base text-gefinc-muted">Carregando preferências de alertas…</div>
+        }
       }
 
       <section class="space-y-4 gef-card p-4" aria-labelledby="name-title">
@@ -159,6 +168,8 @@ export class ProfilePage implements OnInit {
    * Carregada direto pela rota (web), o Router entrega `undefined` (withComponentInputBinding): vale o padrão.
    */
   readonly appearance = input(true, { transform: (value: boolean | undefined) => value ?? true });
+  /** O app móvel desliga: lá as preferências de alertas inteligentes ficam em Configurações. */
+  readonly alertPreferences = input(true, { transform: (value: boolean | undefined) => value ?? true });
 
   protected readonly email = signal('');
   protected readonly savedName = signal('');

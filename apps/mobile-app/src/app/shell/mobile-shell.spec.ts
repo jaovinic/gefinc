@@ -4,7 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Capacitor } from '@capacitor/core';
 import { of } from 'rxjs';
-import { CurrentUser, SystemApi } from '@gefinc/ui-shared';
+import { CurrentUser, NoticeService, SystemApi } from '@gefinc/ui-shared';
 import { LogoutAction } from '../core/logout';
 import { NetworkStatus } from '../offline/network-status';
 import { PendingQueue } from '../offline/pending-queue';
@@ -53,6 +53,7 @@ describe('shell do app móvel', () => {
               { path: 'categorias', component: Dummy },
               { path: 'orcamentos', component: Dummy },
               { path: 'configuracoes', component: Dummy },
+              { path: 'alertas', component: Dummy },
               { path: 'minha-conta', component: Dummy },
             ],
           },
@@ -217,7 +218,7 @@ describe('shell do app móvel', () => {
     expect(chip.getAttribute('aria-label')).toBe('Minha conta — Ana Souza');
     expect(chip.textContent).toContain('Ana Souza');
     expect(chip.querySelector('gef-avatar')?.textContent?.trim()).toBe('A');
-    expect(header.querySelector('gef-account-chip')?.classList.contains('ml-auto')).toBe(true);
+    expect(header.querySelector('gef-account-chip')?.parentElement?.classList.contains('ml-auto')).toBe(true);
     expect(load).toHaveBeenCalled();
 
     await harness.navigateByUrl('/minha-conta');
@@ -316,5 +317,16 @@ describe('shell do app móvel', () => {
     expect(logout.cancel).toHaveBeenCalled();
     (Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Sair e descartar') as HTMLButtonElement).click();
     expect(logout.confirmDiscard).toHaveBeenCalled();
+  });
+
+  it('mostra sino de alertas com badge no cabeçalho e marca Mais ao abrir /alertas', async () => {
+    const { harness, el } = await open('/alertas');
+    TestBed.inject(NoticeService).unreadAlertsCount.set(3);
+    harness.detectChanges();
+
+    const bell = el.querySelector<HTMLAnchorElement>('[data-testid="alerts-bell"]');
+    expect(bell?.getAttribute('href')).toBe('/alertas');
+    expect(el.querySelector('[data-testid="alerts-badge"]')?.textContent?.trim()).toBe('3');
+    expect(el.querySelector('nav.gef-tabbar a[href="/mais"]')?.classList.contains('gef-tab-active')).toBe(true);
   });
 });

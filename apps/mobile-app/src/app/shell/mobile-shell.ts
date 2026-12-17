@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { AccountChip, Icon, Logo, Sheet } from '@gefinc/ui-shared';
+import { AccountChip, Icon, Logo, NoticeService, Sheet } from '@gefinc/ui-shared';
 import { filter, map } from 'rxjs';
 import { LogoutAction } from '../core/logout';
 import { OfflineBanner } from '../offline/offline-banner';
@@ -28,7 +28,7 @@ const TABS: Tab[] = [
 /** O item Mais ocupa a posição seguinte às abas. */
 const MORE_INDEX = TABS.length;
 /** A tela Mais e as alcançadas por ela: nelas o indicador fica sobre o item. Minha conta tem o atalho no cabeçalho. */
-const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/categorias', '/configuracoes', '/simulador'];
+const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/categorias', '/configuracoes', '/simulador', '/alertas'];
 
 /**
  * Casca da área autenticada do app: cabeçalho com a marca e o atalho Minha conta (respeitando a barra
@@ -43,7 +43,22 @@ const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/
     <div class="gef-shell">
       <header class="gef-app-header">
         <gef-logo class="shrink-0" variant="full" [size]="28" />
-        <gef-account-chip class="-my-2 ml-auto min-w-0" link="/minha-conta" />
+        <div class="ml-auto flex min-w-0 items-center">
+          <a
+            routerLink="/alertas"
+            class="relative inline-flex min-h-11 min-w-11 items-center justify-center"
+            aria-label="Alertas"
+            data-testid="alerts-bell"
+          >
+            <gef-icon name="bell" [size]="20" />
+            @if (notices.unreadAlertsCount(); as count) {
+              <span class="absolute right-0 top-0 rounded-full bg-gefinc-danger px-1 text-[11px] font-bold text-white" data-testid="alerts-badge">
+                {{ count }}
+              </span>
+            }
+          </a>
+          <gef-account-chip class="-my-2 min-w-0" link="/minha-conta" />
+        </div>
       </header>
       <gef-offline-banner />
       <gef-maintenance-banner />
@@ -95,6 +110,7 @@ const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/
 })
 export class MobileShell {
   protected readonly tabs = TABS;
+  protected readonly notices = inject(NoticeService);
   protected readonly logout = inject(LogoutAction);
   private readonly router = inject(Router);
 

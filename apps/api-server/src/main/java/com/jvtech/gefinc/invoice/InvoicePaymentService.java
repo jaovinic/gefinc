@@ -1,6 +1,7 @@
 package com.jvtech.gefinc.invoice;
 
 import com.jvtech.gefinc.account.Account;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceDtos.InvoiceResponse;
@@ -9,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,18 +26,21 @@ public class InvoicePaymentService {
   private final InvoicePaymentRepository payments;
   private final TransactionRepository transactions;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   InvoicePaymentService(
       InvoiceService invoices,
       InvoiceBalanceGuard guard,
       InvoicePaymentRepository payments,
       TransactionRepository transactions,
-      Clock clock) {
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.invoices = invoices;
     this.guard = guard;
     this.payments = payments;
     this.transactions = transactions;
     this.clock = clock;
+    this.events = events;
   }
 
   /**
@@ -65,6 +70,7 @@ public class InvoicePaymentService {
     if (guard.amounts(userId, accountId, first).remaining().signum() == 0) {
       transactions.settlePendingOfInvoice(userId, accountId, first, payment.getId(), paidAt);
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return invoices.build(userId, card, month);
   }
 
@@ -98,6 +104,7 @@ public class InvoicePaymentService {
     transactions.revertSettledOfInvoice(userId, card.getId(), first);
     payments.delete(payment);
     payments.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return invoices.build(userId, card, YearMonth.from(first));
   }
 

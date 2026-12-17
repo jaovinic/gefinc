@@ -81,6 +81,11 @@ class ErasureAnonymizationIT extends IntegrationTestBase {
     testApi.createGroup(vitima, txBody);
 
     // Semeia envio de e-mail (para constar em email_deliveries com o e-mail dela)
+    jdbc.update("INSERT INTO alert_preferences (user_id) VALUES (?)", vitima.id());
+    jdbc.update(
+        "INSERT INTO financial_alerts (user_id, type, severity, title, message, reference_key)"
+            + " VALUES (?, 'BUDGET_WARNING', 'WARNING', 'Alerta', 'Mensagem', 'REF-LGPD-1')",
+        vitima.id());
     jdbc.update(
         "INSERT INTO email_deliveries (kind, recipient_email, recipient_ref, user_id, status, attempts)"
             + " VALUES ('PASSWORD_RESET', ?, 'ref-vitima', ?, 'SENT', 1)",
@@ -145,6 +150,16 @@ class ErasureAnonymizationIT extends IntegrationTestBase {
                 "SELECT count(*) FROM transaction_group_tags WHERE user_id = ?",
                 Long.class,
                 vitima.id()))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM alert_preferences WHERE user_id = ?",
+                Long.class,
+                vitima.id()))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM financial_alerts WHERE user_id = ?", Long.class, vitima.id()))
         .isZero();
 
     // 3. Sessões foram apagadas em cascata

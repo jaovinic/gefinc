@@ -70,6 +70,10 @@ export const appRoutes: Route[] = [
         loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PurchaseSimulatorPage),
       },
       {
+        path: 'alerts',
+        loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.AlertsPage),
+      },
+      {
         path: 'accounts',
         loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.AccountsPage),
       },

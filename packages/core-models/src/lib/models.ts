@@ -111,6 +111,14 @@ export type CashflowImpact = Schemas['CashflowImpact'];
 export type IncomeCommitmentImpact = Schemas['IncomeCommitmentImpact'];
 export type PurchaseSimulationResult = Schemas['PurchaseSimulationResult'];
 
+export type AlertType = Schemas['AlertType'];
+export type AlertSeverity = Schemas['AlertSeverity'];
+export type AlertResourceType = Schemas['AlertResourceType'];
+export type FinancialAlert = Schemas['FinancialAlert'];
+export type FinancialAlertList = Schemas['FinancialAlertList'];
+export type AlertPreference = Schemas['AlertPreference'];
+export type AlertPreferenceInput = Schemas['AlertPreferenceInput'];
+
 // Painel administrativo (feature 005)
 export type SystemStatus = Schemas['SystemStatus'];
 export type InvitationPreview = Schemas['InvitationPreview'];

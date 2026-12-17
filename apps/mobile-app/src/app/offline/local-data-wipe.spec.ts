@@ -33,6 +33,7 @@ describe('LocalDataWipe (dados locais ao encerrar a sessão)', () => {
   });
 
   it('sair apaga a cópia local, a fila e a chave de cifra', async () => {
+    localStorage.setItem('gefinc.mobile.notified-alerts', '[1,2]');
     await TestBed.inject(LocalDataWipe).onSessionEnded('logout');
 
     expect(cache.clearAll).toHaveBeenCalled();
@@ -40,6 +41,7 @@ describe('LocalDataWipe (dados locais ao encerrar a sessão)', () => {
     expect(crypto.reset).toHaveBeenCalled();
     expect(prefs.clear).toHaveBeenCalledWith('7');
     expect(reminders.cancelAll).toHaveBeenCalled();
+    expect(localStorage.getItem('gefinc.mobile.notified-alerts')).toBeNull();
   });
 
   it('exclusão da conta apaga tudo, como sair', async () => {

@@ -1,6 +1,7 @@
 package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.Account;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -15,6 +16,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /** Validação, persistência e leitura em lote das divisões por categoria de lançamentos. */
@@ -26,10 +29,20 @@ public class TransactionSplitService {
 
   private final TransactionSplitRepository splits;
   private final CategoryRepository categories;
+  private final ApplicationEventPublisher events;
 
   public TransactionSplitService(TransactionSplitRepository splits, CategoryRepository categories) {
+    this(splits, categories, event -> {});
+  }
+
+  @Autowired
+  public TransactionSplitService(
+      TransactionSplitRepository splits,
+      CategoryRepository categories,
+      ApplicationEventPublisher events) {
     this.splits = splits;
     this.categories = categories;
+    this.events = events;
   }
 
   public record NormalizedSlice(long categoryId, BigDecimal amount, String note) {}
@@ -118,11 +131,13 @@ public class TransactionSplitService {
     splits.deleteByTransaction(userId, transactionId);
     splits.flush();
     saveSlices(userId, transactionId, slices);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   public void clearForTransaction(long userId, long transactionId) {
     splits.deleteByTransaction(userId, transactionId);
     splits.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   public void createForInstallments(
@@ -158,6 +173,7 @@ public class TransactionSplitService {
     }
     splits.saveAll(batch);
     splits.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   /**
@@ -188,6 +204,7 @@ public class TransactionSplitService {
     tx.setCategoryId(TransactionSplitCalculator.primaryCategoryId(sliceCats));
     splits.saveAll(existing);
     splits.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   public boolean hasSplits(long userId, long transactionId) {

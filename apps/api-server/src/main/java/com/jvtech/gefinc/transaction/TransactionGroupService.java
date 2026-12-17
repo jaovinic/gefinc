@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -29,6 +30,8 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +60,7 @@ public class TransactionGroupService {
   private final IncomeSettlement incomeSettlement;
   private final TagService tagService;
   private final TransactionSplitService splitService;
+  private final ApplicationEventPublisher events;
 
   public TransactionGroupService(
       TransactionGroupRepository groups,
@@ -70,6 +74,35 @@ public class TransactionGroupService {
       TagService tagService,
       TransactionSplitService splitService,
       PlatformTransactionManager transactionManager) {
+    this(
+        groups,
+        transactions,
+        accounts,
+        categories,
+        categorySwap,
+        clock,
+        guard,
+        incomeSettlement,
+        tagService,
+        splitService,
+        transactionManager,
+        event -> {});
+  }
+
+  @Autowired
+  public TransactionGroupService(
+      TransactionGroupRepository groups,
+      TransactionRepository transactions,
+      AccountRepository accounts,
+      CategoryRepository categories,
+      CategorySwap categorySwap,
+      Clock clock,
+      InvoiceBalanceGuard guard,
+      IncomeSettlement incomeSettlement,
+      TagService tagService,
+      TransactionSplitService splitService,
+      PlatformTransactionManager transactionManager,
+      ApplicationEventPublisher events) {
     this.transaction = new TransactionTemplate(transactionManager);
     this.groups = groups;
     this.transactions = transactions;
@@ -81,6 +114,7 @@ public class TransactionGroupService {
     this.incomeSettlement = incomeSettlement;
     this.tagService = tagService;
     this.splitService = splitService;
+    this.events = events;
   }
 
   /** Grupo com as suas ocorrências. */
@@ -167,6 +201,7 @@ public class TransactionGroupService {
     // Receita com vencimento até hoje já entra na conta; a liquidação limpa o contexto de
     // persistência, então o grupo é lido de novo.
     incomeSettlement.settleDue(userId);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return view(userId, created.group().getId());
   }
 
@@ -427,6 +462,7 @@ public class TransactionGroupService {
       tagService.syncGroupTags(userId, groupId, input.tagIds());
     }
     transactions.reassignPendingOfGroup(groupId, userId, target.getId());
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return get(userId, groupId);
   }
 
@@ -480,6 +516,7 @@ public class TransactionGroupService {
           group.getAccountId(),
           changed.stream().map(Transaction::getReferenceMonth).distinct().toList());
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return get(userId, groupId);
   }
 
@@ -531,6 +568,7 @@ public class TransactionGroupService {
     if (card) {
       guard.assertNotOverpaid(userId, group.getAccountId(), removedMonths);
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return get(userId, groupId);
   }
 
@@ -683,6 +721,7 @@ public class TransactionGroupService {
       guard.assertNotOverpaid(userId, account.getId(), sourceMonths);
     }
 
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return view(userId, groupId);
   }
 
@@ -722,6 +761,7 @@ public class TransactionGroupService {
       transactions.deleteAllOfGroup(groupId, userId);
       groups.delete(group);
       groups.flush();
+      events.publishEvent(new FinancialDataChangedEvent(userId));
       return;
     }
     List<LocalDate> removedMonths =
@@ -744,6 +784,7 @@ public class TransactionGroupService {
       group.closeGeneration();
       groups.saveAndFlush(group);
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   /**

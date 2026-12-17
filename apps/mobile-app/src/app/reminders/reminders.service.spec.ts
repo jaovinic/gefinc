@@ -17,6 +17,8 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
     permission: jest.fn(async (): Promise<string> => 'granted'),
     requestPermission: jest.fn(async (): Promise<string> => 'granted'),
     cancelAll: jest.fn(async () => undefined),
+    cancelByIds: jest.fn(async () => undefined),
+    pendingIds: jest.fn(async () => [1, 2]),
     schedule: jest.fn(async (_items: unknown[]) => undefined),
     onTap: jest.fn(async (_listener: (route: string) => void) => undefined),
   };
@@ -30,6 +32,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
     port.permission.mockReset().mockResolvedValue('granted');
     port.requestPermission.mockReset().mockResolvedValue('granted');
     port.cancelAll.mockClear();
+    port.cancelByIds.mockClear();
     port.schedule.mockClear();
     port.onTap.mockClear();
     get.mockReset().mockReturnValue(of({ days: [{ date: '2099-01-02', items: 2, invoices: 0 }], overdue: { items: 0, invoices: 0 } }));
@@ -50,7 +53,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
   it('com tudo desligado, cancela os avisos e não consulta o servidor', async () => {
     await service.reschedule();
 
-    expect(port.cancelAll).toHaveBeenCalled();
+    expect(port.cancelByIds).toHaveBeenCalled();
     expect(get).not.toHaveBeenCalled();
     expect(port.schedule).not.toHaveBeenCalled();
     expect(service.scheduledCount()).toBe(0);
@@ -65,7 +68,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
     const [from, to] = get.mock.calls[0];
     expect(from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000).toBe(14);
-    expect(port.cancelAll).toHaveBeenCalledTimes(1);
+    expect(port.cancelByIds).toHaveBeenCalledTimes(1);
     const scheduled = port.schedule.mock.calls[0][0] as { body: string }[];
     expect(scheduled.length).toBeGreaterThan(0);
     expect(scheduled[0].body).toBe('3 contas atrasadas');
@@ -88,7 +91,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
 
     await service.reschedule();
 
-    expect(port.cancelAll).not.toHaveBeenCalled();
+    expect(port.cancelByIds).not.toHaveBeenCalled();
     expect(port.schedule).not.toHaveBeenCalled();
   });
 
@@ -125,7 +128,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
       await service.setKind('dueTomorrow', false);
 
       expect(prefs.setReminders).toHaveBeenCalledWith({ dueTomorrow: false });
-      expect(port.cancelAll).toHaveBeenCalled();
+      expect(port.cancelByIds).toHaveBeenCalled();
       expect(port.schedule).not.toHaveBeenCalled();
     });
 
@@ -135,7 +138,7 @@ describe('RemindersService (lembretes locais de vencimento)', () => {
       await service.setHour(20);
 
       expect(prefs.setReminders).toHaveBeenCalledWith({ hour: 20 });
-      expect(port.cancelAll).toHaveBeenCalled();
+      expect(port.cancelByIds).toHaveBeenCalled();
     });
   });
 
