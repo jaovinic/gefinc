@@ -142,12 +142,21 @@ describe('shell do app móvel', () => {
     });
 
     it('a transição só liga depois da primeira posição (data-ready)', async () => {
-      const { harness, el } = await open('/lancamentos');
-      expect(nav(el).hasAttribute('data-ready')).toBe(false);
+      const frames: FrameRequestCallback[] = [];
+      const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+      try {
+        const { harness, el } = await open('/lancamentos');
+        // A aba ativa chega numa microtarefa: só depois dela o quadro que liga a transição é pedido.
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(nav(el).hasAttribute('data-ready')).toBe(false);
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      harness.detectChanges();
-      expect(nav(el).hasAttribute('data-ready')).toBe(true);
+        frames.splice(0).forEach((frame) => frame(0));
+        harness.detectChanges();
+        expect(nav(el).hasAttribute('data-ready')).toBe(true);
+      } finally {
+        raf.mockRestore();
+      }
     });
 
     it('publica a escala de texto do sistema (raiz / 16px) em --text-scale para a ilha limitar o crescimento dos rótulos', async () => {
