@@ -34,22 +34,39 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
       <header class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <h1 class="text-title-lg font-bold">Painel do mês</h1>
         <gef-month-picker [(value)]="month" />
-        <gef-holder-switch />
-        @defer (on idle) {
-          <gef-export-button [context]="exportContext()" />
-        } @placeholder {
-          <button type="button" class="gef-btn-secondary whitespace-nowrap" disabled>Exportar</button>
-        } @error {
-          <button type="button" class="gef-btn-secondary whitespace-nowrap" data-testid="export-load-error" (click)="reloadPage()">Exportar: tentar de novo</button>
-        }
-        <button
-          type="button"
-          class="gef-btn-secondary flex items-center gap-2 whitespace-nowrap"
-          data-testid="open-simulator-btn"
-          (click)="simulatorOpen.set(true)"
-        >
-          <gef-icon name="calculator" [size]="18" />Posso comprar?
-        </button>
+        <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <gef-holder-switch />
+          <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
+            @defer (on idle) {
+              <gef-export-button class="w-full sm:w-auto" [context]="exportContext()" />
+            } @placeholder {
+              <button
+                type="button"
+                class="gef-btn-secondary flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:w-auto sm:gap-2 sm:px-4"
+                disabled
+              >
+                Exportar
+              </button>
+            } @error {
+              <button
+                type="button"
+                class="gef-btn-secondary flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:w-auto sm:gap-2 sm:px-4"
+                data-testid="export-load-error"
+                (click)="reloadPage()"
+              >
+                Exportar: tentar de novo
+              </button>
+            }
+            <button
+              type="button"
+              class="gef-btn-secondary flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:w-auto sm:gap-2 sm:px-4"
+              data-testid="open-simulator-btn"
+              (click)="simulatorOpen.set(true)"
+            >
+              <gef-icon name="calculator" [size]="18" />Simular compra
+            </button>
+          </div>
+        </div>
       </header>
 
       @if (balancesLoading()) {
@@ -475,7 +492,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
         }
       </section>
 
-      <gef-sheet heading="Posso comprar isso?" [open]="simulatorOpen()" (closed)="simulatorOpen.set(false)">
+      <gef-sheet heading="Simular compra" [open]="simulatorOpen()" (closed)="simulatorOpen.set(false)">
         @if (simulatorOpen()) {
           @defer {
             <gef-purchase-simulator [compact]="viewport.compact()" (registered)="simulatorOpen.set(false)" />

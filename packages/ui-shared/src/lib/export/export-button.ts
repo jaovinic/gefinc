@@ -9,7 +9,12 @@ import { type ExportContext, ExportSheet } from './export-sheet';
   imports: [ExportSheet, Icon, Sheet],
   host: { class: 'inline-flex' },
   template: `
-    <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" data-testid="open-export-btn" (click)="open.set(true)">
+    <button
+      type="button"
+      class="gef-btn-secondary flex w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:gap-2 sm:px-4"
+      data-testid="open-export-btn"
+      (click)="open.set(true)"
+    >
       <gef-icon name="download" [size]="18" />Exportar
     </button>
     <gef-sheet heading="Exportar" [open]="open()" [dismissible]="!busy()" (closed)="open.set(false)">

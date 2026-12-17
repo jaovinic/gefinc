@@ -780,11 +780,13 @@ describe('theme.css - segmentos, gaveta e menu lateral (2ª rodada)', () => {
     expect(rule('.gef-segment')).toContain('py-2');
   });
 
-  it('só a região .gef-sidenav-scroll rola; o nav não tem overflow próprio', () => {
+  it('só a região .gef-sidenav-scroll rola e oculta a barra de rolagem nativa; o nav não tem overflow próprio', () => {
     const scroll = rule('.gef-sidenav-scroll', webCss);
     expect(scroll).toContain('overflow-y-auto');
     expect(scroll).toContain('overflow-x-hidden');
     expect(scroll).toContain('min-h-0');
+    expect(scroll).toContain('scrollbar-width: none');
+    expect(rule('.gef-sidenav-scroll::-webkit-scrollbar', webCss)).toContain('display: none');
     expect(rule('.gef-sidenav-nav', webCss)).not.toContain('overflow');
   });
 

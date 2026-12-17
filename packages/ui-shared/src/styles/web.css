@@ -58,9 +58,15 @@
   .gef-sidenav-toggle {
     @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-gefinc-border text-gefinc-muted hover:border-gefinc-primary hover:text-gefinc-text;
   }
-  /* Só esta região rola (menu e grupo de administração); cabeçalho e rodapé ficam sempre à vista. */
+  /* Só esta região rola (menu e grupo de administração); cabeçalho e rodapé ficam sempre à vista.
+     A barra de rolagem fica oculta para manter o menu limpo (rolagem por roda, toque e teclado segue ativa). */
   .gef-sidenav-scroll {
     @apply flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .gef-sidenav-scroll::-webkit-scrollbar {
+    display: none;
   }
   .gef-sidenav-nav {
     @apply flex flex-col gap-1 p-3;

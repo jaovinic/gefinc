@@ -75,29 +75,47 @@ export const IMPACT_WAIT_MS = 3_000;
   imports: [AccountBadge, AccountPicker, ActionMenu, AnticipatePanel, ConfirmDialog, DateField, ExportButton, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, SplitBadge, SplitEditor, TagChip, TagPicker, TagsManager],
   template: `
     <section class="space-y-4">
-      <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <header class="flex flex-col gap-3 md:grid md:grid-cols-[auto_1fr] md:items-center md:gap-x-4 md:gap-y-3">
         <h1 class="text-title-lg font-bold">Lançamentos</h1>
-        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-end">
-          <gef-holder-switch />
-          @if (!periodActive()) {
-            <gef-month-picker [(value)]="month" />
-          }
-          <div class="flex flex-wrap justify-end gap-3">
+
+        @if (!periodActive() || holderView.hasMultipleHolders()) {
+          <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center md:order-3 md:col-span-2">
+            @if (!periodActive()) {
+              <gef-month-picker [(value)]="month" />
+            }
+            <gef-holder-switch />
+          </div>
+        }
+
+        <div class="flex flex-col gap-2 md:order-2 md:flex-row md:items-center md:justify-end">
+          <div class="flex flex-wrap items-center gap-2">
             @if (viewport.compact()) {
-              <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="filtersOpen.set(true)">
+              <button
+                type="button"
+                class="gef-btn-secondary flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap px-3 md:flex-none md:gap-2 md:px-4"
+                (click)="filtersOpen.set(true)"
+              >
                 <gef-icon name="filter" [size]="18" />Filtros@if (activeFilters() > 0) {
                   ({{ activeFilters() }})
                 }
               </button>
             }
-            <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="tagsOpen.set(true)">
-              Tags
+            <button
+              type="button"
+              class="gef-btn-secondary flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap px-3 md:flex-none md:gap-2 md:px-4"
+              (click)="tagsOpen.set(true)"
+            >
+              <gef-icon name="tag" [size]="18" />Tags
             </button>
-            <gef-export-button [context]="exportContext()" />
-            <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:flex-none md:w-auto" (click)="formOpen.set(true)">
-              <gef-icon name="plus" [size]="18" />Novo lançamento
-            </button>
+            <gef-export-button class="flex-auto md:flex-none" [context]="exportContext()" />
           </div>
+          <button
+            type="button"
+            class="gef-btn-primary flex w-full items-center justify-center gap-2 whitespace-nowrap md:w-auto"
+            (click)="formOpen.set(true)"
+          >
+            <gef-icon name="plus" [size]="18" />Novo lançamento
+          </button>
         </div>
       </header>
 
@@ -740,7 +758,7 @@ export class TransactionsPage implements OnInit {
     this.editSplitCategories().map((c) => ({ value: c.id, label: c.name })),
   );
 
-  private readonly holderView = inject(HolderViewService);
+  protected readonly holderView = inject(HolderViewService);
   private readonly prefill = inject(TransactionPrefillService);
   protected readonly formInitial = signal<TransactionGroupInput | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;

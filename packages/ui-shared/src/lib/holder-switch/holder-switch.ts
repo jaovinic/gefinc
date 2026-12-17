@@ -16,14 +16,14 @@ const OPTIONS: readonly Option[] = [
 /** Seletor segmentado global (`Todos` | `PF` | `PJ`). Fica oculto quando o usuário só possui um titular. */
 @Component({
   selector: 'gef-holder-switch',
-  host: { '[class]': 'holderView.hasMultipleHolders() ? "inline-block" : "hidden"' },
+  host: { '[class]': 'holderView.hasMultipleHolders() ? "block w-full sm:inline-block sm:w-auto" : "hidden"' },
   template: `
     @if (holderView.hasMultipleHolders()) {
       <div
         role="radiogroup"
         aria-label="Visão por titular"
         data-testid="holder-switch"
-        class="inline-flex items-center rounded-xl border border-gefinc-border bg-gefinc-surface p-0.5 text-caption font-semibold"
+        class="grid min-h-11 w-full grid-cols-3 items-center rounded-lg border border-gefinc-border bg-(--glass-bg) p-1 text-caption font-semibold sm:inline-flex sm:w-auto"
       >
         @for (opt of options; track opt.label) {
           <button
@@ -32,7 +32,7 @@ const OPTIONS: readonly Option[] = [
             [attr.aria-checked]="holderView.selected() === opt.value"
             [attr.data-holder-option]="opt.value ?? 'ALL'"
             (click)="holderView.set(opt.value)"
-            class="min-h-8 rounded-lg px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gefinc-focus"
+            class="flex min-h-9 items-center justify-center rounded-md px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gefinc-focus"
             [class.bg-gefinc-primary-fill]="holderView.selected() === opt.value"
             [class.text-gefinc-on-accent]="holderView.selected() === opt.value"
             [class.text-gefinc-muted]="holderView.selected() !== opt.value"

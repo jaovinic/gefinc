@@ -1057,14 +1057,20 @@ describe('TransactionsPage', () => {
       expect(menuLabels(fixture, el, 'Salário')).toContain('Encerrar aqui');
     });
 
-    it('Novo lançamento e Filtros dividem a mesma linha e Filtros não ocupa a linha inteira', async () => {
+    it('ações secundárias (Filtros, Tags, Exportar) dividem a mesma linha e Novo lançamento fica alinhado em largura total no celular', async () => {
       const { el, http } = await setup(undefined, compact);
       const filters = Array.from(el.querySelectorAll('header button')).find((b) => b.textContent?.includes('Filtros')) as HTMLElement;
+      const tags = Array.from(el.querySelectorAll('header button')).find((b) => b.textContent?.includes('Tags')) as HTMLElement;
+      const exportHost = el.querySelector('header gef-export-button') as HTMLElement;
       const create = Array.from(el.querySelectorAll('header button')).find((b) => b.textContent?.includes('Novo lançamento')) as HTMLElement;
-      expect(filters.parentElement).toBe(create.parentElement);
+      expect(filters.parentElement).toBe(tags.parentElement);
+      expect(exportHost.parentElement).toBe(filters.parentElement);
+      expect(filters.className).toContain('flex-auto');
       expect(filters.className).not.toContain('w-full');
-      expect(create.className).toContain('flex-1');
-      expect(el.querySelectorAll('button.w-full').length).toBe(0);
+      expect(tags.className).toContain('flex-auto');
+      expect(exportHost.className).toContain('flex-auto');
+      expect(create.className).toContain('w-full');
+      expect(create.className).toContain('md:w-auto');
       http.verify();
     });
 

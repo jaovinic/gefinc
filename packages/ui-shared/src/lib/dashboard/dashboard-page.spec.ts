@@ -668,10 +668,12 @@ describe('DashboardPage', () => {
     expect(el.querySelector('[data-testid="dashboard-goals"]')).toBeNull();
   });
 
-  it('botão "Posso comprar?" abre o simulador em sheet', async () => {
+  it('botão "Simular compra" substitui "Posso comprar?" e abre o simulador em sheet', async () => {
     const { http, fixture, el } = await setup(full);
     const btn = el.querySelector<HTMLButtonElement>('[data-testid="open-simulator-btn"]');
     expect(btn).not.toBeNull();
+    expect(btn?.textContent?.trim()).toBe('Simular compra');
+    expect(el.textContent).not.toContain('Posso comprar?');
     expect(el.querySelector('gef-purchase-simulator')).toBeNull();
 
     btn?.click();
