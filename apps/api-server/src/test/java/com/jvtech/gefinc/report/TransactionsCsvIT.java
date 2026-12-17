@@ -3,8 +3,10 @@ package com.jvtech.gefinc.report;
 import static com.jvtech.gefinc.support.ContractAssertions.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -254,6 +256,29 @@ class TransactionsCsvIT extends IntegrationTestBase {
       statistics.setStatisticsEnabled(false);
     }
     assertThat(transferService.export(userId, null, null, null, 2)).hasSize(2);
+  }
+
+  @Test
+  void acimaDe20000TransferenciasRecusaEFiltroDeMesContinuaExportando() throws Exception {
+    long userId =
+        jdbc.queryForObject("SELECT id FROM users WHERE email = 'ana@example.com'", Long.class);
+    jdbc.update(
+        "INSERT INTO account_transfers"
+            + " (user_id, from_account_id, to_account_id, amount, transfer_date)"
+            + " SELECT ?, ?, ?, 1.00, DATE '2026-09-01' FROM generate_series(1, 20001)",
+        userId,
+        s.pf,
+        s.pj);
+
+    s.api
+        .call(ana, HttpMethod.GET, "/reports/transfers.csv", null)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+        .andExpect(jsonPath("$.detail", containsString("20000 transferências")))
+        .andExpect(matchesContract());
+    s.api
+        .call(ana, HttpMethod.GET, "/reports/transfers.csv?month=2026-11", null)
+        .andExpect(status().isOk());
   }
 
   private static long loaded(Statistics statistics, String entity) {
