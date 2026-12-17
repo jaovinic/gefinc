@@ -70,6 +70,9 @@ app:
   goals:
     # Aporte automático: tentativas de hora em hora, sempre no horário de São Paulo ("-" desliga).
     auto-contribution-cron: "0 5 * * * *"
+  alerts:
+    # Avaliação diária de alertas inteligentes (06:00 no horário de São Paulo; "-" desliga).
+    evaluation-cron: "0 0 6 * * *"
   mail:
     outbox:
       poll-interval: 5s

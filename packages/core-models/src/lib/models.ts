@@ -12,6 +12,7 @@ export type CategoryType = Schemas['CategoryType'];
 export type RecurrenceType = Schemas['RecurrenceType'];
 export type RecurrenceFrequency = Schemas['RecurrenceFrequency'];
 export type TransactionStatus = Schemas['TransactionStatus'];
+export type CsvDelimiter = Schemas['CsvDelimiter'];
 
 export type Problem = Schemas['Problem'];
 export type ValidationProblem = Schemas['ValidationProblem'];
@@ -70,7 +71,10 @@ export type TransactionGroupInput = Schemas['TransactionGroupInput'];
 export type TransactionGroupUpdate = Schemas['TransactionGroupUpdate'];
 export type TransactionGroupDetail = Schemas['TransactionGroupDetail'];
 export type GroupImpact = Schemas['GroupImpact'];
+export type AnticipateInstallmentsRequest = Schemas['AnticipateInstallmentsRequest'];
 export type Transaction = Schemas['Transaction'];
+export type TransactionSplit = Schemas['TransactionSplit'];
+export type TransactionSplitInput = Schemas['TransactionSplitInput'];
 export type TransactionPatch = Schemas['TransactionPatch'];
 export type TransactionPage = Schemas['TransactionPage'];
 
@@ -94,6 +98,27 @@ export type CashflowMonth = Schemas['CashflowMonth'];
 export type CashflowDay = Schemas['CashflowDay'];
 export type CashflowDaily = Schemas['CashflowDaily'];
 export type DueSummary = Schemas['DueSummary'];
+
+export type SimulationVerdict = Schemas['SimulationVerdict'];
+export type CardLimitStatus = Schemas['CardLimitStatus'];
+export type PurchaseSimulationInput = Schemas['PurchaseSimulationInput'];
+export type SimulationAlert = Schemas['SimulationAlert'];
+export type SimulatedInstallment = Schemas['SimulatedInstallment'];
+export type CardLimitImpact = Schemas['CardLimitImpact'];
+export type BudgetMonthImpact = Schemas['BudgetMonthImpact'];
+export type BudgetImpact = Schemas['BudgetImpact'];
+export type CashflowMonthImpact = Schemas['CashflowMonthImpact'];
+export type CashflowImpact = Schemas['CashflowImpact'];
+export type IncomeCommitmentImpact = Schemas['IncomeCommitmentImpact'];
+export type PurchaseSimulationResult = Schemas['PurchaseSimulationResult'];
+
+export type AlertType = Schemas['AlertType'];
+export type AlertSeverity = Schemas['AlertSeverity'];
+export type AlertResourceType = Schemas['AlertResourceType'];
+export type FinancialAlert = Schemas['FinancialAlert'];
+export type FinancialAlertList = Schemas['FinancialAlertList'];
+export type AlertPreference = Schemas['AlertPreference'];
+export type AlertPreferenceInput = Schemas['AlertPreferenceInput'];
 
 // Painel administrativo (feature 005)
 export type SystemStatus = Schemas['SystemStatus'];
@@ -174,6 +199,7 @@ export const ACCOUNT_ICONS = [
 export const CATEGORY_TYPES = ['INCOME', 'EXPENSE'] as const satisfies readonly CategoryType[];
 export const RECURRENCE_TYPES = ['FIXED', 'VARIABLE', 'INSTALLMENT'] as const satisfies readonly RecurrenceType[];
 export const TRANSACTION_STATUSES = ['PENDING', 'PAID'] as const satisfies readonly TransactionStatus[];
+export const CSV_DELIMITERS = ['semicolon', 'comma'] as const satisfies readonly CsvDelimiter[];
 /** Tipos de conta que participam de transferências (cartão de crédito nunca; pagar fatura é outro fluxo). */
 export const TRANSFERABLE_ACCOUNT_TYPES = ['CHECKING', 'CASH'] as const satisfies readonly AccountType[];
 
@@ -183,6 +209,8 @@ export const ERROR_CODES = {
   accountInactive: 'ACCOUNT_INACTIVE',
   accountInUse: 'ACCOUNT_IN_USE',
   categoryInUse: 'CATEGORY_IN_USE',
+  exportBusy: 'EXPORT_BUSY',
+  exportInProgress: 'EXPORT_IN_PROGRESS',
   goalHasBalance: 'GOAL_HAS_BALANCE',
   insufficientBalance: 'INSUFFICIENT_BALANCE',
   invoiceBalanceViolation: 'INVOICE_BALANCE_VIOLATION',

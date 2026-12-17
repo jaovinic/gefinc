@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Capacitor } from '@capacitor/core';
 import { GlassToggle, Icon, Select, ThemeToggle, type SelectOption } from '@gefinc/ui-shared';
+import { AlertPreferencesCard } from '@gefinc/ui-shared/pages';
 import { AppLockService } from '../lock/app-lock.service';
 import { DevicePreferences } from '../lock/device-preferences';
 import { nativeDoubles } from '../native/native-ports';
@@ -13,7 +14,7 @@ import { ReminderKindKey, RemindersService } from '../reminders/reminders.servic
  */
 @Component({
   selector: 'gef-settings-page',
-  imports: [FormsModule, GlassToggle, Icon, Select, ThemeToggle],
+  imports: [AlertPreferencesCard, FormsModule, GlassToggle, Icon, Select, ThemeToggle],
   template: `
     <section class="mx-auto max-w-2xl space-y-6">
       <h1 class="text-title-lg font-bold">Configurações</h1>
@@ -74,6 +75,8 @@ import { ReminderKindKey, RemindersService } from '../reminders/reminders.servic
           <p data-testid="reminders-feedback" class="gef-alert-warning" role="status">{{ text }}</p>
         }
       </section>
+
+      <gef-alert-preferences-card />
     </section>
   `,
 })

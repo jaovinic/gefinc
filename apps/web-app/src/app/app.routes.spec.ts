@@ -1,11 +1,12 @@
-import { PrivacyNoticePage } from '@gefinc/ui-shared';
+import { PrivacyNoticePage } from '@gefinc/ui-shared/pages';
 import { appRoutes } from './app.routes';
 
 describe('appRoutes (web)', () => {
-  it('o aviso de privacidade é público: rota /privacidade fora da área autenticada', () => {
+  it('o aviso de privacidade é público e carregado sob demanda: rota /privacidade fora da área autenticada', async () => {
     const route = appRoutes.find((r) => r.path === 'privacidade');
 
-    expect(route?.component).toBe(PrivacyNoticePage);
+    expect(route?.component).toBeUndefined();
+    expect(await route?.loadComponent?.()).toBe(PrivacyNoticePage);
     expect(route?.canActivate).toBeUndefined();
   });
 });

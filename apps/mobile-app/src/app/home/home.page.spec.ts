@@ -16,14 +16,15 @@ describe('HomePage', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('mostra um único botão destacado "Novo lançamento"', () => {
+  it('mostra ações rápidas "Simular compra" e "Novo lançamento"', () => {
     const el = render();
     const actions = Array.from(el.querySelectorAll<HTMLAnchorElement>('[data-testid="quick-actions"] a'));
-    expect(actions.map((a) => a.textContent?.trim())).toEqual(['Novo lançamento']);
+    expect(actions.map((a) => a.textContent?.trim())).toEqual(['Simular compra', 'Novo lançamento']);
   });
 
-  it('o botão abre a tela de novo lançamento, onde se escolhe a natureza', () => {
+  it('os botões abrem o simulador e a tela de novo lançamento', () => {
     const el = render();
+    expect(el.querySelector('a[href="/simulador"]')?.textContent).toContain('Simular compra');
     expect(el.querySelector('a[href="/novo"]')?.textContent).toContain('Novo lançamento');
     expect(el.querySelector('a[href="/quick-expense"]')).toBeNull();
     expect(el.querySelector('a[href="/quick-income"]')).toBeNull();

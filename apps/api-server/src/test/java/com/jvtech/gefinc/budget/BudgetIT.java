@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.jvtech.gefinc.admin.audit.ActorKind;
 import com.jvtech.gefinc.admin.deletion.AccountErasureService;
 import com.jvtech.gefinc.support.IntegrationTestBase;
@@ -15,6 +16,7 @@ import com.jvtech.gefinc.user.User;
 import com.jvtech.gefinc.user.UserRepository;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -250,6 +252,48 @@ class BudgetIT extends IntegrationTestBase {
         jdbc.queryForObject(
             "SELECT count(*) FROM category_budgets WHERE user_id = ?", Integer.class, anaId);
     assertThat(countAfterErasure).isZero();
+  }
+
+  @Test
+  void orcamentoConsideraFatiasDeLancamentoDivididoSemDuplaContagem() throws Exception {
+    api.call(ana, HttpMethod.PUT, "/budgets/" + food, budgetBody("500.00", null))
+        .andExpect(status().isOk());
+    api.call(ana, HttpMethod.PUT, "/budgets/" + leisure, budgetBody("300.00", null))
+        .andExpect(status().isOk());
+
+    Map<String, Object> splitBody =
+        api.variableBody("Saída Dividida", "250.00", checking, food, "2026-11-10", "2026-11-10");
+    splitBody.put(
+        "splits",
+        List.of(
+            Map.of("categoryId", food, "amount", "150.00"),
+            Map.of("categoryId", leisure, "amount", "100.00")));
+    api.createGroup(ana, splitBody);
+
+    JsonNode summary =
+        api.json(
+            api.call(ana, HttpMethod.GET, "/budgets?month=2026-11", null)
+                .andExpect(status().isOk())
+                .andExpect(matchesContract()));
+
+    assertThat(summary.get("totalSpent").asText()).isEqualTo("250.00");
+    Map<Long, String> spentMap = new HashMap<>();
+    summary
+        .get("items")
+        .forEach(i -> spentMap.put(i.get("categoryId").asLong(), i.get("spentAmount").asText()));
+    assertThat(spentMap.get(food)).isEqualTo("150.00");
+    assertThat(spentMap.get(leisure)).isEqualTo("100.00");
+
+    // Upsert (que usa spentForCategory) também deve retornar apenas a fatia da categoria
+    JsonNode upsertLeisure =
+        api.json(
+            api.call(
+                    ana,
+                    HttpMethod.PUT,
+                    "/budgets/" + leisure + "?viewMonth=2026-11",
+                    budgetBody("300.00", null))
+                .andExpect(status().isOk()));
+    assertThat(upsertLeisure.get("spentAmount").asText()).isEqualTo("100.00");
   }
 
   private static Map<String, Object> budgetBody(String limitAmount, String referenceMonth) {

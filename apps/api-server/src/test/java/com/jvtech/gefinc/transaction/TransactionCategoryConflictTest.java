@@ -32,6 +32,7 @@ class TransactionCategoryConflictTest {
     CategoryRepository categories = mock(CategoryRepository.class);
     InvoiceBalanceGuard guard = mock(InvoiceBalanceGuard.class);
     Transaction tx = new Transaction(1, 7, 3, 4, 1, BigDecimal.TEN, LocalDate.of(2026, 11, 5));
+    when(transactions.findAccountId(9, 7)).thenReturn(Optional.of(3L));
     when(transactions.findByIdAndUserId(9, 7)).thenReturn(Optional.of(tx));
     when(guard.lockIfCard(anyLong(), anyLong())).thenReturn(Optional.empty());
     when(accounts.findByIdAndUserId(3, 7)).thenReturn(Optional.of(mock(Account.class)));
@@ -54,9 +55,11 @@ class TransactionCategoryConflictTest {
             new CategorySwap(categories),
             mock(IncomeSettlement.class),
             mock(TagService.class),
+            mock(TransactionSplitService.class),
             Clock.systemUTC());
 
-    assertThatThrownBy(() -> service.patch(7, 9, new Patch(null, null, null, 5L, null, null, 0L)))
+    assertThatThrownBy(
+            () -> service.patch(7, 9, new Patch(null, null, null, 5L, null, null, null, 0L)))
         .isInstanceOf(ApiException.class)
         .hasMessage("Categoria não encontrada.");
   }

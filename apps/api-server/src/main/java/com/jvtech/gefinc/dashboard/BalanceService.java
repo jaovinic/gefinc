@@ -119,6 +119,13 @@ public class BalanceService {
     return balancesAsOf(userId, holderType, LocalDate.now(clock));
   }
 
+  /** Saldo no fim do dia {@code asOf} (hoje ou passado), com as flags atuais das contas. */
+  @Transactional
+  public Balances balancesAt(long userId, HolderType holderType, LocalDate asOf) {
+    incomeSettlement.settleDue(userId);
+    return balancesAsOf(userId, holderType, asOf);
+  }
+
   /**
    * Saldo realizado de hoje de uma conta (sem pendências nem datas futuras), <b>sem</b> liquidar
    * receitas: quem chama já fez {@code settleDue} antes de carregar entidades e travar linhas.

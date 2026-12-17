@@ -14,6 +14,7 @@ const card = (fill: string): IconPath[] => [p('M3 6h18v12H3z', fill), p('M3 10h1
  */
 export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   // contas e cartões
+  download: [p('M12 3v12M7 10l5 5 5-5M5 21h14')],
   bank: [p('M3 9.5 12 4l9 5.5zM5.5 12v6M10 12v6M14 12v6M18.5 12v6M3 21h18')],
   building: [p('M5 21V4h9v17M14 9h5v12M9 8h1M9 12h1M9 16h1M17 13h.01M17 17h.01M3 21h18')],
   briefcase: [p('M4 8h16v12H4zM9 8V5h6v3M4 13h16')],
@@ -37,6 +38,7 @@ export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   list: [p('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6')],
   invoice: [p('M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6')],
   cashflow: [p('M3 20h18M5 16l4-5 4 3 6-8M15 6h4v4')],
+  calculator: [p('M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8v3H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01')],
   accounts: [p('M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l2-3h11M16 14h2')],
   transfer: [p('M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4')],
   tag: [p('M3 12V4h8l10 10-8 8zM7.5 8.5h.01')],
@@ -79,6 +81,7 @@ export const ICON_SET: Readonly<Record<string, readonly IconPath[]>> = {
   check: [p('m5 12 5 5 9-10')],
   clock: [p('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2')],
   alert: [p('M12 3 2 20h20zM12 10v5M12 18h.01')],
+  bell: [p('M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0')],
   info: [p('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01')],
   inbox: [p('M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5')],
   'wifi-off': [p('M3 3l18 18M4 9.5a12 12 0 0 1 4-2.4M20 9.5a12 12 0 0 0-8-3.4M7 13a7 7 0 0 1 3-1.8M17 13a7 7 0 0 0-2-1.6M9.5 16.5a3.5 3.5 0 0 1 5 0M12 20h.01')],

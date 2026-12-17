@@ -112,6 +112,7 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
 - **Implantação:** faça backup do banco antes e suba a API **antes** de os clientes serem publicados: o Cloudflare Pages publica web e mobile a partir da `main` automaticamente e a API sobe manualmente, então suba a API antes do merge ou pause o Pages ([guia](docs/deploy-self-hosted-cloudflare-tunnel.md)). Cliente novo com API antiga tem os campos novos ignorados ("Anual" cria um fixo mensal; trocar a categoria só de uma ocorrência responde sucesso sem mudar nada). Depois da migração `V30`, voltar a versão da API exige restaurar o backup: a API antiga não atualiza `month_slot` (mudar o mês de uma ocorrência viola `ck_tx_month_slot`), trata fixo anual como mensal e grava linhas novas sem a unicidade mensal.
 - **Painel do mês (Dashboard):** saldo geral até hoje, indicadores mensais (**A pagar**, **Pago**, **Atrasado**, **A receber**), **Gastos por categoria** (gráfico de rosca), **Distribuição por cartão** e **Distribuição por crediário**.
 - **Fluxo de caixa:** visão projetada de entradas, saídas e saldo residual mês a mês.
+- **Exportação (CSV e PDF):** botão **Exportar** no Painel e em Lançamentos. CSV de lançamentos (com os filtros da tela), resumo por categoria e transferências, com separador `;` (pt-BR) ou `,` e UTF-8 com BOM; relatório mensal ou anual em PDF com os mesmos totais do Painel (com conta, categoria ou tags sai como recorte filtrado, sem saldo e faturas). Gerado sob demanda, sem gravar arquivo no servidor, com textos protegidos contra fórmula de planilha; limites de 20.000 linhas no CSV, 5.000 lançamentos no PDF, uma exportação em andamento por usuário (CSV e PDF juntos), 20 CSVs e 5 PDFs por minuto por usuário, e no servidor inteiro 3 CSVs e 2 PDFs gerados ao mesmo tempo, com mensagens distintas para exportação em andamento, servidor ocupado e cota por minuto. No app, o arquivo vai para o compartilhamento do sistema e exige conexão.
 
 ### 🎯 Metas financeiras
 - **Aporte e resgate movimentam contas:** o aporte sai de uma conta bancária ou em dinheiro (exige saldo realizado) e o resgate volta para ela ou outra, sem criar transferência, receita ou despesa. O que está guardado em metas não soma no Saldo Geral.
@@ -162,9 +163,12 @@ gefinc/
 | **Orquestração** | [Nx 24](https://nx.dev/), TypeScript 6 |
 | **Backend** | Java 21, Spring Boot 3.5, Spring Data JPA, Spring Security (JWT), Flyway (23+ migrations), Maven Wrapper (`./mvnw`) |
 | **Banco de Dados** | PostgreSQL 16 |
+| **Relatórios** | [OpenPDF 3](https://github.com/LibrePDF/OpenPDF) (usado sob MPL 2.0) com as fontes DejaVu Sans embutidas ([licença](apps/api-server/src/main/resources/fonts/LICENSE-DejaVu.txt)) |
 | **Frontend Web** | Angular 22 (Standalone Components, Signals, `@defer`), Tailwind CSS 4, Chart.js |
-| **Mobile** | Ionic 9, Capacitor 8 (Biometria, Secure Storage, Local Notifications, Network, Haptics) |
+| **Mobile** | Ionic 9, Capacitor 8 (Biometria, Secure Storage, Local Notifications, Network, Haptics, Filesystem, Share) |
 | **Contrato & Qualidade** | OpenAPI 3.1 (`openapi-typescript` + `openapi-request-validator-mockmvc`), Jest, JUnit 5, Testcontainers, Playwright, axe-core, Spotless, k6 |
+
+**Dependências da exportação:** o JDK não gera PDF, e o OpenPDF traz tabelas paginadas com cabeçalho repetido sem a diagramação manual do PDFBox; o `brotli4j` que ele declara (só para fontes WOFF2, com binários nativos) é excluído. No app, a WebView não baixa arquivos: `@capacitor/filesystem` grava o arquivo no cache e `@capacitor/share` abre o compartilhamento do sistema (ambos oficiais do Capacitor).
 
 ---
 

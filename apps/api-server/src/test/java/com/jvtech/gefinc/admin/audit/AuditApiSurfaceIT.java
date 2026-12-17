@@ -97,10 +97,28 @@ class AuditApiSurfaceIT extends IntegrationTestBase {
     }
   }
 
+  /**
+   * As únicas exceções são os CSVs dos dados do próprio usuário (issue #49): só {@code GET} e só no
+   * controller de relatórios. O painel continua sem nenhuma exportação (FR-018).
+   */
+  private static final Set<String> OWN_DATA_CSV =
+      Set.of("/reports/transactions.csv", "/reports/categories.csv", "/reports/transfers.csv");
+
+  private static final String OWN_DATA_CONTROLLER = "com.jvtech.gefinc.report.ReportController";
+
   @Test
   void nenhumaRotaDaApiTemNomeDeExportacaoOuCsv() {
-    for (RequestMappingInfo info : handlers().keySet()) {
-      for (String pattern : patterns(info)) {
+    List<String> exceptions = new ArrayList<>();
+    for (Map.Entry<RequestMappingInfo, HandlerMethod> entry : handlers().entrySet()) {
+      for (String pattern : patterns(entry.getKey())) {
+        if (OWN_DATA_CSV.contains(pattern)
+            && entry.getValue().getBeanType().getName().equals(OWN_DATA_CONTROLLER)) {
+          assertThat(entry.getKey().getMethodsCondition().getMethods())
+              .as("métodos de %s", pattern)
+              .containsExactly(RequestMethod.GET);
+          exceptions.add(pattern);
+          continue;
+        }
         assertThat(pattern.toLowerCase())
             .as("rota %s", pattern)
             .doesNotContain("export")
@@ -108,6 +126,9 @@ class AuditApiSurfaceIT extends IntegrationTestBase {
             .doesNotContain("download");
       }
     }
+
+    // Exceção que deixou de existir tem de sair da lista.
+    assertThat(exceptions).containsExactlyInAnyOrderElementsOf(OWN_DATA_CSV);
   }
 
   private MvcResult send(HttpMethod method, String uri, String token) throws Exception {

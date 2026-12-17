@@ -4,7 +4,6 @@ import {
   ForgotPassword,
   InvitationAccept,
   Login,
-  PrivacyNoticePage,
   Register,
   ResetPassword,
   DashboardPage,
@@ -30,7 +29,10 @@ export const appRoutes: Route[] = [
     path: 'reset-password',
     component: ResetPassword,
   },
-  { path: 'privacidade', component: PrivacyNoticePage },
+  {
+    path: 'privacidade',
+    loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PrivacyNoticePage),
+  },
   {
     path: '',
     component: Shell,
@@ -64,6 +66,14 @@ export const appRoutes: Route[] = [
       {
         path: 'goals',
         loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.GoalsPage),
+      },
+      {
+        path: 'simulator',
+        loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PurchaseSimulatorPage),
+      },
+      {
+        path: 'alerts',
+        loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.AlertsPage),
       },
       {
         path: 'accounts',

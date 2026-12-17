@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.common.validation.NoNul;
 import com.jvtech.gefinc.tag.TagDtos.TagResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -20,6 +21,28 @@ public final class TransactionDtos {
   private TransactionDtos() {}
 
   private static final String POSITIVE = "O valor deve ser maior que zero.";
+
+  public record SplitInput(
+      @NotNull(message = "Informe a categoria da fatia.") Long categoryId,
+      @NotNull(message = "Informe o valor da fatia.")
+          @DecimalMin(value = "0.01", message = POSITIVE)
+          @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
+          BigDecimal amount,
+      @NoNul @Size(max = 120, message = "Observação da fatia muito longa.") String note) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "SplitInput[REDACTED]";
+    }
+  }
+
+  public record SplitResponse(long id, long categoryId, BigDecimal amount, String note) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "SplitResponse[REDACTED]";
+    }
+  }
 
   public record GroupInput(
       @NotBlank(message = "Informe a descrição.")
@@ -40,7 +63,9 @@ public final class TransactionDtos {
       Boolean payNow,
       RecurrenceFrequency recurrenceFrequency,
       @NoNul @Size(max = 500, message = "Observação muito longa.") String notes,
-      @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds) {
+      @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds,
+      @Size(max = 20, message = "No máximo 20 categorias na divisão.")
+          List<@Valid SplitInput> splits) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
@@ -86,6 +111,22 @@ public final class TransactionDtos {
     }
   }
 
+  public record AnticipateRequest(
+      @NotNull(message = "Selecione ao menos uma parcela.")
+          @Size(min = 1, max = 120, message = "Selecione entre 1 e 120 parcelas.")
+          List<@NotNull(message = "Parcela inválida.") Long> transactionIds,
+      YearMonth targetReferenceMonth,
+      LocalDate targetDueDate,
+      @DecimalMin(value = "0.00", message = "O desconto não pode ser negativo.")
+          @Digits(integer = 15, fraction = 2, message = "Valor fora do limite permitido.")
+          BigDecimal discountAmount) {
+    /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
+    @Override
+    public String toString() {
+      return "AnticipateRequest[REDACTED]";
+    }
+  }
+
   public record Patch(
       @Size(max = 120, message = "Descrição muito longa.") String description,
       @DecimalMin(value = "0.01", message = POSITIVE)
@@ -95,6 +136,8 @@ public final class TransactionDtos {
       Long categoryId,
       @NoNul @Size(max = 500, message = "Observação muito longa.") String notes,
       @Size(max = 20, message = "No máximo 20 tags por lançamento.") List<Long> tagIds,
+      @Size(max = 20, message = "No máximo 20 categorias na divisão.")
+          List<@Valid SplitInput> splits,
       @NotNull(message = "Informe a versão.") Long version) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
@@ -121,6 +164,7 @@ public final class TransactionDtos {
       String description,
       String notes,
       List<TagResponse> tags,
+      List<SplitResponse> splits,
       RecurrenceType recurrenceType,
       RecurrenceFrequency recurrenceFrequency,
       int installmentNumber,
@@ -154,7 +198,8 @@ public final class TransactionDtos {
       LocalDate purchaseDate,
       YearMonth endMonth,
       long version,
-      List<TransactionResponse> transactions) {
+      List<TransactionResponse> transactions,
+      Integer skippedSplitCount) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {

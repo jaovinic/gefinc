@@ -8,6 +8,7 @@ import type {
   GroupImpact,
   TagSummary,
   Transaction,
+  TransactionGroupInput,
   TransactionStatus,
 } from '@gefinc/core-models';
 import { DATA_FRESHNESS, HolderViewService, NoticeService, ReferenceData, TRANSACTIONS_PAGE_SIZE, TagsApi, TransactionsApi, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
@@ -16,6 +17,8 @@ import { HolderSwitch } from '../holder-switch/holder-switch';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
 import { transferableAccounts } from '../accounts/account-rules';
+import { ExportButton } from '../export/export-button';
+import type { ExportContext } from '../export/export-sheet';
 import { Icon } from '../icons/icon';
 import { DateField } from '../date-field/date-field';
 import { ConfirmDialog } from '../layout/confirm-dialog';
@@ -29,14 +32,19 @@ import { TagPicker } from '../tags/tag-picker';
 import { TagsManager } from '../tags/tags-manager';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
+import { AnticipatePanel } from './anticipate-panel';
 import { GroupForm } from './group-form';
+import { TransactionPrefillService } from './transaction-prefill.service';
 import { incomeDateHint } from './income-hint';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
+import { SplitBadge } from './split-badge';
+import { SplitEditor, type SplitDraftRow, createDefaultSplitRows, validateSplitRows } from './split-editor';
 
 type Panel =
   | { kind: 'pay'; tx: Transaction }
   | { kind: 'edit'; tx: Transaction }
-  | { kind: 'amount'; tx: Transaction };
+  | { kind: 'amount'; tx: Transaction }
+  | { kind: 'anticipate'; tx: Transaction };
 
 /**
  * Ações destrutivas que pedem confirmação num diálogo modal (nos dois formatos de tela). `impact` é nulo quando
@@ -50,6 +58,13 @@ type Confirming =
 const PAGE_SIZE = TRANSACTIONS_PAGE_SIZE;
 const SEARCH_DEBOUNCE_MS = 300;
 const MAX_DESCRIPTION_LENGTH = 120;
+const SKIPPED_SPLITS_TOAST_MS = 12_000;
+
+function keptSplitsNote(count: number): string {
+  return count === 1
+    ? '1 lançamento dividido manteve a divisão e a categoria atual.'
+    : `${count} lançamentos divididos mantiveram a divisão e a categoria atual.`;
+}
 
 /** Quanto esperar o impacto da exclusão no app móvel antes de seguir sem ele (rede "conectada" que não responde). */
 export const IMPACT_WAIT_MS = 3_000;
@@ -57,7 +72,7 @@ export const IMPACT_WAIT_MS = 3_000;
 /** Tabela analítica de lançamentos por mês de vencimento, com filtros e ações (FR-018 a FR-027). */
 @Component({
   selector: 'gef-transactions-page',
-  imports: [AccountBadge, AccountPicker, ActionMenu, ConfirmDialog, DateField, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, TagChip, TagPicker, TagsManager],
+  imports: [AccountBadge, AccountPicker, ActionMenu, AnticipatePanel, ConfirmDialog, DateField, ExportButton, FormsModule, HolderSwitch, Icon, NgTemplateOutlet, EmptyView, ErrorView, GroupForm, LoadingView, MoneyInput, MonthPicker, Select, Sheet, SplitBadge, SplitEditor, TagChip, TagPicker, TagsManager],
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -78,6 +93,7 @@ export const IMPACT_WAIT_MS = 3_000;
             <button type="button" class="gef-btn-secondary flex shrink-0 items-center gap-2 whitespace-nowrap" (click)="tagsOpen.set(true)">
               Tags
             </button>
+            <gef-export-button [context]="exportContext()" />
             <button type="button" class="gef-btn-primary flex w-auto flex-1 basis-auto items-center justify-center gap-2 md:flex-none md:w-auto" (click)="formOpen.set(true)">
               <gef-icon name="plus" [size]="18" />Novo lançamento
             </button>
@@ -92,9 +108,9 @@ export const IMPACT_WAIT_MS = 3_000;
       </gef-sheet>
 
       @if (viewport.compact()) {
-        <gef-sheet heading="Novo lançamento" [open]="formOpen()" (closed)="formOpen.set(false)">
+        <gef-sheet heading="Novo lançamento" [open]="formOpen()" (closed)="closeForm()">
           @if (formOpen()) {
-            <gef-group-form (saved)="onCreated()" (cancelled)="formOpen.set(false)" />
+            <gef-group-form [initial]="formInitial()" (saved)="onCreated()" (cancelled)="closeForm()" />
           }
         </gef-sheet>
         <gef-sheet heading="Filtros" [open]="filtersOpen()" (closed)="filtersOpen.set(false)">
@@ -105,7 +121,7 @@ export const IMPACT_WAIT_MS = 3_000;
         </gef-sheet>
       } @else {
         @if (formOpen()) {
-          <gef-group-form (saved)="onCreated()" (cancelled)="formOpen.set(false)" />
+          <gef-group-form [initial]="formInitial()" (saved)="onCreated()" (cancelled)="closeForm()" />
         }
         <ng-container *ngTemplateOutlet="filtersTpl" />
       }
@@ -273,14 +289,37 @@ export const IMPACT_WAIT_MS = 3_000;
                 }
               </div>
             }
-            <div data-testid="edit-category">
-              <gef-select
-                label="Categoria"
-                [options]="editCategoryOptions()"
-                [ngModel]="editCategory()"
-                (ngModelChange)="editCategory.set($event); panelError.set(null)"
+            @if (p.tx.recurrenceType !== 'FIXED') {
+              <label class="gef-switch-row">
+                <input
+                  id="editSplitEnabled"
+                  type="checkbox"
+                  role="switch"
+                  class="gef-switch"
+                  data-testid="edit-split-toggle"
+                  [checked]="editSplitEnabled()"
+                  (change)="onEditSplitToggle(p.tx, $event)"
+                />
+                <span>Dividir entre categorias</span>
+              </label>
+            }
+            @if (editSplitEnabled()) {
+              <gef-split-editor
+                [totalAmount]="canEditFinancial(p.tx) ? editAmount() : p.tx.amount"
+                [categories]="editSplitCategories()"
+                [value]="editSplitRows()"
+                (valueChange)="editSplitRows.set($event); panelError.set(null)"
               />
-            </div>
+            } @else {
+              <div data-testid="edit-category">
+                <gef-select
+                  label="Categoria"
+                  [options]="editCategoryOptions()"
+                  [ngModel]="editCategory()"
+                  (ngModelChange)="editCategory.set($event); panelError.set(null)"
+                />
+              </div>
+            }
             <div>
               <gef-tag-picker
                 label="Tags"
@@ -338,6 +377,14 @@ export const IMPACT_WAIT_MS = 3_000;
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
               <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmAmount(p.tx)">Aplicar</button>
             </div>
+          }
+          @case ('anticipate') {
+            <gef-anticipate-panel
+              [tx]="p.tx"
+              [accountType]="isCard(p.tx) ? 'CREDIT_CARD' : 'STORE_CREDIT'"
+              (anticipated)="onAnticipated()"
+              (cancelled)="panel.set(null)"
+            />
           }
         }
       </ng-template>
@@ -430,10 +477,14 @@ export const IMPACT_WAIT_MS = 3_000;
                       · {{ installmentLabel(tx) }}
                     }
                   </p>
-                  <p class="mt-1 flex items-center gap-2 text-caption text-gefinc-muted">
-                    <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
-                    {{ reference.category(tx.categoryId)?.name }}
-                  </p>
+                  @if (tx.splits && tx.splits.length > 0) {
+                    <gef-split-badge [splits]="tx.splits" />
+                  } @else {
+                    <p class="mt-1 flex items-center gap-2 text-caption text-gefinc-muted">
+                      <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
+                      {{ reference.category(tx.categoryId)?.name }}
+                    </p>
+                  }
                   @if (tx.notes) {
                     <p class="mt-1 text-caption text-gefinc-muted line-clamp-2" data-testid="tx-notes">{{ tx.notes }}</p>
                   }
@@ -494,10 +545,14 @@ export const IMPACT_WAIT_MS = 3_000;
                   <td class="px-3 py-3">{{ br(tx.dueDate) }}</td>
                   <td class="min-w-48 px-3 py-3">
                     <p class="font-medium">{{ tx.description }}</p>
-                    <p class="mt-0.5 flex items-center gap-2 text-caption text-gefinc-muted">
-                      <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
-                      {{ reference.category(tx.categoryId)?.name }}
-                    </p>
+                    @if (tx.splits && tx.splits.length > 0) {
+                      <gef-split-badge [splits]="tx.splits" />
+                    } @else {
+                      <p class="mt-0.5 flex items-center gap-2 text-caption text-gefinc-muted">
+                        <span class="h-3 w-3 shrink-0 rounded-full" [style.background]="reference.category(tx.categoryId)?.colorHex" aria-hidden="true"></span>
+                        {{ reference.category(tx.categoryId)?.name }}
+                      </p>
+                    }
                     @if (tx.notes) {
                       <p class="mt-1 max-w-md truncate text-caption text-gefinc-muted" [title]="tx.notes" data-testid="tx-notes">{{ tx.notes }}</p>
                     }
@@ -671,16 +726,23 @@ export class TransactionsPage implements OnInit {
   protected readonly editAmount = signal<string | null>(null);
   protected readonly editCategory = signal(0);
   protected readonly editTagIds = signal<number[]>([]);
+  protected readonly editSplitEnabled = signal(false);
+  protected readonly editSplitRows = signal<SplitDraftRow[]>([]);
   /** Alcance do novo valor ou categoria: só a ocorrência (padrão) ou desta em diante. */
   protected readonly editScope = signal<'SINGLE' | 'NEXT'>('SINGLE');
   /** Só categorias do mesmo tipo (receita ou despesa) da atual. */
-  protected readonly editCategoryOptions = computed<SelectOption[]>(() => {
+  protected readonly editSplitCategories = computed(() => {
     const categories = this.reference.categories();
     const type = categories.find((c) => c.id === this.panel()?.tx.categoryId)?.type;
-    return categories.filter((c) => c.type === type).map((c) => ({ value: c.id, label: c.name }));
+    return categories.filter((c) => c.type === type);
   });
+  protected readonly editCategoryOptions = computed<SelectOption[]>(() =>
+    this.editSplitCategories().map((c) => ({ value: c.id, label: c.name })),
+  );
 
   private readonly holderView = inject(HolderViewService);
+  private readonly prefill = inject(TransactionPrefillService);
+  protected readonly formInitial = signal<TransactionGroupInput | null>(null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSub: Subscription | null = null;
   private summarySub: Subscription | null = null;
@@ -689,6 +751,20 @@ export class TransactionsPage implements OnInit {
   private readonly incomeIds = computed(
     () => new Set(this.reference.categories().filter((c) => c.type === 'INCOME').map((c) => c.id)),
   );
+
+  /** Os mesmos filtros da listagem, para o arquivo sair igual ao que está na tela. */
+  protected readonly exportContext = computed<ExportContext>(() => ({
+    month: this.periodActive() ? null : this.month(),
+    dateFrom: this.dateFrom() || undefined,
+    dateTo: this.dateTo() || undefined,
+    kind: this.kind() || undefined,
+    status: this.status() || undefined,
+    accountId: this.accountId() || undefined,
+    categoryId: this.categoryId() || undefined,
+    holderType: this.holderView.effective(),
+    tagIds: this.selectedTagIds().length > 0 ? this.selectedTagIds() : undefined,
+    q: this.searchQuery() || undefined,
+  }));
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -724,6 +800,20 @@ export class TransactionsPage implements OnInit {
   ngOnInit(): void {
     this.reference.refresh();
     this.reference.refreshTags();
+    const pending = this.prefill.take();
+    if (pending) {
+      this.formInitial.set({
+        recurrenceType: pending.recurrenceType,
+        description: pending.description ?? '',
+        accountId: pending.accountId,
+        categoryId: pending.categoryId,
+        totalAmount: pending.amount,
+        totalInstallments: pending.recurrenceType === 'INSTALLMENT' ? pending.installments : undefined,
+        purchaseDate: pending.purchaseDate,
+        firstDueDate: pending.firstDueDate ?? undefined,
+      });
+      this.formOpen.set(true);
+    }
   }
 
   /** Limpa o período e volta ao mês atual. */
@@ -843,8 +933,13 @@ export class TransactionsPage implements OnInit {
     this.load();
   }
 
-  protected onCreated(): void {
+  protected closeForm(): void {
     this.formOpen.set(false);
+    this.formInitial.set(null);
+  }
+
+  protected onCreated(): void {
+    this.closeForm();
     this.load();
     this.notices.toast('Lançamento registrado.');
   }
@@ -921,6 +1016,9 @@ export class TransactionsPage implements OnInit {
       actions.push({ id: 'amount', label: 'Alterar valor daqui', icon: 'edit' });
       actions.push({ id: 'end', label: 'Encerrar aqui', icon: 'close' });
     }
+    if (tx.recurrenceType === 'INSTALLMENT' && (this.isCard(tx) || this.isStoreCredit(tx))) {
+      actions.push({ id: 'anticipate', label: 'Antecipar parcelas', icon: 'clock' });
+    }
     actions.push({ id: 'delete', label: 'Excluir', icon: 'trash', tone: 'danger' });
     return actions;
   }
@@ -941,6 +1039,9 @@ export class TransactionsPage implements OnInit {
         break;
       case 'end':
         this.askEnd(tx);
+        break;
+      case 'anticipate':
+        this.openAnticipate(tx);
         break;
       case 'delete':
         this.openDelete(tx);
@@ -980,6 +1081,17 @@ export class TransactionsPage implements OnInit {
     this.panel.set({ kind: 'pay', tx });
   }
 
+  protected openAnticipate(tx: Transaction): void {
+    this.panelError.set(null);
+    this.panel.set({ kind: 'anticipate', tx });
+  }
+
+  protected onAnticipated(): void {
+    this.panel.set(null);
+    this.notices.toast('Parcelas antecipadas com sucesso.');
+    this.load();
+  }
+
   protected openEdit(tx: Transaction): void {
     this.editDescription = tx.description;
     this.editAmount.set(tx.amount);
@@ -987,9 +1099,26 @@ export class TransactionsPage implements OnInit {
     this.editCategory.set(tx.categoryId);
     this.editNotes = tx.notes ?? '';
     this.editTagIds.set((tx.tags ?? []).map((t) => t.id));
+    const hasSplits = (tx.splits?.length ?? 0) >= 2 && tx.recurrenceType !== 'FIXED';
+    this.editSplitEnabled.set(hasSplits);
+    this.editSplitRows.set(
+      hasSplits
+        ? (tx.splits ?? []).map((s) => ({ categoryId: s.categoryId, amount: s.amount, note: s.note ?? '' }))
+        : [],
+    );
     this.editScope.set('SINGLE');
     this.panelError.set(null);
     this.panel.set({ kind: 'edit', tx });
+  }
+
+  protected onEditSplitToggle(tx: Transaction, event: Event): void {
+    const enabled = (event.target as HTMLInputElement).checked;
+    this.editSplitEnabled.set(enabled);
+    this.panelError.set(null);
+    if (enabled && this.editSplitRows().length < 2) {
+      const targetAmount = this.canEditFinancial(tx) ? this.editAmount() : tx.amount;
+      this.editSplitRows.set(createDefaultSplitRows(this.editCategory(), targetAmount));
+    }
   }
 
   private notesChanged(tx: Transaction): boolean {
@@ -1022,6 +1151,9 @@ export class TransactionsPage implements OnInit {
 
   /** Um único diálogo para valor e categoria, em fixo ou parcelado. */
   protected asksScope(tx: Transaction): boolean {
+    if (this.editSplitEnabled() || (tx.splits?.length ?? 0) > 0) {
+      return false;
+    }
     return tx.recurrenceType !== 'VARIABLE' && (this.amountReachesNext(tx) || this.categoryChanged(tx));
   }
 
@@ -1130,14 +1262,29 @@ export class TransactionsPage implements OnInit {
       this.applyFromOccurrence(tx, description);
       return;
     }
+    const hadSplits = (tx.splits?.length ?? 0) > 0;
+    const isSplit = this.editSplitEnabled() && tx.recurrenceType !== 'FIXED';
+    let splitsPatch: { splits?: Transaction['splits'] extends (infer _)[] | undefined ? { categoryId: number; amount: string; note?: string }[] : never } = {};
+    if (isSplit) {
+      const targetAmount = financial && amount ? amount : tx.amount;
+      const check = validateSplitRows(this.editSplitRows(), targetAmount);
+      if (!check.valid) {
+        this.panelError.set(check.error);
+        return;
+      }
+      splitsPatch = { splits: check.inputs };
+    } else if (hadSplits) {
+      splitsPatch = { splits: [] };
+    }
     this.run(
       this.api.patch(tx.id, {
         description,
         ...(financial && amount ? { amount } : {}),
         ...(financial && !this.isCard(tx) ? { dueDate: this.editDueDate } : {}),
-        ...(this.categoryChanged(tx) ? { categoryId: this.editCategory() } : {}),
+        ...(!isSplit && (this.categoryChanged(tx) || hadSplits) ? { categoryId: this.editCategory() } : {}),
         ...(this.notesChanged(tx) ? { notes: this.editNotes.trim() } : {}),
         ...(this.tagsChanged(tx) ? { tagIds: this.editTagIds() } : {}),
+        ...splitsPatch,
         version: tx.version,
       }),
       'Lançamento atualizado.',
@@ -1172,22 +1319,33 @@ export class TransactionsPage implements OnInit {
       this.panel.set(null);
       this.load();
     };
-    const done = (): void => {
+    const done = (skipped: number): void => {
       finish();
-      this.notices.toast('Lançamento atualizado.');
+      if (skipped > 0) {
+        this.notices.toast(`Lançamento atualizado. ${keptSplitsNote(skipped)}`, {
+          tone: 'warning',
+          durationMs: SKIPPED_SPLITS_TOAST_MS,
+        });
+      } else {
+        this.notices.toast('Lançamento atualizado.');
+      }
     };
     this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber, categoryId).subscribe({
       next: (group) => {
+        const skipped = group.skippedSplitCount ?? 0;
         if (Object.keys(rest).length === 0) {
-          done();
+          done(skipped);
           return;
         }
         const version = group.transactions.find((t) => t.id === tx.id)?.version ?? tx.version;
         this.api.patch(tx.id, { ...rest, version }).subscribe({
-          next: done,
+          next: () => done(skipped),
           error: (e: unknown) => {
             finish();
-            this.message.set(`${applied} desta ocorrência em diante, mas as demais alterações não foram salvas: ${messageFor(toProblem(e))}`);
+            // Com divididos de fora, pode ser que nenhuma categoria tenha mudado: não afirmar que mudou.
+            const outcome = skipped > 0 ? 'A troca de categoria foi aplicada' : applied;
+            const note = skipped > 0 ? ` ${keptSplitsNote(skipped)}` : '';
+            this.message.set(`${outcome} desta ocorrência em diante, mas as demais alterações não foram salvas: ${messageFor(toProblem(e))}${note}`);
           },
         });
       },

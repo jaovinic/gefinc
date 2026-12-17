@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
+  AnticipateInstallmentsRequest,
   CategoryType,
   GroupImpact,
   HolderType,
@@ -132,5 +133,15 @@ export class TransactionsApi {
 
   endGroup(id: number, endMonth: Month): Observable<TransactionGroupDetail> {
     return this.http.post<TransactionGroupDetail>(`${this.base}/transaction-groups/${id}/end`, { endMonth });
+  }
+
+  anticipateGroup(
+    id: number,
+    body: AnticipateInstallmentsRequest,
+    idempotencyKey?: string,
+  ): Observable<TransactionGroupDetail> {
+    return this.http.post<TransactionGroupDetail>(`${this.base}/transaction-groups/${id}/anticipate`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
   }
 }

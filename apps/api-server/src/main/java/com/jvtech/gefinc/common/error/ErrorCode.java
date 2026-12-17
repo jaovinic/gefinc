@@ -18,6 +18,8 @@ public enum ErrorCode {
   NO_PENDING_DELETION(HttpStatus.CONFLICT, "Não há exclusão pendente"),
   INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "Link de redefinição inválido ou expirado"),
   TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Muitas solicitações"),
+  EXPORT_BUSY(HttpStatus.TOO_MANY_REQUESTS, "Servidor ocupado"),
+  EXPORT_IN_PROGRESS(HttpStatus.TOO_MANY_REQUESTS, "Exportação em andamento"),
   CATEGORY_NAME_TAKEN(HttpStatus.CONFLICT, "Já existe uma categoria com este nome"),
   TAG_NAME_TAKEN(HttpStatus.CONFLICT, "Já existe uma tag com este nome"),
   ACCOUNT_IN_USE(HttpStatus.CONFLICT, "Conta com lançamentos"),

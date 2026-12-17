@@ -26,6 +26,12 @@ tags:
   - name: Invoices
   - name: Transfers
   - name: Dashboard
+  - name: Reports
+    description: Exportação de dados em CSV e PDF, gerada sob demanda e sem gravar arquivos no servidor.
+  - name: Simulations
+    description: Simulações financeiras sem persistência de dados.
+  - name: Alerts
+    description: Alertas financeiros inteligentes e preferências de notificação.
   - name: Admin
     description: Painel administrativo. Exige papel administrador, verificado no servidor a cada requisição.
   - name: System
@@ -1885,6 +1891,15 @@ paths:
     put:
       tags: [Transaction Groups]
       summary: Edita descrição, categoria e conta das ocorrências pendentes (FR-025)
+      description: |
+        Lançamentos divididos entre categorias mantêm a divisão e a categoria (a da fatia
+        principal); `skippedSplitCount` informa quantos pendentes ficaram com categoria diferente
+        da pedida. Fora do lançamento fixo, se todas as pendentes são divididas e ficam de fora, o
+        grupo mantém a categoria atual.
+
+        Cada ocorrência que muda de categoria tem a `version` incrementada em 1: uma edição feita
+        sobre a anterior responde `409 STALE_VERSION`. As pagas, as divididas e as que já estavam
+        na categoria pedida mantêm a `version`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1948,7 +1963,9 @@ paths:
         Alcança só as ocorrências não pagas, numa única transação. Informe `amount`, `categoryId` ou
         os dois (`422` sem nenhum). `amount` só em lançamento fixo; `categoryId` vale em fixo e
         parcelado (avulso responde `422`). No fixo, a categoria passa também ao grupo, mesmo sem
-        pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior.
+        pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior e alguma usa a nova.
+        Lançamentos divididos entre categorias mantêm a divisão e a categoria; `skippedSplitCount`
+        informa quantos pendentes alcançados ficaram com categoria diferente da pedida.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -2013,6 +2030,37 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TransactionGroupDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /transaction-groups/{groupId}/anticipate:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      tags: [Transaction Groups]
+      summary: Antecipa parcelas futuras pendentes com desconto opcional
+      description: |
+        Antecipa parte ou todas as parcelas futuras pendentes de uma compra parcelada (`INSTALLMENT`)
+        em conta `CREDIT_CARD` (informando `targetReferenceMonth`) ou `STORE_CREDIT` (informando
+        `targetDueDate`). Quando `discountAmount` é informado, o desconto é distribuído proporcionalmente
+        entre as parcelas selecionadas (com resíduo de centavos na primeira parcela e piso de R$ 0,01
+        por parcela) e o `totalAmount` do grupo é recalculado.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnticipateInstallmentsRequest' }
+      responses:
+        '200':
+          description: Parcelas antecipadas
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionGroupDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
   # --------------------------------------------------------- Transactions
@@ -2112,6 +2160,8 @@ paths:
         `categoryId` vale em qualquer status (não é mudança financeira) e altera só esta ocorrência;
         a categoria precisa ser do mesmo tipo (`422` em `categoryId`) e do usuário (`404`). Fora do
         lançamento fixo, quando nenhuma ocorrência usa mais a categoria do grupo, ele assume a nova.
+        Em lançamento dividido, trocar só o `categoryId` responde `422` em `categoryId`: envie
+        `splits` (nova divisão, ou `[]` para removê-la junto com a categoria).
         Vencimento que leve ocorrência mensal a um mês já ocupado responde `409`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2418,6 +2468,136 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
 
   # ------------------------------------------------------------ Dashboard
+  # ---------------------------------------------------------------- Reports
+  /reports/transactions.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta os lançamentos filtrados em CSV
+      description: |
+        Mesmos filtros, validação e ordem (`dueDate desc, id desc`) de `GET /transactions`, sem paginação.
+        Sem período, exporta o histórico inteiro. Lançamento dividido sai em **uma linha por fatia**; com
+        `categoryId`, só as fatias daquela categoria. UTF-8 com BOM, fim de linha CRLF e textos protegidos
+        contra fórmula de planilha. Acima de 20.000 lançamentos responde `400` (nada é truncado).
+
+        Uma exportação em andamento por usuário (CSV e PDF juntos), 3 gerações de CSV simultâneas em
+        todo o servidor e 20 arquivos CSV por minuto por usuário, somando os três endpoints. As três
+        recusas são `429` com `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS` (o usuário
+        já tem uma em andamento), `EXPORT_BUSY` (vagas do servidor ocupadas) e `TOO_MANY_REQUESTS`
+        (cota por minuto). As duas primeiras não consomem a cota.
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportKind'
+        - $ref: '#/components/parameters/ReportRecurrenceType'
+        - $ref: '#/components/parameters/ReportStatus'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportTagIds'
+        - $ref: '#/components/parameters/ReportQuery'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/categories.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta o resumo por categoria em CSV
+      description: |
+        Soma dos lançamentos filtrados por natureza e categoria, com as fatias dos lançamentos divididos
+        e sem dupla contagem. Receita fora de conta corrente ou dinheiro não entra. Mesmos filtros,
+        limites e formato de `/reports/transactions.csv`, inclusive uma exportação em andamento por
+        usuário e os três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+        `TOO_MANY_REQUESTS`).
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportKind'
+        - $ref: '#/components/parameters/ReportRecurrenceType'
+        - $ref: '#/components/parameters/ReportStatus'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportTagIds'
+        - $ref: '#/components/parameters/ReportQuery'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/transfers.csv:
+    get:
+      tags: [Reports]
+      summary: Exporta o histórico de transferências em CSV
+      description: |
+        Transferências pela data, da mais recente para a mais antiga. Sem período, exporta todas. `month`
+        e o intervalo valem juntos (E). Com `holderType`, entra a transferência cuja origem ou destino é
+        do titular. Acima de 20.000 linhas responde `400`. Os limites de frequência, de gerações
+        simultâneas e de uma exportação em andamento por usuário são os de `/reports/transactions.csv`,
+        compartilhados, com os mesmos três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+        `TOO_MANY_REQUESTS`).
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportDateFrom'
+        - $ref: '#/components/parameters/ReportDateTo'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/CsvDelimiter'
+      responses:
+        '200': { $ref: '#/components/responses/CsvFile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /reports/summary.pdf:
+    get:
+      tags: [Reports]
+      summary: Relatório mensal ou anual em PDF
+      description: |
+        Exige exatamente um entre `month` e `year`. Sem conta, categoria ou tags, os totais são os mesmos
+        do Dashboard, com saldo na data final do período (limitada a hoje) e faturas de cartão. Com algum
+        desses filtros o documento é marcado como recorte filtrado e omite saldo e faturas. Com
+        `categoryId`, o lançamento dividido aparece só com a parte daquela categoria, indicando o valor
+        inteiro. Acima de
+        5.000 lançamentos responde `400`.
+
+        Uma exportação em andamento por usuário (CSV e PDF juntos), 2 gerações de PDF simultâneas em
+        todo o servidor e 5 relatórios por minuto por usuário. As três recusas são `429` com
+        `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+        `TOO_MANY_REQUESTS`. As duas primeiras não consomem a cota.
+      parameters:
+        - $ref: '#/components/parameters/ReportMonth'
+        - name: year
+          in: query
+          description: Ano do relatório anual
+          schema: { type: integer, minimum: 1900, maximum: 2200 }
+        - $ref: '#/components/parameters/ReportHolderType'
+        - $ref: '#/components/parameters/ReportAccountId'
+        - $ref: '#/components/parameters/ReportCategoryId'
+        - $ref: '#/components/parameters/ReportTagIds'
+      responses:
+        '200':
+          description: Relatório em PDF
+          headers:
+            Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /dashboard:
     get:
       tags: [Dashboard]
@@ -2579,6 +2759,117 @@ paths:
               schema: { $ref: '#/components/schemas/DueSummary' }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  # ------------------------------------------------------------ Simulations
+  /simulations/purchase:
+    post:
+      tags: [Simulations]
+      summary: Simula o impacto de uma compra no limite, orçamento, fluxo de caixa e comprometimento de renda
+      description: |
+        Avaliação stateless (não persiste lançamentos nem altera saldos). Calcula a agenda de parcelas,
+        o impacto no limite do cartão (quando aplicável), no orçamento mensal da categoria, no fluxo de
+        caixa projetado acumulado ("Antes × Depois") e no comprometimento de renda, retornando um veredito
+        determinístico (`SAFE`, `CAUTION` ou `RISK`) com alertas explicativos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseSimulationInput' }
+      responses:
+        '200':
+          description: Resultado da simulação de compra
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseSimulationResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  # ---------------------------------------------------------------- Alerts
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: Lista alertas financeiros inteligentes do usuário autenticado
+      parameters:
+        - name: includeRead
+          in: query
+          schema: { type: boolean, default: true }
+        - name: includeDismissed
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Lista de alertas com contagem de não lidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlertList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /alerts/{id}/read:
+    post:
+      tags: [Alerts]
+      summary: Marca um alerta como lido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Alerta marcado como lido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlert' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /alerts/{id}/dismiss:
+    post:
+      tags: [Alerts]
+      summary: Dispensa um alerta (oculta da central sem recriar no mesmo período)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Alerta dispensado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAlert' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /alerts/preferences:
+    get:
+      tags: [Alerts]
+      summary: Obtém as preferências de alertas inteligentes do usuário autenticado
+      responses:
+        '200':
+          description: Preferências de alertas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreference' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Alerts]
+      summary: Atualiza as preferências de alertas inteligentes do usuário autenticado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertPreferenceInput' }
+      responses:
+        '200':
+          description: Preferências atualizadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreference' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2676,13 +2967,83 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    ReportMonth:
+      name: month
+      in: query
+      description: Mês de vencimento (nas transferências, o mês da data)
+      schema: { $ref: '#/components/schemas/Month' }
+    ReportDateFrom:
+      name: dateFrom
+      in: query
+      description: A partir desta data (inclusiva)
+      schema: { type: string, format: date }
+    ReportDateTo:
+      name: dateTo
+      in: query
+      description: Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`.
+      schema: { type: string, format: date }
+    ReportAccountId:
+      name: accountId
+      in: query
+      schema: { type: integer, format: int64 }
+    ReportCategoryId:
+      name: categoryId
+      in: query
+      schema: { type: integer, format: int64 }
+    ReportKind:
+      name: kind
+      in: query
+      schema: { $ref: '#/components/schemas/CategoryType' }
+    ReportRecurrenceType:
+      name: recurrenceType
+      in: query
+      schema: { $ref: '#/components/schemas/RecurrenceType' }
+    ReportStatus:
+      name: status
+      in: query
+      schema: { $ref: '#/components/schemas/TransactionStatus' }
+    ReportHolderType:
+      name: holderType
+      in: query
+      description: Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada
+      schema: { $ref: '#/components/schemas/HolderType' }
+    ReportTagIds:
+      name: tagIds
+      in: query
+      description: Qualquer uma das tags informadas (até 20)
+      schema:
+        type: array
+        maxItems: 20
+        items: { type: integer, format: int64 }
+    ReportQuery:
+      name: q
+      in: query
+      description: Busca na descrição ou observação (até 120 caracteres)
+      schema: { type: string, maxLength: 120 }
+    CsvDelimiter:
+      name: delimiter
+      in: query
+      description: >-
+        `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto
+        decimal e `yyyy-MM-dd`
+      schema: { $ref: '#/components/schemas/CsvDelimiter' }
 
   headers:
+    ContentDisposition:
+      description: "`attachment` com o nome do arquivo"
+      schema: { type: string }
     IdempotentReplayed:
       description: "`true` quando a resposta é a original guardada para a chave de idempotência"
       schema: { type: string, enum: ['true'] }
 
   responses:
+    CsvFile:
+      description: Arquivo CSV (UTF-8 com BOM)
+      headers:
+        Content-Disposition: { $ref: '#/components/headers/ContentDisposition' }
+      content:
+        text/csv:
+          schema: { type: string, format: binary }
     BadRequest:
       description: Requisição inválida (período, cabeçalho ou parâmetro malformado)
       content:
@@ -2744,6 +3105,10 @@ components:
           schema: { $ref: '#/components/schemas/MaintenanceProblem' }
 
   schemas:
+    CsvDelimiter:
+      type: string
+      enum: [semicolon, comma]
+      default: semicolon
     Money:
       type: string
       pattern: '^-?\d+\.\d{2}$'
@@ -3870,6 +4235,30 @@ components:
           maxItems: 20
           items: { type: integer, format: int64 }
           description: IDs das tags associadas ao lançamento (até 20).
+        splits:
+          type: array
+          minItems: 2
+          maxItems: 20
+          items: { $ref: '#/components/schemas/TransactionSplitInput' }
+          description: >-
+            Divisão do valor total entre 2 a 20 categorias do mesmo tipo (sem duplicatas). Permitido em
+            `VARIABLE` e `INSTALLMENT` (rateado proporcionalmente entre as parcelas); em `FIXED` responde `422`.
+            A soma das fatias deve ser exatamente igual a `totalAmount`.
+    TransactionSplitInput:
+      type: object
+      required: [categoryId, amount]
+      properties:
+        categoryId: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: string, maxLength: 120 }
+    TransactionSplit:
+      type: object
+      required: [id, categoryId, amount]
+      properties:
+        id: { type: integer, format: int64 }
+        categoryId: { type: integer, format: int64 }
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: string, maxLength: 120 }
     TransactionGroupUpdate:
       type: object
       required: [description, categoryId, version]
@@ -3911,6 +4300,13 @@ components:
         transactions:
           type: array
           items: { $ref: '#/components/schemas/Transaction' }
+        skippedSplitCount:
+          type: integer
+          minimum: 1
+          description: >-
+            Lançamentos divididos pendentes, alcançados pela operação, que mantiveram a categoria.
+            Presente só na resposta de `PUT /transaction-groups/{groupId}` e de `amount-changes`,
+            quando maior que zero.
     GroupImpact:
       type: object
       required: [paidCount, pendingCount, paidAmount, pendingAmount]
@@ -3919,6 +4315,28 @@ components:
         pendingCount: { type: integer }
         paidAmount: { $ref: '#/components/schemas/Money' }
         pendingAmount: { $ref: '#/components/schemas/Money' }
+    AnticipateInstallmentsRequest:
+      type: object
+      required: [transactionIds]
+      properties:
+        transactionIds:
+          type: array
+          minItems: 1
+          maxItems: 120
+          items: { type: integer, format: int64 }
+          description: IDs das parcelas futuras pendentes a antecipar (sem duplicatas).
+        targetReferenceMonth:
+          allOf:
+            - $ref: '#/components/schemas/Month'
+          description: Mês da fatura de destino (obrigatório para `CREDIT_CARD`; deve ser omitido em `STORE_CREDIT`).
+        targetDueDate:
+          type: string
+          format: date
+          description: Data de vencimento de destino (obrigatório para `STORE_CREDIT`; deve ser omitido em `CREDIT_CARD`).
+        discountAmount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Desconto total obtido na antecipação (opcional, padrão `"0.00"`, `>= 0.00`).
 
     Transaction:
       type: object
@@ -3933,6 +4351,10 @@ components:
         tags:
           type: array
           items: { $ref: '#/components/schemas/Tag' }
+        splits:
+          type: array
+          items: { $ref: '#/components/schemas/TransactionSplit' }
+          description: Divisão do lançamento entre múltiplas categorias (omitido quando categoria única).
         recurrenceType: { $ref: '#/components/schemas/RecurrenceType' }
         recurrenceFrequency:
           allOf:
@@ -3978,6 +4400,13 @@ components:
           maxItems: 20
           items: { type: integer, format: int64 }
           description: Se informado, substitui as tags do grupo (lista vazia remove todas).
+        splits:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/TransactionSplitInput' }
+          description: >-
+            Se informado com 2 a 20 itens, cria ou substitui a divisão do lançamento (soma deve ser igual ao
+            valor final do lançamento). Lista vazia (`[]`) remove a divisão e volta para categoria única.
         version: { type: integer, format: int64 }
     TransactionPage:
       type: object
@@ -4391,3 +4820,290 @@ components:
         days:
           type: array
           items: { $ref: '#/components/schemas/CashflowDay' }
+    SimulationVerdict:
+      type: string
+      enum: [SAFE, CAUTION, RISK]
+    CardLimitStatus:
+      type: string
+      enum: [OK, WARNING, EXCEEDED, NO_LIMIT]
+    PurchaseSimulationInput:
+      type: object
+      required: [amount, accountId, categoryId]
+      properties:
+        amount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          description: Valor total da compra (maior que zero)
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 24
+          default: 1
+          description: Quantidade de parcelas (1 = à vista, até 24x)
+        accountId:
+          type: integer
+          format: int64
+          description: Conta ativa do usuário onde a compra seria lançada
+        categoryId:
+          type: integer
+          format: int64
+          description: Categoria de despesa do usuário
+        purchaseDate:
+          type: [string, 'null']
+          format: date
+          description: Data da compra (padrão hoje no servidor)
+        firstDueDate:
+          type: [string, 'null']
+          format: date
+          description: Primeiro vencimento para contas fora de cartão (padrão `purchaseDate`)
+        description:
+          type: [string, 'null']
+          maxLength: 120
+          description: Descrição opcional da compra simulada
+    SimulationAlert:
+      type: object
+      required: [severity, code, message]
+      properties:
+        severity: { $ref: '#/components/schemas/SimulationVerdict' }
+        code: { type: string }
+        message: { type: string }
+    SimulatedInstallment:
+      type: object
+      required: [number, amount, dueDate, referenceMonth]
+      properties:
+        number: { type: integer, minimum: 1 }
+        amount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        referenceMonth: { $ref: '#/components/schemas/Month' }
+    CardLimitImpact:
+      type: object
+      required: [accountId, accountName, usedBefore, usedAfter, status]
+      properties:
+        accountId: { type: integer, format: int64 }
+        accountName: { type: string }
+        creditLimit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        usedBefore: { $ref: '#/components/schemas/Money' }
+        usedAfter: { $ref: '#/components/schemas/Money' }
+        availableBefore:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        availableAfter:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        usagePercentBefore:
+          type: [number, 'null']
+          format: double
+        usagePercentAfter:
+          type: [number, 'null']
+          format: double
+        status: { $ref: '#/components/schemas/CardLimitStatus' }
+    BudgetMonthImpact:
+      type: object
+      required:
+        - month
+        - limitAmount
+        - spentBefore
+        - spentAfter
+        - remainingAfter
+        - usagePercentBefore
+        - usagePercentAfter
+        - statusBefore
+        - statusAfter
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        limitAmount: { $ref: '#/components/schemas/Money' }
+        spentBefore: { $ref: '#/components/schemas/Money' }
+        spentAfter: { $ref: '#/components/schemas/Money' }
+        remainingAfter: { $ref: '#/components/schemas/Money' }
+        usagePercentBefore: { type: number, format: double }
+        usagePercentAfter: { type: number, format: double }
+        statusBefore: { $ref: '#/components/schemas/BudgetStatus' }
+        statusAfter: { $ref: '#/components/schemas/BudgetStatus' }
+    BudgetImpact:
+      type: object
+      required: [categoryId, categoryName, worstStatus, months]
+      properties:
+        categoryId: { type: integer, format: int64 }
+        categoryName: { type: string }
+        worstStatus: { $ref: '#/components/schemas/BudgetStatus' }
+        months:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetMonthImpact' }
+    CashflowMonthImpact:
+      type: object
+      required: [month, addedExpense, projectedEndBalanceBefore, projectedEndBalanceAfter]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        addedExpense: { $ref: '#/components/schemas/Money' }
+        projectedEndBalanceBefore: { $ref: '#/components/schemas/Money' }
+        projectedEndBalanceAfter: { $ref: '#/components/schemas/Money' }
+    CashflowImpact:
+      type: object
+      required:
+        - affectsBalance
+        - monthsCount
+        - lowestBalanceBefore
+        - lowestBalanceAfter
+        - lowestBalanceMonthAfter
+        - goesNegative
+        - months
+      properties:
+        affectsBalance: { type: boolean }
+        monthsCount: { type: integer, minimum: 1, maximum: 24 }
+        lowestBalanceBefore: { $ref: '#/components/schemas/Money' }
+        lowestBalanceAfter: { $ref: '#/components/schemas/Money' }
+        lowestBalanceMonthAfter: { $ref: '#/components/schemas/Month' }
+        goesNegative: { type: boolean }
+        firstNegativeMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+        months:
+          type: array
+          items: { $ref: '#/components/schemas/CashflowMonthImpact' }
+    IncomeCommitmentImpact:
+      type: object
+      required:
+        - month
+        - totalIncome
+        - committedBefore
+        - committedAfter
+        - freeMarginBefore
+        - freeMarginAfter
+        - verdict
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        totalIncome: { $ref: '#/components/schemas/Money' }
+        committedBefore: { $ref: '#/components/schemas/Money' }
+        committedAfter: { $ref: '#/components/schemas/Money' }
+        freeMarginBefore: { $ref: '#/components/schemas/Money' }
+        freeMarginAfter: { $ref: '#/components/schemas/Money' }
+        ratioBefore:
+          type: [number, 'null']
+          format: double
+        ratioAfter:
+          type: [number, 'null']
+          format: double
+        verdict: { $ref: '#/components/schemas/SimulationVerdict' }
+    PurchaseSimulationResult:
+      type: object
+      required:
+        - verdict
+        - summary
+        - alerts
+        - installments
+        - cashflowImpact
+        - incomeCommitmentImpact
+      properties:
+        verdict: { $ref: '#/components/schemas/SimulationVerdict' }
+        summary: { type: string }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/SimulationAlert' }
+        installments:
+          type: array
+          items: { $ref: '#/components/schemas/SimulatedInstallment' }
+        cardLimitImpact:
+          oneOf:
+            - $ref: '#/components/schemas/CardLimitImpact'
+            - type: 'null'
+        budgetImpact:
+          oneOf:
+            - $ref: '#/components/schemas/BudgetImpact'
+            - type: 'null'
+        cashflowImpact: { $ref: '#/components/schemas/CashflowImpact' }
+        incomeCommitmentImpact: { $ref: '#/components/schemas/IncomeCommitmentImpact' }
+    AlertType:
+      type: string
+      enum:
+        - BUDGET_WARNING
+        - BUDGET_EXCEEDED
+        - CARD_CLOSING_SOON
+        - CARD_LOW_LIMIT
+        - CASHFLOW_NEGATIVE
+        - ATYPICAL_CATEGORY_SPENDING
+        - ATYPICAL_TRANSACTION
+    AlertSeverity:
+      type: string
+      enum: [INFO, WARNING, CRITICAL]
+    AlertResourceType:
+      type: string
+      enum: [BUDGET, CARD_INVOICE, ACCOUNT, CASHFLOW, TRANSACTION, CATEGORY]
+    FinancialAlert:
+      type: object
+      required:
+        - id
+        - type
+        - severity
+        - title
+        - message
+        - createdAt
+      properties:
+        id: { type: integer, format: int64 }
+        type: { $ref: '#/components/schemas/AlertType' }
+        severity: { $ref: '#/components/schemas/AlertSeverity' }
+        title: { type: string }
+        message: { type: string }
+        resourceType:
+          oneOf:
+            - $ref: '#/components/schemas/AlertResourceType'
+            - type: 'null'
+        resourceId:
+          type: [integer, 'null']
+          format: int64
+        referenceMonth:
+          oneOf:
+            - $ref: '#/components/schemas/Month'
+            - type: 'null'
+        readAt:
+          type: [string, 'null']
+          format: date-time
+        dismissedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt: { type: string, format: date-time }
+    FinancialAlertList:
+      type: object
+      required: [unreadCount, items]
+      properties:
+        unreadCount: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FinancialAlert' }
+    AlertPreference:
+      type: object
+      required:
+        - budgetAlertsEnabled
+        - cardClosingAlertsEnabled
+        - cardClosingDaysBefore
+        - lowLimitAlertsEnabled
+        - cashflowAlertsEnabled
+        - atypicalSpendingAlertsEnabled
+      properties:
+        budgetAlertsEnabled: { type: boolean }
+        cardClosingAlertsEnabled: { type: boolean }
+        cardClosingDaysBefore: { type: integer, minimum: 1, maximum: 15 }
+        lowLimitAlertsEnabled: { type: boolean }
+        cashflowAlertsEnabled: { type: boolean }
+        atypicalSpendingAlertsEnabled: { type: boolean }
+    AlertPreferenceInput:
+      type: object
+      required:
+        - budgetAlertsEnabled
+        - cardClosingAlertsEnabled
+        - cardClosingDaysBefore
+        - lowLimitAlertsEnabled
+        - cashflowAlertsEnabled
+        - atypicalSpendingAlertsEnabled
+      properties:
+        budgetAlertsEnabled: { type: boolean }
+        cardClosingAlertsEnabled: { type: boolean }
+        cardClosingDaysBefore: { type: integer, minimum: 1, maximum: 15 }
+        lowLimitAlertsEnabled: { type: boolean }
+        cashflowAlertsEnabled: { type: boolean }
+        atypicalSpendingAlertsEnabled: { type: boolean }

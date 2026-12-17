@@ -35,6 +35,8 @@ export class NoticeService {
 
   /** Cresce quando os dados mudaram por fora da tela (ex.: operações pendentes enviadas); as telas recarregam. */
   readonly dataChangedCount = signal(0);
+  /** Contagem leve de alertas inteligentes não lidos (espelhada por AlertsStore para o badge no cabeçalho). */
+  readonly unreadAlertsCount = signal(0);
 
   /** Confirmações discretas na tela (salvo, pago, enviado); somem sozinhas e podem oferecer "Desfazer". */
   readonly toasts = signal<Toast[]>([]);

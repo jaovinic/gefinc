@@ -12,6 +12,9 @@ import { DashboardPage, Icon } from '@gefinc/ui-shared';
   template: `
     <div class="pb-12"><gef-dashboard-page /></div>
     <div class="gef-quick-actions" data-testid="quick-actions">
+      <a routerLink="/simulador" class="gef-quick-action gef-btn-secondary">
+        <gef-icon name="calculator" [size]="20" />Simular compra
+      </a>
       <a routerLink="/novo" class="gef-quick-action">
         <gef-icon name="plus" [size]="20" />Novo lançamento
       </a>

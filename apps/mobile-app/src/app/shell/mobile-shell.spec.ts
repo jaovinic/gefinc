@@ -4,7 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Capacitor } from '@capacitor/core';
 import { of } from 'rxjs';
-import { CurrentUser, SystemApi } from '@gefinc/ui-shared';
+import { CurrentUser, NoticeService, SystemApi } from '@gefinc/ui-shared';
 import { LogoutAction } from '../core/logout';
 import { NetworkStatus } from '../offline/network-status';
 import { PendingQueue } from '../offline/pending-queue';
@@ -53,6 +53,7 @@ describe('shell do app móvel', () => {
               { path: 'categorias', component: Dummy },
               { path: 'orcamentos', component: Dummy },
               { path: 'configuracoes', component: Dummy },
+              { path: 'alertas', component: Dummy },
               { path: 'minha-conta', component: Dummy },
             ],
           },
@@ -141,12 +142,21 @@ describe('shell do app móvel', () => {
     });
 
     it('a transição só liga depois da primeira posição (data-ready)', async () => {
-      const { harness, el } = await open('/lancamentos');
-      expect(nav(el).hasAttribute('data-ready')).toBe(false);
+      const frames: FrameRequestCallback[] = [];
+      const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+      try {
+        const { harness, el } = await open('/lancamentos');
+        // A aba ativa chega numa microtarefa: só depois dela o quadro que liga a transição é pedido.
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+        expect(nav(el).hasAttribute('data-ready')).toBe(false);
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      harness.detectChanges();
-      expect(nav(el).hasAttribute('data-ready')).toBe(true);
+        frames.splice(0).forEach((frame) => frame(0));
+        harness.detectChanges();
+        expect(nav(el).hasAttribute('data-ready')).toBe(true);
+      } finally {
+        raf.mockRestore();
+      }
     });
 
     it('publica a escala de texto do sistema (raiz / 16px) em --text-scale para a ilha limitar o crescimento dos rótulos', async () => {
@@ -217,7 +227,7 @@ describe('shell do app móvel', () => {
     expect(chip.getAttribute('aria-label')).toBe('Minha conta — Ana Souza');
     expect(chip.textContent).toContain('Ana Souza');
     expect(chip.querySelector('gef-avatar')?.textContent?.trim()).toBe('A');
-    expect(header.querySelector('gef-account-chip')?.classList.contains('ml-auto')).toBe(true);
+    expect(header.querySelector('gef-account-chip')?.parentElement?.classList.contains('ml-auto')).toBe(true);
     expect(load).toHaveBeenCalled();
 
     await harness.navigateByUrl('/minha-conta');
@@ -316,5 +326,16 @@ describe('shell do app móvel', () => {
     expect(logout.cancel).toHaveBeenCalled();
     (Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Sair e descartar') as HTMLButtonElement).click();
     expect(logout.confirmDiscard).toHaveBeenCalled();
+  });
+
+  it('mostra sino de alertas com badge no cabeçalho e marca Mais ao abrir /alertas', async () => {
+    const { harness, el } = await open('/alertas');
+    TestBed.inject(NoticeService).unreadAlertsCount.set(3);
+    harness.detectChanges();
+
+    const bell = el.querySelector<HTMLAnchorElement>('[data-testid="alerts-bell"]');
+    expect(bell?.getAttribute('href')).toBe('/alertas');
+    expect(el.querySelector('[data-testid="alerts-badge"]')?.textContent?.trim()).toBe('3');
+    expect(el.querySelector('nav.gef-tabbar a[href="/mais"]')?.classList.contains('gef-tab-active')).toBe(true);
   });
 });

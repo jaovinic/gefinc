@@ -4,7 +4,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
-import { API_BASE_URL, CLIENT_KIND, MemoryTokenStore, TokenStore } from '@gefinc/ui-shared';
+import { of } from 'rxjs';
+import { API_BASE_URL, AlertsApi, CLIENT_KIND, MemoryTokenStore, TokenStore } from '@gefinc/ui-shared';
 import { AppLockService } from '../lock/app-lock.service';
 import { DevicePreferences } from '../lock/device-preferences';
 import { RemindersService } from '../reminders/reminders.service';
@@ -22,6 +23,19 @@ describe('Configurações (app móvel)', () => {
     enable: jest.fn(async (): Promise<unknown> => ({ ok: true })),
     disable: jest.fn(async (): Promise<unknown> => ({ ok: true })),
   };
+  const alertsApi = {
+    getPreferences: jest.fn(() =>
+      of({
+        budgetAlertsEnabled: true,
+        cardClosingAlertsEnabled: true,
+        cardClosingDaysBefore: 3,
+        lowLimitAlertsEnabled: true,
+        cashflowAlertsEnabled: true,
+        atypicalSpendingAlertsEnabled: true,
+      }),
+    ),
+    updatePreferences: jest.fn((input) => of(input)),
+  };
 
   function setup() {
     TestBed.configureTestingModule({
@@ -34,6 +48,7 @@ describe('Configurações (app móvel)', () => {
         { provide: TokenStore, useClass: MemoryTokenStore },
         { provide: DevicePreferences, useValue: { lock: lockPrefs, reminders: reminderPrefs } },
         { provide: RemindersService, useValue: remindersService },
+        { provide: AlertsApi, useValue: alertsApi },
         { provide: AppLockService, useValue: lockService },
       ],
     });
@@ -170,5 +185,11 @@ describe('Configurações (app móvel)', () => {
 
       expect(remindersService.setHour).toHaveBeenCalledWith(20);
     });
+  });
+
+  it('exibe o cartão de preferências de alertas inteligentes', () => {
+    const { el } = setup();
+    expect(el.querySelector('[data-testid="alert-preferences-card"]')).not.toBeNull();
+    expect(el.textContent).toContain('Alertas inteligentes');
   });
 });

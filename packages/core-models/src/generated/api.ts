@@ -3845,7 +3845,17 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
-        /** Edita descrição, categoria e conta das ocorrências pendentes (FR-025) */
+        /**
+         * Edita descrição, categoria e conta das ocorrências pendentes (FR-025)
+         * @description Lançamentos divididos entre categorias mantêm a divisão e a categoria (a da fatia
+         *     principal); `skippedSplitCount` informa quantos pendentes ficaram com categoria diferente
+         *     da pedida. Fora do lançamento fixo, se todas as pendentes são divididas e ficam de fora, o
+         *     grupo mantém a categoria atual.
+         *
+         *     Cada ocorrência que muda de categoria tem a `version` incrementada em 1: uma edição feita
+         *     sobre a anterior responde `409 STALE_VERSION`. As pagas, as divididas e as que já estavam
+         *     na categoria pedida mantêm a `version`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -3992,7 +4002,9 @@ export interface paths {
          * @description Alcança só as ocorrências não pagas, numa única transação. Informe `amount`, `categoryId` ou
          *     os dois (`422` sem nenhum). `amount` só em lançamento fixo; `categoryId` vale em fixo e
          *     parcelado (avulso responde `422`). No fixo, a categoria passa também ao grupo, mesmo sem
-         *     pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior.
+         *     pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior e alguma usa a nova.
+         *     Lançamentos divididos entre categorias mantêm a divisão e a categoria; `skippedSplitCount`
+         *     informa quantos pendentes alcançados ficaram com categoria diferente da pedida.
          */
         post: {
             parameters: {
@@ -4115,6 +4127,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transaction-groups/{groupId}/anticipate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Antecipa parcelas futuras pendentes com desconto opcional
+         * @description Antecipa parte ou todas as parcelas futuras pendentes de uma compra parcelada (`INSTALLMENT`)
+         *     em conta `CREDIT_CARD` (informando `targetReferenceMonth`) ou `STORE_CREDIT` (informando
+         *     `targetDueDate`). Quando `discountAmount` é informado, o desconto é distribuído proporcionalmente
+         *     entre as parcelas selecionadas (com resíduo de centavos na primeira parcela e piso de R$ 0,01
+         *     por parcela) e o `totalAmount` do grupo é recalculado.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    groupId: components["parameters"]["GroupId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AnticipateInstallmentsRequest"];
+                };
+            };
+            responses: {
+                /** @description Parcelas antecipadas */
+                200: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TransactionGroupDetail"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions": {
         parameters: {
             query?: never;
@@ -4225,6 +4303,8 @@ export interface paths {
          *     `categoryId` vale em qualquer status (não é mudança financeira) e altera só esta ocorrência;
          *     a categoria precisa ser do mesmo tipo (`422` em `categoryId`) e do usuário (`404`). Fora do
          *     lançamento fixo, quando nenhuma ocorrência usa mais a categoria do grupo, ele assume a nova.
+         *     Em lançamento dividido, trocar só o `categoryId` responde `422` em `categoryId`: envie
+         *     `splits` (nova divisão, ou `[]` para removê-la junto com a categoria).
          *     Vencimento que leve ocorrência mensal a um mês já ocupado responde `409`.
          */
         patch: {
@@ -4863,6 +4943,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports/transactions.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporta os lançamentos filtrados em CSV
+         * @description Mesmos filtros, validação e ordem (`dueDate desc, id desc`) de `GET /transactions`, sem paginação.
+         *     Sem período, exporta o histórico inteiro. Lançamento dividido sai em **uma linha por fatia**; com
+         *     `categoryId`, só as fatias daquela categoria. UTF-8 com BOM, fim de linha CRLF e textos protegidos
+         *     contra fórmula de planilha. Acima de 20.000 lançamentos responde `400` (nada é truncado).
+         *
+         *     Uma exportação em andamento por usuário (CSV e PDF juntos), 3 gerações de CSV simultâneas em
+         *     todo o servidor e 20 arquivos CSV por minuto por usuário, somando os três endpoints. As três
+         *     recusas são `429` com `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS` (o usuário
+         *     já tem uma em andamento), `EXPORT_BUSY` (vagas do servidor ocupadas) e `TOO_MANY_REQUESTS`
+         *     (cota por minuto). As duas primeiras não consomem a cota.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Mês de vencimento (nas transferências, o mês da data) */
+                    month?: components["parameters"]["ReportMonth"];
+                    /** @description A partir desta data (inclusiva) */
+                    dateFrom?: components["parameters"]["ReportDateFrom"];
+                    /** @description Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`. */
+                    dateTo?: components["parameters"]["ReportDateTo"];
+                    accountId?: components["parameters"]["ReportAccountId"];
+                    categoryId?: components["parameters"]["ReportCategoryId"];
+                    kind?: components["parameters"]["ReportKind"];
+                    recurrenceType?: components["parameters"]["ReportRecurrenceType"];
+                    status?: components["parameters"]["ReportStatus"];
+                    /** @description Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada */
+                    holderType?: components["parameters"]["ReportHolderType"];
+                    /** @description Qualquer uma das tags informadas (até 20) */
+                    tagIds?: components["parameters"]["ReportTagIds"];
+                    /** @description Busca na descrição ou observação (até 120 caracteres) */
+                    q?: components["parameters"]["ReportQuery"];
+                    /** @description `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto decimal e `yyyy-MM-dd` */
+                    delimiter?: components["parameters"]["CsvDelimiter"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["CsvFile"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                429: components["responses"]["TooManyRequests"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/categories.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporta o resumo por categoria em CSV
+         * @description Soma dos lançamentos filtrados por natureza e categoria, com as fatias dos lançamentos divididos
+         *     e sem dupla contagem. Receita fora de conta corrente ou dinheiro não entra. Mesmos filtros,
+         *     limites e formato de `/reports/transactions.csv`, inclusive uma exportação em andamento por
+         *     usuário e os três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Mês de vencimento (nas transferências, o mês da data) */
+                    month?: components["parameters"]["ReportMonth"];
+                    /** @description A partir desta data (inclusiva) */
+                    dateFrom?: components["parameters"]["ReportDateFrom"];
+                    /** @description Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`. */
+                    dateTo?: components["parameters"]["ReportDateTo"];
+                    accountId?: components["parameters"]["ReportAccountId"];
+                    categoryId?: components["parameters"]["ReportCategoryId"];
+                    kind?: components["parameters"]["ReportKind"];
+                    recurrenceType?: components["parameters"]["ReportRecurrenceType"];
+                    status?: components["parameters"]["ReportStatus"];
+                    /** @description Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada */
+                    holderType?: components["parameters"]["ReportHolderType"];
+                    /** @description Qualquer uma das tags informadas (até 20) */
+                    tagIds?: components["parameters"]["ReportTagIds"];
+                    /** @description Busca na descrição ou observação (até 120 caracteres) */
+                    q?: components["parameters"]["ReportQuery"];
+                    /** @description `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto decimal e `yyyy-MM-dd` */
+                    delimiter?: components["parameters"]["CsvDelimiter"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["CsvFile"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                429: components["responses"]["TooManyRequests"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/transfers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporta o histórico de transferências em CSV
+         * @description Transferências pela data, da mais recente para a mais antiga. Sem período, exporta todas. `month`
+         *     e o intervalo valem juntos (E). Com `holderType`, entra a transferência cuja origem ou destino é
+         *     do titular. Acima de 20.000 linhas responde `400`. Os limites de frequência, de gerações
+         *     simultâneas e de uma exportação em andamento por usuário são os de `/reports/transactions.csv`,
+         *     compartilhados, com os mesmos três códigos de `429` (`EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Mês de vencimento (nas transferências, o mês da data) */
+                    month?: components["parameters"]["ReportMonth"];
+                    /** @description A partir desta data (inclusiva) */
+                    dateFrom?: components["parameters"]["ReportDateFrom"];
+                    /** @description Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`. */
+                    dateTo?: components["parameters"]["ReportDateTo"];
+                    accountId?: components["parameters"]["ReportAccountId"];
+                    /** @description Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada */
+                    holderType?: components["parameters"]["ReportHolderType"];
+                    /** @description `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto decimal e `yyyy-MM-dd` */
+                    delimiter?: components["parameters"]["CsvDelimiter"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["CsvFile"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                429: components["responses"]["TooManyRequests"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/summary.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relatório mensal ou anual em PDF
+         * @description Exige exatamente um entre `month` e `year`. Sem conta, categoria ou tags, os totais são os mesmos
+         *     do Dashboard, com saldo na data final do período (limitada a hoje) e faturas de cartão. Com algum
+         *     desses filtros o documento é marcado como recorte filtrado e omite saldo e faturas. Com
+         *     `categoryId`, o lançamento dividido aparece só com a parte daquela categoria, indicando o valor
+         *     inteiro. Acima de
+         *     5.000 lançamentos responde `400`.
+         *
+         *     Uma exportação em andamento por usuário (CSV e PDF juntos), 2 gerações de PDF simultâneas em
+         *     todo o servidor e 5 relatórios por minuto por usuário. As três recusas são `429` com
+         *     `Retry-After`, distinguidas por `code`: `EXPORT_IN_PROGRESS`, `EXPORT_BUSY` e
+         *     `TOO_MANY_REQUESTS`. As duas primeiras não consomem a cota.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Mês de vencimento (nas transferências, o mês da data) */
+                    month?: components["parameters"]["ReportMonth"];
+                    /** @description Ano do relatório anual */
+                    year?: number;
+                    /** @description Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada */
+                    holderType?: components["parameters"]["ReportHolderType"];
+                    accountId?: components["parameters"]["ReportAccountId"];
+                    categoryId?: components["parameters"]["ReportCategoryId"];
+                    /** @description Qualquer uma das tags informadas (até 20) */
+                    tagIds?: components["parameters"]["ReportTagIds"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Relatório em PDF */
+                200: {
+                    headers: {
+                        "Content-Disposition": components["headers"]["ContentDisposition"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                429: components["responses"]["TooManyRequests"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard": {
         parameters: {
             query?: never;
@@ -5143,10 +5463,249 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/simulations/purchase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simula o impacto de uma compra no limite, orçamento, fluxo de caixa e comprometimento de renda
+         * @description Avaliação stateless (não persiste lançamentos nem altera saldos). Calcula a agenda de parcelas,
+         *     o impacto no limite do cartão (quando aplicável), no orçamento mensal da categoria, no fluxo de
+         *     caixa projetado acumulado ("Antes × Depois") e no comprometimento de renda, retornando um veredito
+         *     determinístico (`SAFE`, `CAUTION` ou `RISK`) com alertas explicativos.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PurchaseSimulationInput"];
+                };
+            };
+            responses: {
+                /** @description Resultado da simulação de compra */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PurchaseSimulationResult"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista alertas financeiros inteligentes do usuário autenticado */
+        get: {
+            parameters: {
+                query?: {
+                    includeRead?: boolean;
+                    includeDismissed?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lista de alertas com contagem de não lidos */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlertList"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marca um alerta como lido */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alerta marcado como lido */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlert"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dispensa um alerta (oculta da central sem recriar no mesmo período) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alerta dispensado */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FinancialAlert"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Obtém as preferências de alertas inteligentes do usuário autenticado */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Preferências de alertas */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertPreference"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        /** Atualiza as preferências de alertas inteligentes do usuário autenticado */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AlertPreferenceInput"];
+                };
+            };
+            responses: {
+                /** @description Preferências atualizadas */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertPreference"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                422: components["responses"]["ValidationError"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @default semicolon
+         * @enum {string}
+         */
+        CsvDelimiter: "semicolon" | "comma";
         /** @example 1234.56 */
         Money: string;
         /** @example 2026-11 */
@@ -6133,6 +6692,22 @@ export interface components {
             notes?: string;
             /** @description IDs das tags associadas ao lançamento (até 20). */
             tagIds?: number[];
+            /** @description Divisão do valor total entre 2 a 20 categorias do mesmo tipo (sem duplicatas). Permitido em `VARIABLE` e `INSTALLMENT` (rateado proporcionalmente entre as parcelas); em `FIXED` responde `422`. A soma das fatias deve ser exatamente igual a `totalAmount`. */
+            splits?: components["schemas"]["TransactionSplitInput"][];
+        };
+        TransactionSplitInput: {
+            /** Format: int64 */
+            categoryId: number;
+            amount: components["schemas"]["Money"];
+            note?: string;
+        };
+        TransactionSplit: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            categoryId: number;
+            amount: components["schemas"]["Money"];
+            note?: string;
         };
         TransactionGroupUpdate: {
             description: string;
@@ -6166,12 +6741,27 @@ export interface components {
             /** Format: int64 */
             version: number;
             transactions: components["schemas"]["Transaction"][];
+            /** @description Lançamentos divididos pendentes, alcançados pela operação, que mantiveram a categoria. Presente só na resposta de `PUT /transaction-groups/{groupId}` e de `amount-changes`, quando maior que zero. */
+            skippedSplitCount?: number;
         };
         GroupImpact: {
             paidCount: number;
             pendingCount: number;
             paidAmount: components["schemas"]["Money"];
             pendingAmount: components["schemas"]["Money"];
+        };
+        AnticipateInstallmentsRequest: {
+            /** @description IDs das parcelas futuras pendentes a antecipar (sem duplicatas). */
+            transactionIds: number[];
+            /** @description Mês da fatura de destino (obrigatório para `CREDIT_CARD`; deve ser omitido em `STORE_CREDIT`). */
+            targetReferenceMonth?: components["schemas"]["Month"];
+            /**
+             * Format: date
+             * @description Data de vencimento de destino (obrigatório para `STORE_CREDIT`; deve ser omitido em `CREDIT_CARD`).
+             */
+            targetDueDate?: string;
+            /** @description Desconto total obtido na antecipação (opcional, padrão `"0.00"`, `>= 0.00`). */
+            discountAmount?: components["schemas"]["Money"];
         };
         Transaction: {
             /** Format: int64 */
@@ -6185,6 +6775,8 @@ export interface components {
             description: string;
             notes?: string;
             tags?: components["schemas"]["Tag"][];
+            /** @description Divisão do lançamento entre múltiplas categorias (omitido quando categoria única). */
+            splits?: components["schemas"]["TransactionSplit"][];
             recurrenceType?: components["schemas"]["RecurrenceType"];
             /** @description Presente só em lançamento `FIXED` */
             recurrenceFrequency?: components["schemas"]["RecurrenceFrequency"];
@@ -6220,6 +6812,8 @@ export interface components {
             notes?: string;
             /** @description Se informado, substitui as tags do grupo (lista vazia remove todas). */
             tagIds?: number[];
+            /** @description Se informado com 2 a 20 itens, cria ou substitui a divisão do lançamento (soma deve ser igual ao valor final do lançamento). Lista vazia (`[]`) remove a divisão e volta para categoria única. */
+            splits?: components["schemas"]["TransactionSplitInput"][];
             /** Format: int64 */
             version: number;
         };
@@ -6528,8 +7122,183 @@ export interface components {
             lowestBalanceDate: string;
             days: components["schemas"]["CashflowDay"][];
         };
+        /** @enum {string} */
+        SimulationVerdict: "SAFE" | "CAUTION" | "RISK";
+        /** @enum {string} */
+        CardLimitStatus: "OK" | "WARNING" | "EXCEEDED" | "NO_LIMIT";
+        PurchaseSimulationInput: {
+            /** @description Valor total da compra (maior que zero) */
+            amount: components["schemas"]["Money"];
+            /**
+             * @description Quantidade de parcelas (1 = à vista, até 24x)
+             * @default 1
+             */
+            installments: number;
+            /**
+             * Format: int64
+             * @description Conta ativa do usuário onde a compra seria lançada
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Categoria de despesa do usuário
+             */
+            categoryId: number;
+            /**
+             * Format: date
+             * @description Data da compra (padrão hoje no servidor)
+             */
+            purchaseDate?: string | null;
+            /**
+             * Format: date
+             * @description Primeiro vencimento para contas fora de cartão (padrão `purchaseDate`)
+             */
+            firstDueDate?: string | null;
+            /** @description Descrição opcional da compra simulada */
+            description?: string | null;
+        };
+        SimulationAlert: {
+            severity: components["schemas"]["SimulationVerdict"];
+            code: string;
+            message: string;
+        };
+        SimulatedInstallment: {
+            number: number;
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            dueDate: string;
+            referenceMonth: components["schemas"]["Month"];
+        };
+        CardLimitImpact: {
+            /** Format: int64 */
+            accountId: number;
+            accountName: string;
+            creditLimit?: components["schemas"]["Money"] | null;
+            usedBefore: components["schemas"]["Money"];
+            usedAfter: components["schemas"]["Money"];
+            availableBefore?: components["schemas"]["Money"] | null;
+            availableAfter?: components["schemas"]["Money"] | null;
+            /** Format: double */
+            usagePercentBefore?: number | null;
+            /** Format: double */
+            usagePercentAfter?: number | null;
+            status: components["schemas"]["CardLimitStatus"];
+        };
+        BudgetMonthImpact: {
+            month: components["schemas"]["Month"];
+            limitAmount: components["schemas"]["Money"];
+            spentBefore: components["schemas"]["Money"];
+            spentAfter: components["schemas"]["Money"];
+            remainingAfter: components["schemas"]["Money"];
+            /** Format: double */
+            usagePercentBefore: number;
+            /** Format: double */
+            usagePercentAfter: number;
+            statusBefore: components["schemas"]["BudgetStatus"];
+            statusAfter: components["schemas"]["BudgetStatus"];
+        };
+        BudgetImpact: {
+            /** Format: int64 */
+            categoryId: number;
+            categoryName: string;
+            worstStatus: components["schemas"]["BudgetStatus"];
+            months: components["schemas"]["BudgetMonthImpact"][];
+        };
+        CashflowMonthImpact: {
+            month: components["schemas"]["Month"];
+            addedExpense: components["schemas"]["Money"];
+            projectedEndBalanceBefore: components["schemas"]["Money"];
+            projectedEndBalanceAfter: components["schemas"]["Money"];
+        };
+        CashflowImpact: {
+            affectsBalance: boolean;
+            monthsCount: number;
+            lowestBalanceBefore: components["schemas"]["Money"];
+            lowestBalanceAfter: components["schemas"]["Money"];
+            lowestBalanceMonthAfter: components["schemas"]["Month"];
+            goesNegative: boolean;
+            firstNegativeMonth?: components["schemas"]["Month"] | null;
+            months: components["schemas"]["CashflowMonthImpact"][];
+        };
+        IncomeCommitmentImpact: {
+            month: components["schemas"]["Month"];
+            totalIncome: components["schemas"]["Money"];
+            committedBefore: components["schemas"]["Money"];
+            committedAfter: components["schemas"]["Money"];
+            freeMarginBefore: components["schemas"]["Money"];
+            freeMarginAfter: components["schemas"]["Money"];
+            /** Format: double */
+            ratioBefore?: number | null;
+            /** Format: double */
+            ratioAfter?: number | null;
+            verdict: components["schemas"]["SimulationVerdict"];
+        };
+        PurchaseSimulationResult: {
+            verdict: components["schemas"]["SimulationVerdict"];
+            summary: string;
+            alerts: components["schemas"]["SimulationAlert"][];
+            installments: components["schemas"]["SimulatedInstallment"][];
+            cardLimitImpact?: components["schemas"]["CardLimitImpact"] | null;
+            budgetImpact?: components["schemas"]["BudgetImpact"] | null;
+            cashflowImpact: components["schemas"]["CashflowImpact"];
+            incomeCommitmentImpact: components["schemas"]["IncomeCommitmentImpact"];
+        };
+        /** @enum {string} */
+        AlertType: "BUDGET_WARNING" | "BUDGET_EXCEEDED" | "CARD_CLOSING_SOON" | "CARD_LOW_LIMIT" | "CASHFLOW_NEGATIVE" | "ATYPICAL_CATEGORY_SPENDING" | "ATYPICAL_TRANSACTION";
+        /** @enum {string} */
+        AlertSeverity: "INFO" | "WARNING" | "CRITICAL";
+        /** @enum {string} */
+        AlertResourceType: "BUDGET" | "CARD_INVOICE" | "ACCOUNT" | "CASHFLOW" | "TRANSACTION" | "CATEGORY";
+        FinancialAlert: {
+            /** Format: int64 */
+            id: number;
+            type: components["schemas"]["AlertType"];
+            severity: components["schemas"]["AlertSeverity"];
+            title: string;
+            message: string;
+            resourceType?: components["schemas"]["AlertResourceType"] | null;
+            /** Format: int64 */
+            resourceId?: number | null;
+            referenceMonth?: components["schemas"]["Month"] | null;
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: date-time */
+            dismissedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        FinancialAlertList: {
+            unreadCount: number;
+            items: components["schemas"]["FinancialAlert"][];
+        };
+        AlertPreference: {
+            budgetAlertsEnabled: boolean;
+            cardClosingAlertsEnabled: boolean;
+            cardClosingDaysBefore: number;
+            lowLimitAlertsEnabled: boolean;
+            cashflowAlertsEnabled: boolean;
+            atypicalSpendingAlertsEnabled: boolean;
+        };
+        AlertPreferenceInput: {
+            budgetAlertsEnabled: boolean;
+            cardClosingAlertsEnabled: boolean;
+            cardClosingDaysBefore: number;
+            lowLimitAlertsEnabled: boolean;
+            cashflowAlertsEnabled: boolean;
+            atypicalSpendingAlertsEnabled: boolean;
+        };
     };
     responses: {
+        /** @description Arquivo CSV (UTF-8 com BOM) */
+        CsvFile: {
+            headers: {
+                "Content-Disposition": components["headers"]["ContentDisposition"];
+                [name: string]: unknown;
+            };
+            content: {
+                "text/csv": string;
+            };
+        };
         /** @description Requisição inválida (período, cabeçalho ou parâmetro malformado) */
         BadRequest: {
             headers: {
@@ -6657,9 +7426,30 @@ export interface components {
         /** @description Cursor opaco devolvido em `nextCursor` da página anterior */
         Cursor: string;
         CursorLimit: number;
+        /** @description Mês de vencimento (nas transferências, o mês da data) */
+        ReportMonth: components["schemas"]["Month"];
+        /** @description A partir desta data (inclusiva) */
+        ReportDateFrom: string;
+        /** @description Até esta data (inclusiva). `dateFrom` posterior a `dateTo` responde `400`. */
+        ReportDateTo: string;
+        ReportAccountId: number;
+        ReportCategoryId: number;
+        ReportKind: components["schemas"]["CategoryType"];
+        ReportRecurrenceType: components["schemas"]["RecurrenceType"];
+        ReportStatus: components["schemas"]["TransactionStatus"];
+        /** @description Titular efetivo da conta; cartões herdam o titular da conta bancária vinculada */
+        ReportHolderType: components["schemas"]["HolderType"];
+        /** @description Qualquer uma das tags informadas (até 20) */
+        ReportTagIds: number[];
+        /** @description Busca na descrição ou observação (até 120 caracteres) */
+        ReportQuery: string;
+        /** @description `semicolon` (padrão, pt-BR) usa `;`, vírgula decimal e `dd/MM/yyyy`; `comma` usa `,`, ponto decimal e `yyyy-MM-dd` */
+        CsvDelimiter: components["schemas"]["CsvDelimiter"];
     };
     requestBodies: never;
     headers: {
+        /** @description `attachment` com o nome do arquivo */
+        ContentDisposition: string;
         /** @description `true` quando a resposta é a original guardada para a chave de idempotência */
         IdempotentReplayed: "true";
     };

@@ -1,5 +1,6 @@
 package com.jvtech.gefinc.budget;
 
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -23,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,12 +80,23 @@ public class BudgetService {
   private final CategoryBudgetRepository budgets;
   private final CategoryRepository categories;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   public BudgetService(
       CategoryBudgetRepository budgets, CategoryRepository categories, Clock clock) {
+    this(budgets, categories, clock, event -> {});
+  }
+
+  @Autowired
+  public BudgetService(
+      CategoryBudgetRepository budgets,
+      CategoryRepository categories,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.budgets = budgets;
     this.categories = categories;
     this.clock = clock;
+    this.events = events;
   }
 
   @Transactional(readOnly = true)
@@ -209,6 +223,7 @@ public class BudgetService {
     BudgetScope scope = monthlyBudget != null ? BudgetScope.MONTHLY : BudgetScope.DEFAULT;
     BigDecimal spent = scale(spentForCategory(userId, categoryId, targetMonth.atDay(1)));
 
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return toItem(
         category,
         effective,
@@ -235,6 +250,7 @@ public class BudgetService {
         existing.orElseThrow(() -> ApiException.notFound("Orçamento não encontrado."));
     budgets.delete(target);
     budgets.flush();
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   private Category requireExpenseCategory(long userId, long categoryId) {
@@ -250,38 +266,71 @@ public class BudgetService {
   }
 
   private Map<Long, BigDecimal> spentByCategory(long userId, LocalDate month) {
-    List<Object[]> rows =
+    List<Object[]> unsplitRows =
         em.createQuery(
                 "select t.categoryId, sum(t.amount)"
                     + " from Transaction t, Category c"
                     + " where c.id = t.categoryId and c.userId = t.userId"
                     + " and c.type = :expense and t.userId = :userId and t.referenceMonth = :month"
+                    + " and not exists (select 1 from TransactionSplit s"
+                    + " where s.transactionId = t.id and s.userId = t.userId)"
                     + " group by t.categoryId",
                 Object[].class)
             .setParameter("expense", CategoryType.EXPENSE)
             .setParameter("userId", userId)
             .setParameter("month", month)
             .getResultList();
+    List<Object[]> splitRows =
+        em.createQuery(
+                "select s.categoryId, sum(s.amount)"
+                    + " from TransactionSplit s, Transaction t, Category c"
+                    + " where s.transactionId = t.id and s.userId = t.userId"
+                    + " and c.id = s.categoryId and c.userId = s.userId"
+                    + " and c.type = :expense and t.userId = :userId and t.referenceMonth = :month"
+                    + " group by s.categoryId",
+                Object[].class)
+            .setParameter("expense", CategoryType.EXPENSE)
+            .setParameter("userId", userId)
+            .setParameter("month", month)
+            .getResultList();
     Map<Long, BigDecimal> result = new HashMap<>();
-    for (Object[] row : rows) {
-      result.put((Long) row[0], (BigDecimal) row[1]);
+    for (Object[] row : unsplitRows) {
+      result.merge((Long) row[0], (BigDecimal) row[1], BigDecimal::add);
+    }
+    for (Object[] row : splitRows) {
+      result.merge((Long) row[0], (BigDecimal) row[1], BigDecimal::add);
     }
     return result;
   }
 
   private BigDecimal spentForCategory(long userId, long categoryId, LocalDate month) {
-    BigDecimal sum =
+    BigDecimal unsplit =
         em.createQuery(
                 "select coalesce(sum(t.amount), 0)"
                     + " from Transaction t"
                     + " where t.userId = :userId and t.categoryId = :categoryId"
+                    + " and t.referenceMonth = :month"
+                    + " and not exists (select 1 from TransactionSplit s"
+                    + " where s.transactionId = t.id and s.userId = t.userId)",
+                BigDecimal.class)
+            .setParameter("userId", userId)
+            .setParameter("categoryId", categoryId)
+            .setParameter("month", month)
+            .getSingleResult();
+    BigDecimal split =
+        em.createQuery(
+                "select coalesce(sum(s.amount), 0)"
+                    + " from TransactionSplit s, Transaction t"
+                    + " where s.transactionId = t.id and s.userId = t.userId"
+                    + " and s.userId = :userId and s.categoryId = :categoryId"
                     + " and t.referenceMonth = :month",
                 BigDecimal.class)
             .setParameter("userId", userId)
             .setParameter("categoryId", categoryId)
             .setParameter("month", month)
             .getSingleResult();
-    return sum != null ? sum : BigDecimal.ZERO;
+    BigDecimal total = unsplit != null ? unsplit : BigDecimal.ZERO;
+    return split != null ? total.add(split) : total;
   }
 
   static CategoryBudgetItem toItem(
@@ -313,7 +362,7 @@ public class BudgetService {
         referenceMonth);
   }
 
-  static BudgetStatus computeStatus(BigDecimal spent, BigDecimal limit) {
+  public static BudgetStatus computeStatus(BigDecimal spent, BigDecimal limit) {
     if (limit == null || limit.signum() <= 0) {
       return BudgetStatus.OK;
     }
@@ -326,7 +375,7 @@ public class BudgetService {
     return BudgetStatus.OK;
   }
 
-  static double computeUsagePercent(BigDecimal spent, BigDecimal limit) {
+  public static double computeUsagePercent(BigDecimal spent, BigDecimal limit) {
     if (limit == null || limit.signum() <= 0) {
       return 0.0;
     }

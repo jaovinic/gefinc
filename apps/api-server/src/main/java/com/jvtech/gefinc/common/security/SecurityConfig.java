@@ -105,7 +105,8 @@ public class SecurityConfig {
     config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     config.setAllowedHeaders(
         List.of("Authorization", "Content-Type", "X-Client", "X-Request-Id", "Idempotency-Key"));
-    config.setExposedHeaders(List.of("X-Request-Id", "Retry-After", "Idempotent-Replayed"));
+    config.setExposedHeaders(
+        List.of("X-Request-Id", "Retry-After", "Idempotent-Replayed", "Content-Disposition"));
     config.setAllowCredentials(true);
     config.setMaxAge(3600L);
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

@@ -360,6 +360,24 @@ describe('offlineInterceptor', () => {
     expect(cache.put).not.toHaveBeenCalled();
   });
 
+  it('arquivo exportado (blob) nunca vai para a cópia local nem é servido dela', async () => {
+    cache.get.mockResolvedValue({ value: 'cópia antiga', syncedAt: new Date('2026-11-09T20:00:00Z') });
+    const result = new Promise((resolve) => http.get(`${API}/reports/transactions.csv`, { responseType: 'blob' }).subscribe(resolve));
+    const file = new Blob(['a;b']);
+    backend.expectOne(`${API}/reports/transactions.csv`).flush(file);
+    expect(await result).toBe(file);
+
+    online.set(false);
+    const failure = new Promise<{ status: number }>((resolve) =>
+      http.get(`${API}/reports/summary.pdf?month=2026-11`, { responseType: 'blob' }).subscribe({ error: resolve }),
+    );
+    backend.expectOne(`${API}/reports/summary.pdf?month=2026-11`).error(new ProgressEvent('error'), { status: 0 });
+
+    expect((await failure).status).toBe(0);
+    expect(cache.get).not.toHaveBeenCalled();
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
   describe('operações permitidas sem conexão (criar lançamento, pagar, desfazer)', () => {
     it('sem conexão enfileira na hora, sem tentar a rede, e responde como aceito', async () => {
       online.set(false);

@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
 import com.jvtech.gefinc.common.error.ApiException;
@@ -11,12 +12,17 @@ import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.Patch;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionPage;
 import com.jvtech.gefinc.transaction.TransactionDtos.TransactionResponse;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class TransactionService {
 
   private static final int MAX_PAGE_SIZE = 200;
-  private static final int MAX_SEARCH_LENGTH = 120;
+
+  @PersistenceContext private EntityManager em;
 
   private final TransactionRepository transactions;
   private final TransactionGroupRepository groups;
@@ -38,7 +45,9 @@ public class TransactionService {
   private final CategorySwap categorySwap;
   private final IncomeSettlement incomeSettlement;
   private final TagService tagService;
+  private final TransactionSplitService splitService;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   TransactionService(
       TransactionRepository transactions,
@@ -51,7 +60,39 @@ public class TransactionService {
       CategorySwap categorySwap,
       IncomeSettlement incomeSettlement,
       TagService tagService,
+      TransactionSplitService splitService,
       Clock clock) {
+    this(
+        transactions,
+        groups,
+        accounts,
+        search,
+        mapper,
+        guard,
+        categories,
+        categorySwap,
+        incomeSettlement,
+        tagService,
+        splitService,
+        clock,
+        event -> {});
+  }
+
+  @Autowired
+  TransactionService(
+      TransactionRepository transactions,
+      TransactionGroupRepository groups,
+      AccountRepository accounts,
+      TransactionSearch search,
+      TransactionMapper mapper,
+      InvoiceBalanceGuard guard,
+      CategoryRepository categories,
+      CategorySwap categorySwap,
+      IncomeSettlement incomeSettlement,
+      TagService tagService,
+      TransactionSplitService splitService,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.transactions = transactions;
     this.groups = groups;
     this.accounts = accounts;
@@ -62,45 +103,48 @@ public class TransactionService {
     this.categorySwap = categorySwap;
     this.incomeSettlement = incomeSettlement;
     this.tagService = tagService;
+    this.splitService = splitService;
     this.clock = clock;
+    this.events = events;
   }
 
   @Transactional
-  public TransactionPage list(long userId, TransactionSearch.Filter filter, int page, int size) {
+  public TransactionPage list(long userId, TransactionFilter filter, int page, int size) {
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
       throw new ApiException(ErrorCode.BAD_REQUEST, "Paginação inválida.");
     }
-    if (filter.dateFrom() != null
-        && filter.dateTo() != null
-        && filter.dateFrom().isAfter(filter.dateTo())) {
-      throw new ApiException(ErrorCode.BAD_REQUEST, "A data inicial não pode ser após a final.");
-    }
-    if (filter.q() != null && filter.q().strip().length() > MAX_SEARCH_LENGTH) {
-      throw new ApiException(ErrorCode.BAD_REQUEST, "Busca muito longa.");
-    }
-    List<Long> cleanTagIds = TagService.sanitizeFilterTagIds(filter.tagIds());
-    TransactionSearch.Filter normalizedFilter =
-        new TransactionSearch.Filter(
-            filter.month(),
-            filter.accountId(),
-            filter.categoryId(),
-            filter.kind(),
-            filter.recurrenceType(),
-            filter.status(),
-            filter.holderType(),
-            filter.dateFrom(),
-            filter.dateTo(),
-            cleanTagIds,
-            filter.q());
+    TransactionFilter normalized = filter.validated();
     incomeSettlement.settleDue(userId);
-    TransactionSearch.Result result = search.search(userId, normalizedFilter, page, size);
-    return new TransactionPage(
-        mapper.toResponses(
-            result.rows().stream().map(TransactionSearch.Row::transaction).toList(),
-            groupByTransaction(result.rows())),
-        page,
-        size,
-        result.total());
+    TransactionSearch.Result result = search.search(userId, normalized, page, size);
+    return new TransactionPage(toResponses(result.rows()), page, size, result.total());
+  }
+
+  /**
+   * Todas as ocorrências do filtro, na mesma ordem da listagem. Acima de {@code maxRows} a
+   * exportação é recusada: nunca se trunca em silêncio.
+   */
+  @Transactional
+  public List<TransactionResponse> export(long userId, TransactionFilter filter, int maxRows) {
+    TransactionFilter normalized = filter.validated();
+    incomeSettlement.settleDue(userId);
+    requireExportable(search.count(userId, normalized), maxRows);
+    List<TransactionSearch.Row> rows = search.rows(userId, normalized, 0, maxRows + 1);
+    // Outra requisição pode ter incluído linhas entre a contagem e a leitura.
+    requireExportable(rows.size(), maxRows);
+    return toResponses(rows);
+  }
+
+  private static void requireExportable(long total, int maxRows) {
+    if (total > maxRows) {
+      throw new ApiException(
+          ErrorCode.BAD_REQUEST,
+          "A exportação passa de " + maxRows + " lançamentos. Refine o período ou os filtros.");
+    }
+  }
+
+  private List<TransactionResponse> toResponses(List<TransactionSearch.Row> rows) {
+    return mapper.toResponses(
+        rows.stream().map(TransactionSearch.Row::transaction).toList(), groupByTransaction(rows));
   }
 
   private static Function<Transaction, TransactionGroup> groupByTransaction(
@@ -120,22 +164,27 @@ public class TransactionService {
   @Transactional
   public TransactionResponse patch(long userId, long id, Patch patch) {
     incomeSettlement.settleDue(userId);
-    Transaction tx = load(userId, id);
     boolean hasFinancialChange = patch.amount() != null || patch.dueDate() != null;
     boolean hasDescription = patch.description() != null;
     boolean hasCategory = patch.categoryId() != null;
     boolean hasNotes = patch.notes() != null;
     boolean hasTags = patch.tagIds() != null;
+    boolean hasSplits = patch.splits() != null;
     boolean card =
-        (hasFinancialChange || hasCategory)
-            && guard.lockIfCard(userId, tx.getAccountId()).isPresent();
+        (hasFinancialChange || hasCategory || hasSplits) && lockAccountOfTransaction(userId, id);
+    Transaction tx = load(userId, id);
     Account account = accounts.findByIdAndUserId(tx.getAccountId(), userId).orElseThrow();
     // Receita em conta de saldo entra e sai do caixa pela data: editável mesmo depois de recebida.
     boolean autoIncome = account.holdsBalance() && isIncome(tx);
     checkVersion(tx, patch.version());
-    if (!hasFinancialChange && !hasDescription && !hasCategory && !hasNotes && !hasTags) {
+    if (!hasFinancialChange
+        && !hasDescription
+        && !hasCategory
+        && !hasNotes
+        && !hasTags
+        && !hasSplits) {
       throw ApiException.validation(
-          "Informe a descrição, o valor, o vencimento, a categoria, a observação ou as tags.");
+          "Informe a descrição, o valor, o vencimento, a categoria, a observação, as tags ou a divisão.");
     }
     if (hasFinancialChange && tx.isPaid() && !autoIncome) {
       throw new ApiException(
@@ -150,13 +199,47 @@ public class TransactionService {
             .withFieldError("description", "Informe a descrição.");
       }
     }
-    if (hasCategory) {
-      categorySwap.require(userId, tx.getCategoryId(), patch.categoryId());
+    if (!hasSplits
+        && patch.amount() != null
+        && patch.amount().compareTo(tx.getAmount()) != 0
+        && splitService.hasSplits(userId, tx.getId())) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "splits", "Atualize a divisão das categorias para corresponder ao novo valor.");
     }
-    boolean categoryChanged = hasCategory && patch.categoryId() != tx.getCategoryId();
+    TransactionSplitService.ValidatedSplits validatedSplits = null;
+    boolean clearingSplits = hasSplits && patch.splits().isEmpty();
+    boolean settingSplits = hasSplits && !patch.splits().isEmpty();
+    Long effectiveCategoryId = null;
+    if (settingSplits) {
+      CategoryType currentType =
+          categories.findByIdAndUserId(tx.getCategoryId(), userId).orElseThrow().getType();
+      BigDecimal targetAmount = patch.amount() != null ? patch.amount() : tx.getAmount();
+      validatedSplits =
+          splitService.validate(userId, account, patch.splits(), targetAmount, currentType);
+      effectiveCategoryId = validatedSplits.primaryCategoryId();
+    } else if (hasCategory) {
+      categorySwap.require(userId, tx.getCategoryId(), patch.categoryId());
+      effectiveCategoryId = patch.categoryId();
+    }
+    boolean categoryChanged =
+        effectiveCategoryId != null && effectiveCategoryId != tx.getCategoryId();
     // A trava do grupo (depois da conta) protege a sincronização da categoria dele.
     TransactionGroup group =
-        categoryChanged ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow() : group(tx);
+        categoryChanged || settingSplits
+            ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow()
+            : group(tx);
+    // Lido depois da trava do grupo, a mesma usada por quem grava a divisão.
+    if (!hasSplits && categoryChanged && splitService.hasSplits(userId, id)) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "categoryId",
+              "Este lançamento está dividido entre categorias; ajuste ou remova a divisão.");
+    }
+    if (settingSplits && group.getRecurrenceType() == RecurrenceType.FIXED) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("splits", "Lançamentos fixos não suportam divisão entre categorias.");
+    }
     boolean dueDateChanged = patch.dueDate() != null && !patch.dueDate().equals(tx.getDueDate());
     if (dueDateChanged) {
       if (card) {
@@ -178,13 +261,28 @@ public class TransactionService {
       }
     }
     if (categoryChanged) {
-      tx.setCategoryId(patch.categoryId());
+      tx.setCategoryId(effectiveCategoryId);
+    }
+    if (hasSplits) {
+      if (clearingSplits) {
+        splitService.clearForTransaction(userId, tx.getId());
+      } else {
+        splitService.replaceForTransaction(userId, tx.getId(), validatedSplits.slices());
+      }
     }
     if (hasFinancialChange || categoryChanged) {
       flush(tx, dueDateChanged);
       if (card && hasFinancialChange) {
         guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
       }
+    } else if (hasSplits && em != null) {
+      em.createQuery(
+              "update Transaction t set t.version = t.version + 1"
+                  + " where t.id = :id and t.userId = :userId")
+          .setParameter("id", tx.getId())
+          .setParameter("userId", userId)
+          .executeUpdate();
+      em.refresh(tx);
     }
     // Fora do fixo, o grupo não fica preso a uma categoria que nenhuma ocorrência usa.
     boolean groupAbandoned =
@@ -193,7 +291,7 @@ public class TransactionService {
             && !transactions.existsByGroupIdAndUserIdAndCategoryId(
                 group.getId(), userId, group.getCategoryId());
     if (groupAbandoned) {
-      group.setCategoryId(patch.categoryId());
+      group.setCategoryId(effectiveCategoryId);
     }
     if (newDescription != null) {
       group.setDescription(newDescription);
@@ -207,6 +305,7 @@ public class TransactionService {
     if (hasTags) {
       tagService.syncGroupTags(userId, group.getId(), patch.tagIds());
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group);
   }
 
@@ -230,8 +329,8 @@ public class TransactionService {
   public TransactionResponse pay(
       long userId, long id, LocalDate paymentDate, Long paidFromAccountId) {
     incomeSettlement.settleDue(userId);
+    boolean card = lockAccountOfTransaction(userId, id);
     Transaction tx = load(userId, id);
-    boolean card = guard.lockIfCard(userId, tx.getAccountId()).isPresent();
     if (tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento já está pago.");
     }
@@ -267,12 +366,14 @@ public class TransactionService {
     if (card) {
       guard.assertNotOverpaid(userId, tx.getAccountId(), List.of(tx.getReferenceMonth()));
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group(tx));
   }
 
   @Transactional
   public TransactionResponse unpay(long userId, long id) {
     incomeSettlement.settleDue(userId);
+    lockAccountOfTransaction(userId, id);
     Transaction tx = load(userId, id);
     if (!tx.isPaid()) {
       throw new ApiException(ErrorCode.CONFLICT, "Este lançamento não está pago.");
@@ -288,16 +389,28 @@ public class TransactionService {
           ErrorCode.CONFLICT,
           "Este item foi quitado por um pagamento de fatura. Desfaça o pagamento da fatura para reabri-lo.");
     }
-    guard.lockIfCard(userId, tx.getAccountId());
     tx.markPending();
     transactions.saveAndFlush(tx);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return mapper.toResponse(tx, group(tx));
   }
 
+  /**
+   * Trava a conta do lançamento e diz se ela é cartão. Vem antes de {@link #load}: uma entidade já
+   * carregada continuaria com o estado de antes da espera pela trava, mesmo se consultada de novo.
+   */
+  private boolean lockAccountOfTransaction(long userId, long id) {
+    long accountId =
+        transactions.findAccountId(id, userId).orElseThrow(TransactionService::notFound);
+    return guard.lockIfCard(userId, accountId).isPresent();
+  }
+
   private Transaction load(long userId, long id) {
-    return transactions
-        .findByIdAndUserId(id, userId)
-        .orElseThrow(() -> ApiException.notFound("Lançamento não encontrado."));
+    return transactions.findByIdAndUserId(id, userId).orElseThrow(TransactionService::notFound);
+  }
+
+  private static ApiException notFound() {
+    return ApiException.notFound("Lançamento não encontrado.");
   }
 
   private boolean isIncome(Transaction tx) {

@@ -4,7 +4,7 @@ import localePt from '@angular/common/locales/pt';
 import { ApplicationConfig, LOCALE_ID, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideIonicAngular } from '@ionic/angular';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
-import { APP_PATHS, THEME_CHROME, authInterceptor, provideGlass, provideTheme } from '@gefinc/ui-shared';
+import { APP_PATHS, FILE_DELIVERY, THEME_CHROME, authInterceptor, provideGlass, provideTheme } from '@gefinc/ui-shared';
 import { appRoutes } from './app.routes';
 import { provideBackNavigation } from './navigation/back-navigation';
 import { systemBarsChrome } from './native/native-ports';
@@ -23,8 +23,22 @@ export const appConfig: ApplicationConfig = {
     provideRouter(appRoutes, withComponentInputBinding()),
     provideHttpClient(withInterceptors([authInterceptor, offlineInterceptor])),
     { provide: LOCALE_ID, useValue: 'pt-BR' },
-    { provide: APP_PATHS, useValue: { transactions: '/lancamentos', accounts: '/contas', budgets: '/orcamentos', goals: '/metas' } },
+    {
+      provide: APP_PATHS,
+      useValue: {
+        transactions: '/lancamentos',
+        accounts: '/contas',
+        budgets: '/orcamentos',
+        goals: '/metas',
+        newEntry: '/novo',
+        simulator: '/simulador',
+        invoices: '/faturas',
+        cashflow: '/fluxo-de-caixa',
+        alerts: '/alertas',
+      },
+    },
     provideSession(),
+    { provide: FILE_DELIVERY, useValue: () => import('./files/native-file-delivery').then((m) => m.nativeFileDelivery) },
     { provide: THEME_CHROME, useFactory: systemBarsChrome },
     provideTheme(),
     provideGlass(),

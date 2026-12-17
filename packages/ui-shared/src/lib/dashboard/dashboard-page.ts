@@ -10,11 +10,15 @@ import { BalancePanel } from '../balances/balance-panel';
 import { CardBars } from '../charts/card-bars';
 import { HistoryChart } from '../charts/history-chart';
 import { HolderSwitch } from '../holder-switch/holder-switch';
+import { ExportButton } from '../export/export-button';
+import type { ExportContext } from '../export/export-sheet';
 import { Icon } from '../icons/icon';
 import { CategoryDonut } from '../charts/category-donut';
 import { ChartSlice } from '../charts/chart-slice';
 import { APP_PATHS } from '../layout/app-paths';
+import { Sheet } from '../layout/sheet';
 import { MonthPicker } from '../month-picker/month-picker';
+import { PurchaseSimulator } from '../simulations/purchase-simulator';
 import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, fromCents, toCents } from '@gefinc/utils';
@@ -24,13 +28,28 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
 /** Painel: saldo das contas (global, até hoje) e, por data de vencimento do mês, indicadores, gastos e receitas por categoria e distribuição por cartão e crediário (FR-029, FR-030). */
 @Component({
   selector: 'gef-dashboard-page',
-  imports: [BalancePanel, HistoryChart, HolderSwitch, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, RouterLink],
+  imports: [BalancePanel, ExportButton, HistoryChart, HolderSwitch, Icon, CardBars, CategoryDonut, EmptyView, ErrorView, LoadingView, MonthPicker, PurchaseSimulator, RouterLink, Sheet],
   template: `
     <section class="space-y-6">
       <header class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <h1 class="text-title-lg font-bold">Painel do mês</h1>
         <gef-month-picker [(value)]="month" />
         <gef-holder-switch />
+        @defer (on idle) {
+          <gef-export-button [context]="exportContext()" />
+        } @placeholder {
+          <button type="button" class="gef-btn-secondary whitespace-nowrap" disabled>Exportar</button>
+        } @error {
+          <button type="button" class="gef-btn-secondary whitespace-nowrap" data-testid="export-load-error" (click)="reloadPage()">Exportar: tentar de novo</button>
+        }
+        <button
+          type="button"
+          class="gef-btn-secondary flex items-center gap-2 whitespace-nowrap"
+          data-testid="open-simulator-btn"
+          (click)="simulatorOpen.set(true)"
+        >
+          <gef-icon name="calculator" [size]="18" />Posso comprar?
+        </button>
       </header>
 
       @if (balancesLoading()) {
@@ -455,6 +474,16 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
           </div>
         }
       </section>
+
+      <gef-sheet heading="Posso comprar isso?" [open]="simulatorOpen()" (closed)="simulatorOpen.set(false)">
+        @if (simulatorOpen()) {
+          @defer {
+            <gef-purchase-simulator [compact]="viewport.compact()" (registered)="simulatorOpen.set(false)" />
+          } @placeholder {
+            <div class="gef-skeleton h-48" aria-hidden="true"></div>
+          }
+        }
+      </gef-sheet>
     </section>
   `,
 })
@@ -473,6 +502,8 @@ export class DashboardPage {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly month = signal(currentMonth());
+  protected readonly simulatorOpen = signal(false);
+  protected readonly exportContext = computed<ExportContext>(() => ({ month: this.month(), holderType: this.holderView.effective(), format: 'pdf' }));
   protected readonly budgets = signal<BudgetsSummary | null>(null);
   protected readonly historyMonths = signal(DASHBOARD_HISTORY_MONTHS);
   protected readonly history = signal<DashboardHistoryPoint[]>([]);

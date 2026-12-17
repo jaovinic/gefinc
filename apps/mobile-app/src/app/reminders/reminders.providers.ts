@@ -19,6 +19,9 @@ export function provideReminders(): (Provider | EnvironmentProviders)[] {
       const notices = inject(NoticeService);
       const state = inject(OfflineState);
       const injector = inject(Injector);
+      // Alertas inteligentes: import dinâmico para não pesar no bundle inicial.
+      const syncAlerts = () =>
+        void import('../alerts/smart-alerts-notifier.service').then((m) => injector.get(m.SmartAlertsNotifierService).syncAndNotify());
       runInInjectionContext(injector, () =>
         effect(() => {
           const authenticated = session.authenticated();
@@ -26,7 +29,10 @@ export function provideReminders(): (Provider | EnvironmentProviders)[] {
           notices.dataChangedCount();
           state.mutationCount();
           if (authenticated) {
-            untracked(() => reminders.scheduleSoon());
+            untracked(() => {
+              reminders.scheduleSoon();
+              syncAlerts();
+            });
           }
         }),
       );
@@ -34,6 +40,7 @@ export function provideReminders(): (Provider | EnvironmentProviders)[] {
       void App.addListener('appStateChange', ({ isActive }) => {
         if (isActive && session.authenticated()) {
           reminders.scheduleSoon();
+          syncAlerts();
         }
       }).catch(() => undefined);
     }),

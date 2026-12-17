@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
   AccountChip,
+  AlertsStore,
   CurrentUser,
   Icon,
   Logo,
@@ -138,6 +139,24 @@ function writeCollapsed(collapsed: boolean): void {
           </button>
           <gef-logo class="shrink-0 lg:hidden" variant="full" [size]="28" />
           <div class="ml-auto flex min-w-0 items-center gap-2">
+            <a
+              routerLink="/alerts"
+              routerLinkActive="text-gefinc-primary"
+              ariaCurrentWhenActive="page"
+              class="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gefinc-ink transition-colors hover:bg-gefinc-surface"
+              aria-label="Alertas"
+              data-testid="alerts-bell"
+            >
+              <gef-icon name="bell" [size]="20" />
+              @if (alerts.unreadCount(); as count) {
+                <span
+                  class="absolute right-1.5 top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-gefinc-danger px-1 text-[10px] font-bold leading-4 text-white"
+                  data-testid="alerts-badge"
+                >
+                  {{ count > 99 ? '99+' : count }}
+                </span>
+              }
+            </a>
             <gef-theme-toggle variant="icon" />
             <gef-account-chip class="min-w-0" [link]="profileLink" />
           </div>
@@ -188,6 +207,7 @@ function writeCollapsed(collapsed: boolean): void {
   `,
 })
 export class Shell {
+  protected readonly alerts = inject(AlertsStore);
   protected readonly notices = inject(NoticeService);
   protected readonly session = inject(SessionService);
   private readonly router = inject(Router);
@@ -262,6 +282,7 @@ export class Shell {
   constructor() {
     // O menu "Administração" depende do perfil: garante que ele seja pedido ao abrir a área logada.
     inject(CurrentUser).load();
+    this.alerts.refresh();
   }
 
   protected toggle(): void {
@@ -272,6 +293,7 @@ export class Shell {
 
   protected logout(): void {
     this.drawerOpen.set(false);
+    this.alerts.reset();
     this.session.logout().subscribe(() => void this.router.navigate(['/login']));
   }
 }

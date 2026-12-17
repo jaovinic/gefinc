@@ -26,6 +26,10 @@ jest.mock('chart.js', () => {
     BarElement: {},
     CategoryScale: {},
     LinearScale: {},
+    LineController: {},
+    LineElement: {},
+    PointElement: {},
+    Filler: {},
     Tooltip: {},
   };
 });
@@ -33,6 +37,7 @@ jest.mock('chart.js', () => {
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { CardBars } from './card-bars';
+import { CashflowChart, type CashflowChartPoint } from './cashflow-chart';
 import { CategoryDonut } from './category-donut';
 import { ChartSlice } from './chart-slice';
 
@@ -225,5 +230,44 @@ describe('distribuição por cartão (barras em HTML)', () => {
     );
     expect(el.textContent).toContain('Total nos crediários');
     expect(el.textContent).toContain('R$ 400,00');
+  });
+
+  it('CashflowChart renderiza duas séries quando comparisonPoints é fornecido', async () => {
+    @Component({
+      imports: [CashflowChart],
+      template: `
+        <gef-cashflow-chart
+          [points]="before"
+          [comparisonPoints]="after"
+          baselineLabel="Antes"
+          comparisonLabel="Depois"
+        />
+      `,
+    })
+    class ComparisonHost {
+      before: CashflowChartPoint[] = [
+        { label: 'nov/26', value: 1000 },
+        { label: 'dez/26', value: 1500 },
+      ];
+      after: CashflowChartPoint[] = [
+        { label: 'nov/26', value: 500 },
+        { label: 'dez/26', value: -200 },
+      ];
+    }
+
+    created.length = 0;
+    const fixture = TestBed.createComponent(ComparisonHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(created).toHaveLength(1);
+    expect(created[0].type).toBe('line');
+    expect(created[0].data.datasets).toHaveLength(2);
+    expect(created[0].data.datasets[0].data).toEqual([1000, 1500]);
+    expect(created[0].data.datasets[1].data).toEqual([500, -200]);
+
+    const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas');
+    expect(canvas?.getAttribute('aria-label')).toContain('Depois');
+    expect(canvas?.getAttribute('aria-label')).toContain('-R$ 200,00');
   });
 });

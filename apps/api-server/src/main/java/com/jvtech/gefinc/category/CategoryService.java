@@ -5,6 +5,7 @@ import com.jvtech.gefinc.common.error.ApiException;
 import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.transaction.TransactionGroupRepository;
 import com.jvtech.gefinc.transaction.TransactionRepository;
+import com.jvtech.gefinc.transaction.TransactionSplitRepository;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -20,16 +21,19 @@ public class CategoryService {
   private final TransactionRepository transactions;
   private final TransactionGroupRepository groups;
   private final CategoryBudgetRepository budgets;
+  private final TransactionSplitRepository splits;
 
   public CategoryService(
       CategoryRepository categories,
       TransactionRepository transactions,
       TransactionGroupRepository groups,
-      CategoryBudgetRepository budgets) {
+      CategoryBudgetRepository budgets,
+      TransactionSplitRepository splits) {
     this.categories = categories;
     this.transactions = transactions;
     this.groups = groups;
     this.budgets = budgets;
+    this.splits = splits;
   }
 
   @Transactional(readOnly = true)
@@ -105,7 +109,9 @@ public class CategoryService {
   }
 
   private CategoryUsage usageOf(long userId, long id) {
-    long transactionCount = transactions.countByCategory(userId, id);
+    long transactionCount =
+        transactions.countByCategory(userId, id)
+            + splits.countAdditionalTransactionsByCategory(userId, id);
     long groupCount = groups.countByCategory(userId, id);
     return new CategoryUsage(transactionCount + groupCount == 0, transactionCount, groupCount);
   }

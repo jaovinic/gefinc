@@ -8,10 +8,19 @@ import type {
   Tag,
   Transaction,
   TransactionPage,
+  TransactionSplit,
+  TransactionSplitInput,
   TransactionStatus,
 } from '@gefinc/core-models';
 import { holdsBalance } from '@gefinc/ui-shared';
-import { invoiceDueDate, monthlyDueDate, recurrenceDueDate, scheduleInstallments } from '@gefinc/utils';
+import {
+  distributeSplitsAcrossInstallments,
+  invoiceDueDate,
+  monthlyDueDate,
+  primarySplitCategoryId,
+  recurrenceDueDate,
+  scheduleInstallments,
+} from '@gefinc/utils';
 import type { PendingOp } from './pending-queue';
 
 export interface OverlayContext {
@@ -54,6 +63,7 @@ interface GroupBody {
   recurrenceFrequency?: RecurrenceFrequency;
   notes?: string;
   tagIds?: number[];
+  splits?: TransactionSplitInput[];
 }
 
 interface Row {
@@ -85,6 +95,7 @@ interface EditBody {
   categoryId?: number;
   notes?: string;
   tagIds?: number[];
+  splits?: TransactionSplitInput[];
 }
 
 /**
@@ -119,7 +130,8 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
       const body = op.body as EditBody;
       for (const item of items.filter((t) => t.groupId === op.entity?.id)) {
         item.description = body.description ?? item.description;
-        item.categoryId = body.categoryId ?? item.categoryId;
+        // O servidor não troca a categoria de lançamento dividido.
+        item.categoryId = item.splits?.length ? item.categoryId : (body.categoryId ?? item.categoryId);
         applyGroupNotesAndTags(item, body, ctx);
         mark(item);
       }
@@ -148,7 +160,17 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
         }
       }
       // A categoria vale só para esta ocorrência, e é sempre do mesmo tipo (receita ou despesa).
-      item.categoryId = editBody.categoryId ?? item.categoryId;
+      if (editBody.splits !== undefined) {
+        if (editBody.splits.length === 0) {
+          delete item.splits;
+          item.categoryId = editBody.categoryId ?? item.categoryId;
+        } else {
+          item.splits = toSyntheticSplits(editBody.splits);
+          item.categoryId = primarySplitCategoryId(editBody.splits);
+        }
+      } else {
+        item.categoryId = editBody.categoryId ?? item.categoryId;
+      }
       if (editTransaction(item, editBody, ctx)) {
         rescheduled.add(item.id);
       }
@@ -177,7 +199,7 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
   }
   // Quem trocou de categoria deixa de combinar com o filtro de categoria da tela.
   if (query.categoryId) {
-    items = items.filter((t) => t.categoryId === query.categoryId);
+    items = items.filter((t) => matchesCategory(t, query.categoryId as number));
   }
   // Itens que mudaram de status deixam de combinar com o filtro de status da tela.
   if (query.status) {
@@ -211,7 +233,12 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
     if (income && createAccount && !holdsBalance(createAccount)) {
       continue;
     }
-    for (const row of rowsFor(body, ctx)) {
+    const rows = rowsFor(body, ctx);
+    const distributedSplits = computeRowSplits(body.splits, rows);
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const row = rows[rowIndex];
+      const rowSplits = distributedSplits?.[rowIndex];
+      const rowCategoryId = rowSplits && rowSplits.length > 0 ? primarySplitCategoryId(rowSplits) : body.categoryId;
       // Receita com data de hoje ou anterior já entra na conta; a futura fica a receber até a data. Despesa com
       // "dar baixa hoje" nasce paga na data do vencimento.
       const settled = (income && row.dueDate <= ctx.today) || paidOnCreate(body, row, income, ctx);
@@ -222,10 +249,11 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
         id: -(sequence * 10_000 + row.number),
         groupId: -sequence,
         accountId: body.accountId,
-        categoryId: body.categoryId,
+        categoryId: rowCategoryId,
         description: body.description,
         ...(cleanNotes ? { notes: cleanNotes } : {}),
         tags: resolvedTags,
+        ...(rowSplits && rowSplits.length > 0 ? { splits: rowSplits } : {}),
         recurrenceType: body.recurrenceType,
         ...(body.recurrenceType === 'FIXED' ? { recurrenceFrequency: body.recurrenceFrequency ?? 'MONTHLY' } : {}),
         installmentNumber: row.number,
@@ -324,7 +352,7 @@ function matches(tx: Transaction, query: OverlayQuery, ctx: OverlayContext): boo
   if (query.holderType && (ctx.accounts.find((a) => a.id === tx.accountId)?.holderType ?? 'PF') !== query.holderType) {
     return false;
   }
-  if (query.categoryId && tx.categoryId !== query.categoryId) {
+  if (query.categoryId && !matchesCategory(tx, query.categoryId)) {
     return false;
   }
   if (query.status && tx.status !== query.status) {
@@ -428,4 +456,45 @@ function rowsFor(body: GroupBody, ctx: OverlayContext): Row[] {
   }
   const dueDate = card ? invoiceDueDate(body.purchaseDate, closingDay as number, dueDay as number) : (body.firstDueDate ?? body.purchaseDate);
   return [{ number: 1, total: 1, amount: body.totalAmount, dueDate }];
+}
+
+function matchesCategory(tx: Transaction, categoryId: number): boolean {
+  return tx.categoryId === categoryId || (tx.splits ?? []).some((s) => s.categoryId === categoryId);
+}
+
+function toSyntheticSplits(inputs: readonly TransactionSplitInput[]): TransactionSplit[] {
+  return inputs.map((s, idx) => ({
+    id: -(idx + 1),
+    categoryId: s.categoryId,
+    amount: s.amount,
+    ...(s.note?.trim() ? { note: s.note.trim() } : {}),
+  }));
+}
+
+function computeRowSplits(
+  inputs: readonly TransactionSplitInput[] | undefined,
+  rows: readonly Row[],
+): TransactionSplit[][] | null {
+  if (!inputs || inputs.length < 2 || rows.length === 0) {
+    return null;
+  }
+  if (rows.length === 1) {
+    return [toSyntheticSplits(inputs)];
+  }
+  try {
+    const allocated = distributeSplitsAcrossInstallments(
+      inputs.map((s) => s.amount),
+      rows.map((r) => r.amount),
+    );
+    return allocated.map((amounts) =>
+      inputs.map((s, idx) => ({
+        id: -(idx + 1),
+        categoryId: s.categoryId,
+        amount: amounts[idx],
+        ...(s.note?.trim() ? { note: s.note.trim() } : {}),
+      })),
+    );
+  } catch {
+    return null;
+  }
 }

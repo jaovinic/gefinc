@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { CurrentUser, NAV_ITEMS, NoticeService, SessionService } from '@gefinc/ui-shared';
+import { AlertsStore, CurrentUser, NAV_ITEMS, NoticeService, SessionService } from '@gefinc/ui-shared';
 import { ADMIN_NAV_ITEMS } from '../admin/admin-nav';
 import { of } from 'rxjs';
 import { Shell } from './shell';
@@ -14,6 +14,14 @@ const STORAGE_KEY = 'gefinc.ui.sidebar-collapsed';
 describe('Shell (menu lateral)', () => {
   const logout = jest.fn(() => of(undefined));
   const load = jest.fn();
+  const refreshAlerts = jest.fn();
+  const resetAlerts = jest.fn();
+  const unreadCount = signal(0);
+  const alertsStore = {
+    unreadCount,
+    refresh: refreshAlerts,
+    reset: resetAlerts,
+  };
   /** Só o que o atalho Minha conta lê do usuário atual. */
   const currentUser = {
     profile: signal({ id: 1, email: 'ana@example.com', name: 'Ana Souza', createdAt: '2026-01-01T00:00:00Z' }),
@@ -30,6 +38,7 @@ describe('Shell (menu lateral)', () => {
         provideRouter([
           { path: '', component: Page },
           { path: 'transactions', component: Page },
+          { path: 'alerts', component: Page },
           { path: 'settings', component: Page },
           { path: 'login', component: Page },
           { path: 'admin/users', component: Page },
@@ -37,6 +46,7 @@ describe('Shell (menu lateral)', () => {
         ]),
         { provide: SessionService, useValue: { logout, isAdmin: signal(admin) } },
         { provide: CurrentUser, useValue: currentUser },
+        { provide: AlertsStore, useValue: alertsStore },
       ],
     });
     const router = TestBed.inject(Router);
@@ -52,6 +62,9 @@ describe('Shell (menu lateral)', () => {
   beforeEach(() => {
     logout.mockClear();
     load.mockClear();
+    refreshAlerts.mockClear();
+    resetAlerts.mockClear();
+    unreadCount.set(0);
     try {
       localStorage.clear();
     } catch {
@@ -534,6 +547,22 @@ describe('Shell (menu lateral)', () => {
       fixture.detectChanges();
       expect(document.cookie).not.toContain('gefinc_view=desktop');
       expect(navSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('sino de alertas na barra do topo', () => {
+    it('exibe o sino com badge quando há alertas não lidos e limpa ao sair', async () => {
+      unreadCount.set(4);
+      const { fixture, el } = await setup(false);
+
+      expect(refreshAlerts).toHaveBeenCalledTimes(1);
+      const bell = el.querySelector<HTMLAnchorElement>('[data-testid="alerts-bell"]');
+      expect(bell?.getAttribute('href')).toBe('/alerts');
+      expect(el.querySelector('[data-testid="alerts-badge"]')?.textContent?.trim()).toBe('4');
+
+      (el.querySelector('aside button[aria-label="Sair"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(resetAlerts).toHaveBeenCalledTimes(1);
     });
   });
 });

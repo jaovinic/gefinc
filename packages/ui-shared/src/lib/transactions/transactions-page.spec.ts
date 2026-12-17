@@ -8,6 +8,7 @@ import { NoticeService } from '../api';
 import { OFFLINE_WRITES, PENDING_CHANGE, PENDING_MARKER } from './pending-marker';
 import { Viewport } from '../viewport/viewport';
 import { TransactionsPage } from './transactions-page';
+import { TransactionPrefillService } from './transaction-prefill.service';
 
 const pending = {
   id: 1, groupId: 100, accountId: 1, categoryId: 10, description: 'Mercado', recurrenceType: 'VARIABLE',
@@ -105,6 +106,21 @@ describe('TransactionsPage', () => {
     expect(badges[1].textContent).toContain('Nubank');
     expect(badges.every((b) => b.querySelector('svg') !== null)).toBe(true);
     http.verify();
+  });
+
+  it('Exportar leva os filtros ativos da tela para o arquivo', async () => {
+    const { el, http, fixture } = await setup(undefined, { query: { month: '2026-12', status: 'PENDING', kind: 'EXPENSE' } });
+
+    (el.querySelector('[data-testid="open-export-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect((el.querySelector('[data-testid="export-format-transactions"]') as HTMLInputElement).checked).toBe(true);
+    (el.querySelector('[data-testid="export-submit"]') as HTMLButtonElement).click();
+
+    const req = http.expectOne((r) => r.url === `${API}/reports/transactions.csv`);
+    expect(req.request.params.get('month')).toBe('2026-12');
+    expect(req.request.params.get('status')).toBe('PENDING');
+    expect(req.request.params.get('kind')).toBe('EXPENSE');
+    expect(req.request.params.has('accountId')).toBe(false);
   });
 
   it('despesa aparece em vermelho e receita em verde', async () => {
@@ -833,6 +849,52 @@ describe('TransactionsPage', () => {
         expect(alert).toContain('Já existe uma ocorrência neste mês.');
       });
 
+      it.each([
+        [1, 'Lançamento atualizado. 1 lançamento dividido manteve a divisão e a categoria atual.'],
+        [3, 'Lançamento atualizado. 3 lançamentos divididos mantiveram a divisão e a categoria atual.'],
+      ])('avisa quantos lançamentos divididos ficaram de fora da troca (%i)', async (skippedSplitCount, message) => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }], skippedSplitCount });
+        listRequest(http).flush(page([installment]));
+
+        expect(TestBed.inject(NoticeService).toasts()).toEqual([expect.objectContaining({ message, tone: 'warning', durationMs: 12_000 })]);
+      });
+
+      it('sem lançamentos divididos de fora, o aviso é o de sempre', async () => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }] });
+        listRequest(http).flush(page([installment]));
+
+        const toasts = TestBed.inject(NoticeService).toasts();
+        expect(toasts.map((t) => t.message)).toEqual(['Lançamento atualizado.']);
+        expect(toasts[0].tone).toBeUndefined();
+      });
+
+      it('se o restante é recusado, o erro também diz quantos divididos ficaram de fora', async () => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        fillDate(el, '#editDue', '2026-12-20');
+        fixture.detectChanges();
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }], skippedSplitCount: 2 });
+        http.expectOne(patchUrl).flush({ code: 'CONFLICT', detail: 'Já existe uma ocorrência neste mês.' }, { status: 409, statusText: 'Conflict' });
+        listRequest(http).flush(page([installment]));
+        fixture.detectChanges();
+
+        const alert = el.querySelector('[role="alert"]')?.textContent;
+        expect(alert).toContain('A troca de categoria foi aplicada');
+        expect(alert).not.toContain('A categoria foi atualizada');
+        expect(alert).toContain('Já existe uma ocorrência neste mês.');
+        expect(alert).toContain('2 lançamentos divididos mantiveram a divisão e a categoria atual.');
+      });
+
       it('no parcelado o valor vale só para a parcela e a categoria pode seguir para as próximas', async () => {
         const { http, el, fixture } = await openEdit(installment);
         changeValue(el, fixture);
@@ -1393,6 +1455,183 @@ describe('TransactionsPage - alterações pendentes de envio e exclusão sem con
       expect(post.request.body).toEqual({ paymentDate: todayIso(), paidFromAccountId: 1 });
       post.flush({ ...credPaid, paidFromAccountId: 1 });
       listRequest(http).flush(page([{ ...credPaid, paidFromAccountId: 1 }]));
+    });
+  });
+
+  describe('antecipação de parcelas', () => {
+    const accountsAll = [
+      ...ACCOUNTS,
+      { id: 4, name: 'Casas Bahia', type: 'STORE_CREDIT', icon: 'shopping-bag', active: true, version: 0 },
+    ];
+    const cardInstallment = {
+      ...pending,
+      id: 60,
+      groupId: 600,
+      accountId: 2,
+      description: 'Notebook',
+      recurrenceType: 'INSTALLMENT',
+      installmentNumber: 1,
+      totalInstallments: 3,
+      dueDate: '2099-05-17',
+    };
+    const storeInstallment = {
+      ...cardInstallment,
+      id: 61,
+      groupId: 601,
+      accountId: 4,
+      description: 'Sofá',
+    };
+    const checkingInstallment = {
+      ...cardInstallment,
+      id: 62,
+      groupId: 602,
+      accountId: 1,
+      description: 'Carnê',
+    };
+
+    async function setupWith(content: unknown[]) {
+      const ctx = configureHttpTesting();
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page(content));
+      ctx.http.expectOne((r) => r.url === `${API}/accounts`).flush(accountsAll);
+      ctx.http.expectOne((r) => r.url === `${API}/categories`).flush(CATEGORIES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { ...ctx, fixture, el: fixture.nativeElement as HTMLElement };
+    }
+
+    it('oferece "Antecipar parcelas" apenas para parcelado em cartão ou crediário e conclui o fluxo', async () => {
+      const { http, el, fixture } = await setupWith([cardInstallment, storeInstallment, checkingInstallment]);
+
+      // Conta corrente parcelada NÃO exibe "Antecipar parcelas"
+      const checkingMenu = (fixture.componentInstance as unknown as { menuItemsFor: (tx: unknown) => { id: string }[] }).menuItemsFor(checkingInstallment);
+      expect(checkingMenu.map((i) => i.id)).not.toContain('anticipate');
+
+      // Crediário parcelado exibe "Antecipar parcelas"
+      const storeMenu = (fixture.componentInstance as unknown as { menuItemsFor: (tx: unknown) => { id: string }[] }).menuItemsFor(storeInstallment);
+      expect(storeMenu.map((i) => i.id)).toContain('anticipate');
+
+      // Cartão parcelado: abre o painel, seleciona e confirma
+      chooseAction(fixture, el, 'Notebook', 'Antecipar parcelas');
+      const getGroup = http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transaction-groups/600`);
+      const futureTx = { ...cardInstallment, id: 63, installmentNumber: 2, dueDate: '2099-06-17' };
+      getGroup.flush({
+        id: 600,
+        description: 'Notebook',
+        recurrenceType: 'INSTALLMENT',
+        totalInstallments: 3,
+        totalAmount: '300.00',
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2099-05-05',
+        version: 0,
+        transactions: [cardInstallment, futureTx],
+      });
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-anticipate-panel')).not.toBeNull();
+      clickButton(el, 'Selecionar todas');
+      fixture.detectChanges();
+      clickButton(el, 'Confirmar antecipação');
+
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/transaction-groups/600/anticipate`);
+      expect(post.request.body).toMatchObject({ transactionIds: [60, 63] });
+      post.flush({
+        id: 600,
+        description: 'Notebook',
+        recurrenceType: 'INSTALLMENT',
+        totalInstallments: 3,
+        totalAmount: '300.00',
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2099-05-05',
+        version: 1,
+        transactions: [cardInstallment, futureTx],
+      });
+      listRequest(http).flush(page([cardInstallment, storeInstallment, checkingInstallment]));
+      fixture.detectChanges();
+
+      expect(el.querySelector('gef-anticipate-panel')).toBeNull();
+    });
+
+    it('exibe selo expansível de divisão em lançamento dividido e envia splits no PATCH ao editar', async () => {
+      const ctx = configureHttpTesting();
+      const splitTx = {
+        ...pending,
+        id: 77,
+        description: 'Supermercado Split',
+        amount: '150.00',
+        splits: [
+          { id: 1, categoryId: 1, amount: '60.00', note: 'Frutas' },
+          { id: 2, categoryId: 2, amount: '90.00' },
+        ],
+      };
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page([splitTx]));
+      ctx.flushReference();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+
+      const badge = el.querySelector('[data-testid="split-badge"]') as HTMLButtonElement;
+      expect(badge).not.toBeNull();
+      expect(badge.textContent).toContain('2 categorias');
+      badge.click();
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="split-details"]')?.textContent).toContain('Frutas');
+
+      chooseAction(fixture, el, 'Supermercado Split', 'Editar');
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="split-editor"]')).not.toBeNull();
+
+      clickButton(el, 'Salvar');
+      const patch = ctx.http.expectOne({ method: 'PATCH', url: `${API}/transactions/77` });
+      expect(patch.request.body).toMatchObject({
+        splits: [
+          { categoryId: 1, amount: '60.00', note: 'Frutas' },
+          { categoryId: 2, amount: '90.00' },
+        ],
+      });
+      patch.flush(splitTx);
+      ctx.http.expectOne((r) => r.method === 'GET' && r.url === `${API}/transactions`).flush(page([splitTx]));
+    });
+
+    it('consome TransactionPrefillService e abre o formulário pré-preenchido', async () => {
+      const ctx = configureHttpTesting();
+      const prefill = TestBed.inject(TransactionPrefillService);
+      prefill.set({
+        kind: 'EXPENSE',
+        recurrenceType: 'INSTALLMENT',
+        amount: '900.00',
+        installments: 3,
+        accountId: 2,
+        categoryId: 1,
+        purchaseDate: '2026-11-10',
+        description: 'Cadeira',
+      });
+
+      const fixture = TestBed.createComponent(TransactionsPage);
+      fixture.detectChanges();
+      ctx.http.expectOne((r) => r.url === `${API}/transactions`).flush(page([]));
+      ctx.http.match((r) => r.url === `${API}/accounts`).forEach((r) => r.flush(ACCOUNTS));
+      ctx.http.match((r) => r.url === `${API}/categories`).forEach((r) => r.flush(CATEGORIES));
+      ctx.http.match((r) => r.url === `${API}/tags`).forEach((r) => r.flush([]));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      ctx.http
+        .match((r) => r.url === `${API}/budgets`)
+        .forEach((r) =>
+          r.flush({ month: '2026-11', totalBudgeted: '0.00', totalSpent: '0.00', totalRemaining: '0.00', usagePercent: 0, status: 'OK', items: [] }),
+        );
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('gef-group-form')).not.toBeNull();
+      expect(prefill.take()).toBeNull();
     });
   });
 });

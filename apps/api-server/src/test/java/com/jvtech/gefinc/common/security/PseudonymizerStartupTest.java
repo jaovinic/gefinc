@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.StandardEnvironment;
 
 /**
  * O segredo do HMAC é obrigatório: sem ele, curto ou igual ao do JWT a aplicação não sobe (falha
@@ -28,8 +29,16 @@ class PseudonymizerStartupTest {
     }
   }
 
+  /** Sem as variáveis de ambiente de quem roda o teste (um {@code .env} carregado, por exemplo). */
   private final ApplicationContextRunner runner =
-      new ApplicationContextRunner().withUserConfiguration(Config.class);
+      new ApplicationContextRunner()
+          .withUserConfiguration(Config.class)
+          .withInitializer(
+              context ->
+                  context
+                      .getEnvironment()
+                      .getPropertySources()
+                      .remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME));
 
   @Test
   void sobeComSegredoValidoDistintoDoJwt() {
@@ -73,8 +82,7 @@ class PseudonymizerStartupTest {
 
   @Test
   void oApplicationYmlNaoTemValorPadraoParaOSegredo() {
-    new ApplicationContextRunner()
-        .withUserConfiguration(Config.class)
+    runner
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withPropertyValues("JWT_SECRET=" + JWT)
         .run(context -> assertThat(context).hasFailed());
@@ -82,8 +90,7 @@ class PseudonymizerStartupTest {
 
   @Test
   void oApplicationYmlLeOSegredoDaVariavelDeAmbiente() {
-    new ApplicationContextRunner()
-        .withUserConfiguration(Config.class)
+    runner
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withPropertyValues("JWT_SECRET=" + JWT, "PSEUDONYM_SECRET=" + VALID)
         .run(context -> assertThat(context).hasNotFailed());

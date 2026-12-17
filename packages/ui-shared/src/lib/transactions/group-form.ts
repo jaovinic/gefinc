@@ -11,6 +11,7 @@ import { AmountModeSwitch } from './amount-mode-switch';
 import { MoneyInput } from '../money-input/money-input';
 import { NumberInput } from '../number-input/number-input';
 import { Select, type SelectOption } from '../select/select';
+import { SplitEditor, type SplitDraftRow, createDefaultSplitRows, validateSplitRows } from './split-editor';
 import { TagPicker } from '../tags/tag-picker';
 import { incomeDateHint } from './income-hint';
 import { KindSwitch } from './kind-switch';
@@ -50,7 +51,7 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
 @Component({
   selector: 'gef-group-form',
   host: { class: 'block' },
-  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select, TagPicker],
+  imports: [AccountPicker, AmountModeSwitch, BudgetHint, CreditLimitHint, DateField, KindSwitch, ReactiveFormsModule, MoneyInput, NumberInput, Select, SplitEditor, TagPicker],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()" class="space-y-4 gef-card gef-form-card" novalidate>
       <h2 class="text-title-md font-semibold">Novo lançamento</h2>
@@ -121,24 +122,26 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
             [purchaseTotal]="creditLimitPurchaseTotal()"
           />
         </div>
-        <div>
-          <gef-select
-            label="Categoria"
-            formControlName="categoryId"
-            [options]="categoryOptions()"
-            [invalid]="form.controls.categoryId.touched && form.controls.categoryId.value === 0"
-            [describedBy]="form.controls.categoryId.touched && form.controls.categoryId.value === 0 ? categoryErrorId : ''"
-          />
-          @if (form.controls.categoryId.touched && form.controls.categoryId.value === 0) {
-            <p [id]="categoryErrorId" class="gef-field-error">Escolha a categoria.</p>
-          }
-          <gef-budget-hint
-            [kind]="kind()"
-            [categoryId]="categoryId()"
-            [month]="budgetMonth()"
-            [pendingAmount]="budgetPendingAmount()"
-          />
-        </div>
+        @if (!splitEnabled()) {
+          <div>
+            <gef-select
+              label="Categoria"
+              formControlName="categoryId"
+              [options]="categoryOptions()"
+              [invalid]="form.controls.categoryId.touched && form.controls.categoryId.value === 0"
+              [describedBy]="form.controls.categoryId.touched && form.controls.categoryId.value === 0 ? categoryErrorId : ''"
+            />
+            @if (form.controls.categoryId.touched && form.controls.categoryId.value === 0) {
+              <p [id]="categoryErrorId" class="gef-field-error">Escolha a categoria.</p>
+            }
+            <gef-budget-hint
+              [kind]="kind()"
+              [categoryId]="categoryId()"
+              [month]="budgetMonth()"
+              [pendingAmount]="budgetPendingAmount()"
+            />
+          </div>
+        }
         @if (recurrence() === 'INSTALLMENT') {
           <div>
             <label class="gef-label" for="totalInstallments">Quantidade de parcelas</label>
@@ -189,6 +192,31 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
           }
         }
       </div>
+      @if (recurrence() !== 'FIXED') {
+        <div class="space-y-3">
+          <label class="gef-switch-row">
+            <input
+              id="splitEnabled"
+              type="checkbox"
+              role="switch"
+              class="gef-switch"
+              data-testid="split-toggle"
+              [checked]="splitEnabled()"
+              (change)="onSplitToggle($event)"
+            />
+            <span>Dividir entre categorias</span>
+          </label>
+          @if (splitEnabled()) {
+            <gef-split-editor
+              [totalAmount]="splitTargetAmount()"
+              [categories]="kindCategories()"
+              [value]="splitRows()"
+              [serverError]="splitError() ?? serverErrors()['splits'] ?? null"
+              (valueChange)="onSplitRowsChange($event)"
+            />
+          }
+        </div>
+      }
       @if (canPayNow()) {
         <div>
           <label class="gef-switch-row">
@@ -277,6 +305,9 @@ export class GroupForm implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly serverErrors = signal<Record<string, string>>({});
   protected readonly busy = signal(false);
+  protected readonly splitEnabled = signal(false);
+  protected readonly splitRows = signal<SplitDraftRow[]>([]);
+  protected readonly splitError = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     recurrenceType: ['VARIABLE' as RecurrenceType],
@@ -426,9 +457,13 @@ export class GroupForm implements OnInit {
     const times = this.occurrencesInBudgetMonth();
     return amount && times > 1 && isValidMoney(amount) ? multiplyMoney(amount, times) : amount;
   });
+  protected readonly kindCategories = computed(() => this.reference.categories().filter((c) => c.type === this.kind()));
+  protected readonly splitTargetAmount = computed(() =>
+    this.recurrence() === 'INSTALLMENT' ? this.installmentTotal() : this.amount(),
+  );
   protected readonly categoryOptions = computed<SelectOption[]>(() => [
     { value: 0, label: 'Selecione…' },
-    ...this.reference.categories().filter((c) => c.type === this.kind()).map((c) => ({ value: c.id, label: c.name })),
+    ...this.kindCategories().map((c) => ({ value: c.id, label: c.name })),
   ]);
   protected readonly dueDatePreview = computed(() => {
     const account = this.selectedAccount();
@@ -507,6 +542,12 @@ export class GroupForm implements OnInit {
           notes: initial.notes ?? '',
           tagIds: initial.tagIds ?? [],
         });
+        if (initial.splits && initial.splits.length >= 2 && initial.recurrenceType !== 'FIXED') {
+          this.splitEnabled.set(true);
+          this.splitRows.set(
+            initial.splits.map((s) => ({ categoryId: s.categoryId, amount: s.amount, note: s.note ?? '' })),
+          );
+        }
         this.reconcile(kind);
       });
     });
@@ -525,6 +566,10 @@ export class GroupForm implements OnInit {
     this.form.controls.kind.valueChanges.subscribe((v) => {
       this.kind.set(v);
       this.form.controls.categoryId.setValue(0);
+      if (this.splitEnabled()) {
+        this.splitRows.update((rows) => rows.map((r) => ({ ...r, categoryId: 0 })));
+        this.splitError.set(null);
+      }
       if (v === 'INCOME') {
         this.form.controls.firstDueDate.setValue(this.form.controls.purchaseDate.value);
       }
@@ -544,6 +589,10 @@ export class GroupForm implements OnInit {
         installments.enable();
       } else {
         installments.disable();
+      }
+      if (v === 'FIXED' && this.splitEnabled()) {
+        this.splitEnabled.set(false);
+        this.splitError.set(null);
       }
     });
     this.form.controls.recurrenceFrequency.valueChanges.subscribe((v) => this.frequency.set(v));
@@ -568,6 +617,20 @@ export class GroupForm implements OnInit {
 
   protected onPayNow(event: Event): void {
     this.payNow.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected onSplitToggle(event: Event): void {
+    const enabled = (event.target as HTMLInputElement).checked;
+    this.splitEnabled.set(enabled);
+    this.splitError.set(null);
+    if (enabled && this.splitRows().length < 2) {
+      this.splitRows.set(createDefaultSplitRows(this.categoryId(), this.splitTargetAmount()));
+    }
+  }
+
+  protected onSplitRowsChange(rows: SplitDraftRow[]): void {
+    this.splitRows.set(rows);
+    this.splitError.set(null);
   }
 
   /** Habilita o vencimento enquanto ele aparece; oculto, desabilita (some o erro velho) e o envio usa `getRawValue`. */
@@ -625,7 +688,20 @@ export class GroupForm implements OnInit {
     const card = this.selectedAccount()?.type === 'CREDIT_CARD';
     const installment = value.recurrenceType === 'INSTALLMENT';
     const totalAmount = installment ? this.installmentTotal() : value.totalAmount;
-    if (this.form.invalid || Number(value.accountId) === 0 || Number(value.categoryId) === 0 || !totalAmount || this.amountError()) {
+    const isSplit = this.splitEnabled() && value.recurrenceType !== 'FIXED';
+    let resolvedCategoryId = Number(value.categoryId);
+    let splitsPayload: TransactionGroupInput['splits'];
+    if (isSplit) {
+      const check = validateSplitRows(this.splitRows(), totalAmount);
+      if (!check.valid) {
+        this.splitError.set(check.error);
+        this.form.markAllAsTouched();
+        return;
+      }
+      resolvedCategoryId = check.primaryCategoryId;
+      splitsPayload = check.inputs;
+    }
+    if (this.form.invalid || Number(value.accountId) === 0 || (!isSplit && resolvedCategoryId === 0) || !totalAmount || this.amountError()) {
       this.form.markAllAsTouched();
       return;
     }
@@ -638,12 +714,13 @@ export class GroupForm implements OnInit {
       totalAmount,
       ...(installment ? { totalInstallments: Number(value.totalInstallments) } : {}),
       accountId: Number(value.accountId),
-      categoryId: Number(value.categoryId),
+      categoryId: resolvedCategoryId,
       purchaseDate: value.purchaseDate,
       ...(card ? {} : { firstDueDate: income ? value.purchaseDate : value.firstDueDate }),
       ...(this.canPayNow() && this.payNow() ? { payNow: true } : {}),
       ...(notes ? { notes } : {}),
       ...(tagIds.length > 0 ? { tagIds } : {}),
+      ...(splitsPayload ? { splits: splitsPayload } : {}),
     };
     this.error.set(null);
     this.serverErrors.set({});

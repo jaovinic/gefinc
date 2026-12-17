@@ -13,6 +13,20 @@ import com.jvtech.gefinc.admin.user.UserPolicyDtos.EmailChangeConfirmRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.EmailChangeRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.ForcePasswordResetRequest;
 import com.jvtech.gefinc.admin.user.UserPolicyDtos.PendingEmailChangeView;
+import com.jvtech.gefinc.alert.AlertDtos.AlertPreferenceInput;
+import com.jvtech.gefinc.alert.AlertDtos.AlertPreferenceView;
+import com.jvtech.gefinc.alert.AlertDtos.FinancialAlertListView;
+import com.jvtech.gefinc.alert.AlertDtos.FinancialAlertView;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.BudgetImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.BudgetMonthImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.CardLimitImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.CashflowImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.CashflowMonthImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.IncomeCommitmentImpact;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.PurchaseSimulationInput;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.PurchaseSimulationResult;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.SimulatedInstallment;
+import com.jvtech.gefinc.simulation.PurchaseSimulationDtos.SimulationAlert;
 import java.io.IOException;
 import java.io.Reader;
 import java.lang.reflect.RecordComponent;
@@ -135,6 +149,28 @@ class OpenApiSchemaParityTest {
     assertRecordMatchesSchema("PendingEmailChange", PendingEmailChangeView.class);
     assertRecordMatchesSchema("EmailChangeRequest", EmailChangeRequest.class);
     assertRecordMatchesSchema("EmailChangeConfirmRequest", EmailChangeConfirmRequest.class);
+  }
+
+  @Test
+  void asSchemasDeSimulacaoTemAsMesmasPropriedadesDosRecordsDaApi() throws IOException {
+    assertRecordMatchesSchema("PurchaseSimulationInput", PurchaseSimulationInput.class);
+    assertRecordMatchesSchema("SimulationAlert", SimulationAlert.class);
+    assertRecordMatchesSchema("SimulatedInstallment", SimulatedInstallment.class);
+    assertRecordMatchesSchema("CardLimitImpact", CardLimitImpact.class);
+    assertRecordMatchesSchema("BudgetMonthImpact", BudgetMonthImpact.class);
+    assertRecordMatchesSchema("BudgetImpact", BudgetImpact.class);
+    assertRecordMatchesSchema("CashflowMonthImpact", CashflowMonthImpact.class);
+    assertRecordMatchesSchema("CashflowImpact", CashflowImpact.class);
+    assertRecordMatchesSchema("IncomeCommitmentImpact", IncomeCommitmentImpact.class);
+    assertRecordMatchesSchema("PurchaseSimulationResult", PurchaseSimulationResult.class);
+  }
+
+  @Test
+  void asSchemasDeAlertasTemAsMesmasPropriedadesDosRecordsDaApi() throws IOException {
+    assertRecordMatchesSchema("FinancialAlert", FinancialAlertView.class);
+    assertRecordMatchesSchema("FinancialAlertList", FinancialAlertListView.class);
+    assertRecordMatchesSchema("AlertPreference", AlertPreferenceView.class);
+    assertRecordMatchesSchema("AlertPreferenceInput", AlertPreferenceInput.class);
   }
 
   @Test

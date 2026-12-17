@@ -13,13 +13,14 @@ import { Sheet } from '../layout/sheet';
 import { MoneyInput } from '../money-input/money-input';
 import { MonthPicker } from '../month-picker/month-picker';
 import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
+import { SplitBadge } from '../transactions/split-badge';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefinc/utils';
 
 /** Faturas de cartão: itens, pagamento parcial ou total, desfazer e projeção dos próximos meses (FR-027, FR-034 a FR-039). */
 @Component({
   selector: 'gef-invoices-page',
-  imports: [AccountBadge, AccountPicker, ConfirmDialog, CreditLimitBar, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet],
+  imports: [AccountBadge, AccountPicker, ConfirmDialog, CreditLimitBar, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet, SplitBadge],
   template: `
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
@@ -153,6 +154,9 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
                       · {{ installmentLabel(item) }}
                     }
                   </p>
+                  @if (item.splits && item.splits.length > 0) {
+                    <gef-split-badge [splits]="item.splits" />
+                  }
                 </div>
                 <div class="shrink-0 text-right">
                   <p class="financial-value font-bold">{{ money(item.amount) }}</p>
@@ -177,7 +181,12 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
                 @for (item of inv.items; track item.id) {
                   <tr class="border-t border-gefinc-border">
                     <td class="px-4 py-3">{{ br(item.dueDate) }}</td>
-                    <td class="px-4 py-3 font-medium">{{ item.description }}</td>
+                    <td class="px-4 py-3 font-medium">
+                      <p>{{ item.description }}</p>
+                      @if (item.splits && item.splits.length > 0) {
+                        <gef-split-badge [splits]="item.splits" />
+                      }
+                    </td>
                     <td class="px-4 py-3 text-gefinc-muted">{{ installmentLabel(item) }}</td>
                     <td class="financial-value px-4 py-3 text-right">{{ money(item.amount) }}</td>
                     <td class="px-4 py-3">

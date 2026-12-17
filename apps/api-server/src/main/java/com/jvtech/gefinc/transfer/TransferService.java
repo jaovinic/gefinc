@@ -132,6 +132,34 @@ public class TransferService {
         result.getTotalElements());
   }
 
+  /**
+   * Todas as transferências do período (limites inclusivos; {@code null} não limita), da mais
+   * recente para a mais antiga. Acima de {@code maxRows} a exportação é recusada.
+   */
+  @Transactional(readOnly = true)
+  public List<TransferResponse> export(
+      long userId, LocalDate from, LocalDate to, Long accountId, int maxRows) {
+    LocalDate first = from == null || from.isBefore(MIN_DATE) ? MIN_DATE : from;
+    LocalDate last = to == null || to.isAfter(MAX_DATE) ? MAX_DATE : to;
+    requireExportable(transfers.countBetween(userId, first, last, accountId), maxRows);
+    List<AccountTransfer> rows =
+        transfers
+            .search(userId, first, last, accountId, PageRequest.of(0, maxRows + 1))
+            .getContent();
+    // Outra requisição pode ter incluído linhas entre a contagem e a leitura.
+    requireExportable(rows.size(), maxRows);
+    LocalDate today = LocalDate.now(clock);
+    return rows.stream().map(t -> respond(t, today)).toList();
+  }
+
+  private static void requireExportable(long total, int maxRows) {
+    if (total > maxRows) {
+      throw new ApiException(
+          ErrorCode.BAD_REQUEST,
+          "A exportação passa de " + maxRows + " transferências. Refine o período.");
+    }
+  }
+
   private AccountTransfer load(long userId, long id) {
     return transfers
         .findByIdAndUserId(id, userId)

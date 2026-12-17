@@ -1,9 +1,8 @@
 import { inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
-import { InvitationAccept, authGuard } from '@gefinc/ui-shared';
+import { authGuard } from '@gefinc/ui-shared';
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './auth/auth-pages';
 import { HomePage } from './home/home.page';
-import { MorePage } from './more/more.page';
 import { MobileShell } from './shell/mobile-shell';
 
 /**
@@ -14,7 +13,7 @@ import { MobileShell } from './shell/mobile-shell';
 export const appRoutes: Route[] = [
   { path: 'login', component: LoginPage },
   { path: 'register', component: RegisterPage },
-  { path: 'invitations/:token', component: InvitationAccept },
+  { path: 'invitations/:token', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.InvitationAccept) },
   { path: 'convite/:token', redirectTo: 'invitations/:token' },
   { path: 'forgot-password', component: ForgotPasswordPage },
   { path: 'reset-password', component: ResetPasswordPage },
@@ -29,7 +28,7 @@ export const appRoutes: Route[] = [
     canActivate: [authGuard],
     children: [
       { path: '', component: HomePage, pathMatch: 'full' },
-      { path: 'mais', component: MorePage },
+      { path: 'mais', loadComponent: () => import('./more/more.page').then((m) => m.MorePage) },
       { path: 'lancamentos', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.TransactionsPage) },
       { path: 'faturas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.InvoicesPage) },
       { path: 'fluxo-de-caixa', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.CashflowPage) },
@@ -41,6 +40,8 @@ export const appRoutes: Route[] = [
       { path: 'categorias', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.CategoriesPage) },
       { path: 'orcamentos', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.BudgetsPage) },
       { path: 'metas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.GoalsPage) },
+      { path: 'simulador', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PurchaseSimulatorPage) },
+      { path: 'alertas', loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.AlertsPage) },
       // As demais telas (lançamentos, faturas, contas, categorias, fluxo de caixa e minha conta)
       // entram aqui, como rotas filhas, nas histórias seguintes.
     ],

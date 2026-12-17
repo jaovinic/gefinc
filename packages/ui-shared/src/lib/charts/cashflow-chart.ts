@@ -32,6 +32,9 @@ export interface CashflowChartPoint {
 })
 export class CashflowChart implements OnDestroy {
   readonly points = input.required<CashflowChartPoint[]>();
+  readonly comparisonPoints = input<CashflowChartPoint[] | null>(null);
+  readonly baselineLabel = input('Saldo projetado');
+  readonly comparisonLabel = input('Com a compra');
   readonly ariaLabel = input('Evolução do saldo projetado');
   readonly compact = input(false);
 
@@ -41,50 +44,97 @@ export class CashflowChart implements OnDestroy {
 
   protected readonly summary = computed(() => {
     const pts = this.points();
+    const cmp = this.comparisonPoints();
     if (pts.length === 0) {
       return this.ariaLabel();
     }
     const min = pts.reduce((a, b) => (b.value < a.value ? b : a), pts[0]);
     const last = pts[pts.length - 1];
-    return `${this.ariaLabel()}: menor saldo ${formatBRL(min.value.toFixed(2))} em ${min.label}; saldo final ${formatBRL(last.value.toFixed(2))}`;
+    const base = `${this.ariaLabel()}: menor saldo ${formatBRL(min.value.toFixed(2))} em ${min.label}; saldo final ${formatBRL(last.value.toFixed(2))}`;
+    if (cmp && cmp.length > 0) {
+      const cmpMin = cmp.reduce((a, b) => (b.value < a.value ? b : a), cmp[0]);
+      const cmpLast = cmp[cmp.length - 1];
+      return `${base}. ${this.comparisonLabel()}: menor saldo ${formatBRL(cmpMin.value.toFixed(2))} em ${cmpMin.label}; saldo final ${formatBRL(cmpLast.value.toFixed(2))}`;
+    }
+    return base;
   });
 
   constructor() {
     effect(() => {
       const pts = this.points();
+      const cmp = this.comparisonPoints();
+      const baseLabel = this.baselineLabel();
+      const cmpLabel = this.comparisonLabel();
       this.theme.resolved(); // relê os tokens de cor ao trocar o tema claro/escuro
       const primary = this.token('--color-gefinc-primary', '#10b981');
       const danger = this.token('--color-gefinc-danger', '#ef4444');
+      const warning = this.token('--color-gefinc-warning', '#f59e0b');
       const muted = this.token('--color-gefinc-muted', '#94a3b8');
       const border = this.token('--color-gefinc-border', '#334155');
       const values = pts.map((p) => p.value);
       const labels = pts.map((p) => p.label);
+      const hasComparison = !!cmp && cmp.length > 0;
 
-      const data = {
-        labels,
-        datasets: [
-          {
-            label: 'Saldo projetado',
-            data: values,
-            borderColor: primary,
-            borderWidth: 2,
-            tension: 0.25,
-            fill: {
-              target: 'origin',
-              above: this.withAlpha(primary, 0.16),
-              below: this.withAlpha(danger, 0.22),
+      const datasets = hasComparison
+        ? [
+            {
+              label: baseLabel,
+              data: values,
+              borderColor: muted,
+              borderWidth: 2,
+              borderDash: [6, 4],
+              tension: 0.25,
+              fill: false as const,
+              pointRadius: pts.length > 16 ? 2 : 3,
+              pointHoverRadius: 5,
+              pointBackgroundColor: muted,
+              pointBorderColor: muted,
             },
-            pointRadius: values.map((v) => (v < 0 ? 4 : pts.length > 16 ? 2 : 3)),
-            pointHoverRadius: 5,
-            pointBackgroundColor: values.map((v) => (v < 0 ? danger : primary)),
-            pointBorderColor: values.map((v) => (v < 0 ? danger : primary)),
-            segment: {
-              borderColor: (ctx: { p0: { parsed: { y: number | null } }; p1: { parsed: { y: number | null } } }) =>
-                (ctx.p0.parsed.y ?? 0) < 0 || (ctx.p1.parsed.y ?? 0) < 0 ? danger : primary,
+            {
+              label: cmpLabel,
+              data: cmp.map((p) => p.value),
+              borderColor: primary,
+              borderWidth: 2.5,
+              tension: 0.25,
+              fill: {
+                target: 'origin' as const,
+                above: this.withAlpha(primary, 0.14),
+                below: this.withAlpha(danger, 0.24),
+              },
+              pointRadius: cmp.map((p) => (p.value < 0 ? 4 : cmp.length > 16 ? 2 : 3)),
+              pointHoverRadius: 5,
+              pointBackgroundColor: cmp.map((p) => (p.value < 0 ? danger : warning)),
+              pointBorderColor: cmp.map((p) => (p.value < 0 ? danger : warning)),
+              segment: {
+                borderColor: (ctx: { p0: { parsed: { y: number | null } }; p1: { parsed: { y: number | null } } }) =>
+                  (ctx.p0.parsed.y ?? 0) < 0 || (ctx.p1.parsed.y ?? 0) < 0 ? danger : primary,
+              },
             },
-          },
-        ],
-      };
+          ]
+        : [
+            {
+              label: baseLabel,
+              data: values,
+              borderColor: primary,
+              borderWidth: 2,
+              tension: 0.25,
+              fill: {
+                target: 'origin' as const,
+                above: this.withAlpha(primary, 0.16),
+                below: this.withAlpha(danger, 0.22),
+              },
+              pointRadius: values.map((v) => (v < 0 ? 4 : pts.length > 16 ? 2 : 3)),
+              pointHoverRadius: 5,
+              pointBackgroundColor: values.map((v) => (v < 0 ? danger : primary)),
+              pointBorderColor: values.map((v) => (v < 0 ? danger : primary)),
+              segment: {
+                borderColor: (ctx: { p0: { parsed: { y: number | null } }; p1: { parsed: { y: number | null } } }) =>
+                  (ctx.p0.parsed.y ?? 0) < 0 || (ctx.p1.parsed.y ?? 0) < 0 ? danger : primary,
+              },
+            },
+          ];
+
+      const data = { labels, datasets };
 
       const options = {
         responsive: true,
@@ -94,8 +144,8 @@ export class CashflowChart implements OnDestroy {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (ctx: { parsed: { y: number | null } }) =>
-                `Saldo projetado: ${formatBRL((ctx.parsed.y ?? 0).toFixed(2))}`,
+              label: (ctx: { dataset?: { label?: string }; parsed: { y: number | null } }) =>
+                `${ctx.dataset?.label ?? baseLabel}: ${formatBRL((ctx.parsed.y ?? 0).toFixed(2))}`,
             },
           },
         },

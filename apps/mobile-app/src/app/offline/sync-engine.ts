@@ -153,13 +153,18 @@ export class SyncEngine {
   /**
    * A resposta traz a `version` nova do registro: as edições seguintes dele a herdam só se for a que guardam +1
    * (ver `followsVersion`); com salto (alteração em outro aparelho), não são reescritas e o servidor as recusa.
-   * As ocorrências de um grupo não entram: editar o grupo não muda a `version` delas no servidor (atualização em
-   * lote), então o valor que a fila guarda já é o certo, e qualquer diferença seria alteração de outro aparelho.
+   * Editar o grupo também soma 1 na `version` das ocorrências que mudam de categoria: as que vêm na resposta
+   * passam pela mesma regra, e as que não mudaram ficam como estão.
    */
   private async passVersions(op: PendingOp, response: unknown): Promise<void> {
-    const body = response as { version?: unknown } | null;
+    const body = response as { version?: unknown; transactions?: { id: number; version: number }[] } | null;
     if (op.entity && body && typeof body === 'object' && typeof body.version === 'number') {
       await this.queue.rewriteVersion(op.entity, body.version);
+    }
+    if (op.kind === 'EDIT_GROUP') {
+      for (const item of body?.transactions ?? []) {
+        await this.queue.rewriteVersion({ type: 'TRANSACTION', id: item.id }, item.version);
+      }
     }
   }
 

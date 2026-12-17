@@ -25,4 +25,7 @@ export * from './due-summary.api';
 export * from './balances.api';
 export * from './transfers.api';
 export * from './system.api';
+export * from './simulations.api';
+export * from './alerts.api';
+export * from './alerts-store.service';
 export * from './skipped-contribution-alert';

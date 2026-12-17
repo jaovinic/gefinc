@@ -319,6 +319,22 @@ describe('applyPending (lista de lançamentos com as operações ainda não envi
       expect(result.totalElements).toBe(2);
     });
 
+    it('editar o grupo troca a categoria dos itens, menos a dos divididos entre categorias', () => {
+      const splits = [
+        { id: 1, categoryId: 10, amount: '60.00' },
+        { id: 2, categoryId: 11, amount: '30.50' },
+      ];
+      const page = pageOf(item({ id: 5, splits }), item({ id: 6 }));
+
+      const result = applyPending(page, [editGroup(50, { description: 'Energia', categoryId: 11 })], ctx, { month: '2026-11' });
+
+      const divided = result.content.find((t) => t.id === 5) as Transaction;
+      const single = result.content.find((t) => t.id === 6) as Transaction;
+      expect(divided).toMatchObject({ description: 'Energia', categoryId: 10, splits });
+      expect(single).toMatchObject({ description: 'Energia', categoryId: 11 });
+      expect(isPendingChange(divided)).toBe(true);
+    });
+
     it('editar só o valor mantém o vencimento; só o vencimento mantém o valor', () => {
       const page = pageOf(item({ id: 5 }));
 
@@ -623,5 +639,67 @@ describe('applyPending - dar baixa hoje na criação (payNow)', () => {
     expect(matched.content).toHaveLength(1);
     expect(matched.content[0].notes).toBe('Voo ida e volta');
     expect(matched.content[0].tags?.map((t) => t.id)).toEqual([7, 8]);
+  });
+
+  it('preserva splits em CREATE_GROUP (inclusive rateio parcelado), aplica em EDIT_TX e filtra por categoria de fatia', () => {
+    const createdInstallment = create({
+      ...base,
+      description: 'Compra Split',
+      recurrenceType: 'INSTALLMENT',
+      totalAmount: '100.00',
+      totalInstallments: 3,
+      firstDueDate: '2026-11-10',
+      splits: [
+        { categoryId: 10, amount: '60.00', note: 'Mercado' },
+        { categoryId: 11, amount: '40.00' },
+      ],
+    });
+    // Filtra pela categoria secundária 11 no mês da 1ª parcela (2026-11)
+    const nov = applyPending(empty(), [createdInstallment], ctx, { month: '2026-11', categoryId: 11 });
+    expect(nov.content).toHaveLength(1);
+    expect(nov.content[0].amount).toBe('33.34');
+    expect(nov.content[0].splits?.map((s) => [s.categoryId, s.amount])).toEqual([
+      [10, '20.01'],
+      [11, '13.33'],
+    ]);
+
+    // EDIT_TX atualizando splits e filtrando pela categoria secundária 11
+    const page = pageOf(item({ id: 5, categoryId: 10, amount: '100.00' }));
+    const edited = applyPending(
+      page,
+      [
+        editTx(5, {
+          splits: [
+            { categoryId: 10, amount: '40.00' },
+            { categoryId: 11, amount: '60.00', note: 'Limpeza' },
+          ],
+        }),
+      ],
+      ctx,
+      { categoryId: 10 },
+    );
+    expect(edited.content).toHaveLength(1);
+    expect(edited.content[0].categoryId).toBe(11);
+    expect(edited.content[0].splits).toHaveLength(2);
+
+    // EDIT_TX removendo splits com lista vazia
+    const cleared = applyPending(
+      pageOf(
+        item({
+          id: 5,
+          categoryId: 11,
+          amount: '100.00',
+          splits: [
+            { id: 1, categoryId: 10, amount: '40.00' },
+            { id: 2, categoryId: 11, amount: '60.00' },
+          ],
+        }),
+      ),
+      [editTx(5, { splits: [], categoryId: 10 })],
+      ctx,
+      { categoryId: 10 },
+    );
+    expect(cleared.content).toHaveLength(1);
+    expect(cleared.content[0].splits).toBeUndefined();
   });
 });

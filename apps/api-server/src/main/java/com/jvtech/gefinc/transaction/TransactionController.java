@@ -46,7 +46,7 @@ public class TransactionController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "50") int size) {
     var filter =
-        new TransactionSearch.Filter(
+        new TransactionFilter(
             month,
             accountId,
             categoryId,

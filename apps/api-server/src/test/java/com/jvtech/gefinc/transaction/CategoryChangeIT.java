@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import static com.jvtech.gefinc.support.ContractAssertions.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,10 +16,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Troca de categoria de lançamentos. Relógio: 2026-11-10; horizonte dos fixos: 2027-10. */
@@ -313,7 +317,302 @@ class CategoryChangeIT extends IntegrationTestBase {
     assertThat(byCategory.get(0).get("categoryId").asLong()).isEqualTo(leisure);
   }
 
+  // ---- lançamentos divididos entre categorias ----
+
+  @Test
+  void loteEmParceladoMistoPreservaADivisaoEContaAsQueFicaramDeFora() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(4, food);
+    divide(txId(group, 3), food, "60.00", health, "40.00");
+    List<String> slices = splitsOf(txId(group, 3));
+
+    change(group, Map.of("fromMonth", "2026-11", "categoryId", leisure))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.skippedSplitCount").value(1))
+        .andExpect(jsonPath("$.categoryId").value(food));
+
+    assertThat(categoriesOf(group)).containsExactly(leisure, leisure, food, leisure);
+    assertThat(splitsOf(txId(group, 3))).isEqualTo(slices);
+    assertPrincipalCategory(group);
+
+    JsonNode listed = api.get(ana, "/transactions?categoryId=" + leisure);
+    assertThat(listed.get("content"))
+        .extracting(item -> item.get("id").asLong())
+        .containsExactlyInAnyOrder(txId(group, 1), txId(group, 2), txId(group, 4));
+    JsonNode byCategory = api.get(ana, "/dashboard?month=2027-01").get("byCategory");
+    assertThat(byCategory)
+        .extracting(item -> item.get("categoryId").asLong())
+        .containsExactlyInAnyOrder(food, health);
+  }
+
+  @Test
+  void loteSobreTodasDivididasNaoMudaNadaEMantemACategoriaDoGrupo() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 1), food, "120.00", health, "80.00");
+    divide(txId(group, 2), food, "120.00", health, "80.00");
+
+    change(group, Map.of("fromMonth", "2026-11", "categoryId", leisure))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.skippedSplitCount").value(2));
+
+    assertThat(categoriesOf(group)).containsOnly(food);
+    assertThat(groupCategory(group)).isEqualTo(food);
+    assertPrincipalCategory(group);
+  }
+
+  @Test
+  void loteNaoLevaOGrupoParaUmaCategoriaQueNenhumaParcelaTem() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 1), health, "120.00", food, "80.00");
+    divide(txId(group, 2), health, "120.00", food, "80.00");
+    // Grupo numa categoria que nenhuma parcela tem como principal.
+    jdbc.update("UPDATE transaction_groups SET category_id = ? WHERE id = ?", food, group);
+
+    change(group, Map.of("fromMonth", "2026-11", "categoryId", leisure))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skippedSplitCount").value(2));
+
+    assertThat(groupCategory(group)).isEqualTo(food);
+  }
+
+  @Test
+  void divididaPagaOuJaNaCategoriaPedidaNaoEntraNaContagem() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(4, food);
+    divide(txId(group, 1), food, "60.00", health, "40.00");
+    pay(txId(group, 1));
+    divide(txId(group, 2), leisure, "60.00", health, "40.00");
+    divide(txId(group, 3), food, "60.00", health, "40.00");
+
+    change(group, Map.of("fromMonth", "2026-11", "categoryId", leisure))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skippedSplitCount").value(1));
+
+    assertThat(categoriesOf(group)).containsExactly(food, leisure, food, leisure);
+    assertPrincipalCategory(group);
+  }
+
+  @Test
+  void semDivididasAContagemNaoVemNaResposta() throws Exception {
+    long group = installments(3, food);
+
+    change(group, Map.of("fromMonth", "2026-11", "categoryId", leisure))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skippedSplitCount").doesNotExist());
+    put(group, "Sofá", food)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skippedSplitCount").doesNotExist());
+
+    assertThat(categoriesOf(group)).containsOnly(food);
+    assertThat(groupCategory(group)).isEqualTo(food);
+  }
+
+  @Test
+  void edicaoDoGrupoPreservaADivididaEAPagaEContaAsQueFicaramDeFora() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(4, food);
+    pay(txId(group, 1));
+    divide(txId(group, 2), food, "60.00", health, "40.00");
+    List<String> slices = splitsOf(txId(group, 2));
+
+    put(group, "Sofá novo", leisure)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.skippedSplitCount").value(1))
+        .andExpect(jsonPath("$.categoryId").value(leisure));
+
+    assertThat(categoriesOf(group)).containsExactly(food, food, leisure, leisure);
+    assertThat(splitsOf(txId(group, 2))).isEqualTo(slices);
+    assertPrincipalCategory(group);
+  }
+
+  @Test
+  void edicaoDoGrupoSoNaDescricaoNaoMudaACategoriaDeDividida() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 2), health, "120.00", food, "80.00");
+
+    put(group, "Sofá novo", food)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skippedSplitCount").value(1))
+        .andExpect(jsonPath("$.description").value("Sofá novo"));
+
+    assertThat(categoriesOf(group)).containsExactly(food, health);
+    assertPrincipalCategory(group);
+  }
+
+  @Test
+  void edicaoDoGrupoComTodasAsPendentesDivididasMantemACategoriaDele() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 1), food, "120.00", health, "80.00");
+    divide(txId(group, 2), food, "120.00", health, "80.00");
+
+    put(group, "Sofá novo", leisure)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.skippedSplitCount").value(2))
+        .andExpect(jsonPath("$.categoryId").value(food))
+        .andExpect(jsonPath("$.description").value("Sofá novo"));
+
+    assertThat(categoriesOf(group)).containsOnly(food);
+    assertPrincipalCategory(group);
+  }
+
+  @Test
+  void edicaoDoGrupoSoIncrementaAVersaoDasOcorrenciasQueMudamDeCategoria() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(4, food);
+    pay(txId(group, 1));
+    divide(txId(group, 2), food, "60.00", health, "40.00");
+    patch(txId(group, 3), Map.of("categoryId", leisure, "version", 0)).andExpect(status().isOk());
+    List<Long> before = versionsOf(group);
+
+    put(group, "Sofá novo", leisure).andExpect(status().isOk());
+
+    // Só a pendente que trocou de categoria: a paga, a dividida e a que já estava nela não mudam.
+    assertThat(versionsOf(group))
+        .containsExactly(before.get(0), before.get(1), before.get(2), before.get(3) + 1);
+
+    List<Long> after = versionsOf(group);
+    put(group, "Só a descrição", leisure).andExpect(status().isOk());
+    assertThat(versionsOf(group)).isEqualTo(after);
+  }
+
+  @Test
+  void patchSoComCategoriaEmDivididaResponde422SemGravarNada() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    long first = txId(group, 1);
+    divide(first, food, "120.00", health, "80.00");
+    long version = versionOf(first);
+    List<String> slices = splitsOf(first);
+
+    patch(first, Map.of("categoryId", leisure, "description", "Outra", "version", version))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(matchesContract())
+        .andExpect(
+            jsonPath("$.errors[?(@.field=='categoryId')].message")
+                .value(
+                    "Este lançamento está dividido entre categorias; ajuste ou remova a divisão."));
+
+    assertThat(categoriesOf(group)).containsOnly(food);
+    assertThat(versionOf(first)).isEqualTo(version);
+    assertThat(splitsOf(first)).isEqualTo(slices);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT description FROM transaction_groups WHERE id = ?", String.class, group))
+        .isEqualTo("Sofá");
+
+    // A categoria atual repetida não é troca.
+    patch(first, Map.of("categoryId", food, "version", version)).andExpect(status().isOk());
+    // Remover a divisão escolhendo a categoria continua valendo.
+    patch(first, Map.of("splits", List.of(), "categoryId", leisure, "version", versionOf(first)))
+        .andExpect(status().isOk());
+    assertThat(categoriesOf(group)).containsExactly(leisure, food);
+    assertThat(splitsOf(first)).isEmpty();
+  }
+
+  @Test
+  void outroUsuarioNaoEditaNemAlteraEmLoteOGrupoDividido() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 1), food, "120.00", health, "80.00");
+    TestUser bob = new TestUsers(mockMvc, objectMapper).registerAndLogin("bob@example.com");
+    long bobCategory = api.category(bob, "Lazer");
+
+    api.call(
+            bob,
+            HttpMethod.PUT,
+            "/transaction-groups/" + group,
+            Map.of("description", "Meu", "categoryId", bobCategory, "version", 0))
+        .andExpect(status().isNotFound());
+    api.call(
+            bob,
+            HttpMethod.POST,
+            "/transaction-groups/" + group + "/amount-changes",
+            Map.of("fromMonth", "2026-11", "categoryId", bobCategory))
+        .andExpect(status().isNotFound());
+
+    assertThat(categoriesOf(group)).containsOnly(food);
+    assertThat(groupCategory(group)).isEqualTo(food);
+  }
+
+  @Test
+  void repeticaoComAMesmaChaveDevolveAMesmaContagem() throws Exception {
+    long health = newCategory("Farmácia");
+    long group = installments(2, food);
+    divide(txId(group, 2), food, "120.00", health, "80.00");
+    String key = UUID.randomUUID().toString();
+    String body =
+        objectMapper.writeValueAsString(Map.of("fromMonth", "2026-11", "categoryId", leisure));
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mockMvc
+          .perform(
+              post("/transaction-groups/" + group + "/amount-changes")
+                  .header(HttpHeaders.AUTHORIZATION, ana.bearer())
+                  .header("Idempotency-Key", key)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.skippedSplitCount").value(1));
+    }
+
+    assertThat(categoriesOf(group)).containsExactly(leisure, food);
+  }
+
   // ---- apoio ----
+
+  private ResultActions put(long group, String description, long category) throws Exception {
+    long version =
+        jdbc.queryForObject(
+            "SELECT version FROM transaction_groups WHERE id = ?", Long.class, group);
+    return api.call(
+        ana,
+        HttpMethod.PUT,
+        "/transaction-groups/" + group,
+        Map.of("description", description, "categoryId", category, "version", version));
+  }
+
+  private void divide(long id, long first, String firstAmount, long second, String secondAmount)
+      throws Exception {
+    patch(
+            id,
+            Map.of(
+                "splits",
+                List.of(
+                    Map.of("categoryId", first, "amount", firstAmount),
+                    Map.of("categoryId", second, "amount", secondAmount)),
+                "version",
+                versionOf(id)))
+        .andExpect(status().isOk());
+  }
+
+  private List<String> splitsOf(long id) {
+    return jdbc.queryForList(
+        "SELECT category_id || ':' || amount FROM transaction_splits WHERE transaction_id = ?"
+            + " ORDER BY position",
+        String.class,
+        id);
+  }
+
+  /** Em lançamento dividido, a categoria é a da fatia de maior valor (no empate, a primeira). */
+  private void assertPrincipalCategory(long group) {
+    assertThat(
+            jdbc.queryForList(
+                "SELECT t.id FROM transactions t WHERE t.group_id = ? AND t.category_id <>"
+                    + " (SELECT s.category_id FROM transaction_splits s"
+                    + " WHERE s.transaction_id = t.id AND s.user_id = t.user_id"
+                    + " ORDER BY s.amount DESC, s.position, s.id LIMIT 1)",
+                Long.class,
+                group))
+        .isEmpty();
+  }
 
   private long fixed(String frequency, long category) throws Exception {
     Map<String, Object> body =
@@ -379,6 +678,13 @@ class CategoryChangeIT extends IntegrationTestBase {
 
   private long versionOf(long id) {
     return jdbc.queryForObject("SELECT version FROM transactions WHERE id = ?", Long.class, id);
+  }
+
+  private List<Long> versionsOf(long group) {
+    return jdbc.queryForList(
+        "SELECT version FROM transactions WHERE group_id = ? ORDER BY installment_number",
+        Long.class,
+        group);
   }
 
   private List<Long> categoriesOf(long group) {

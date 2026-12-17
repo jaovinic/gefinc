@@ -2,6 +2,7 @@ package com.jvtech.gefinc.transaction;
 
 import com.jvtech.gefinc.account.Account;
 import com.jvtech.gefinc.account.AccountRepository;
+import com.jvtech.gefinc.alert.FinancialDataChangedEvent;
 import com.jvtech.gefinc.category.Category;
 import com.jvtech.gefinc.category.CategoryRepository;
 import com.jvtech.gefinc.category.CategoryType;
@@ -10,6 +11,7 @@ import com.jvtech.gefinc.common.error.ErrorCode;
 import com.jvtech.gefinc.invoice.InvoiceBalanceGuard;
 import com.jvtech.gefinc.tag.TagService;
 import com.jvtech.gefinc.transaction.TransactionDtos.AmountChange;
+import com.jvtech.gefinc.transaction.TransactionDtos.AnticipateRequest;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupImpact;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupInput;
 import com.jvtech.gefinc.transaction.TransactionDtos.GroupUpdate;
@@ -18,12 +20,18 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +59,8 @@ public class TransactionGroupService {
   private final InvoiceBalanceGuard guard;
   private final IncomeSettlement incomeSettlement;
   private final TagService tagService;
+  private final TransactionSplitService splitService;
+  private final ApplicationEventPublisher events;
 
   public TransactionGroupService(
       TransactionGroupRepository groups,
@@ -62,7 +72,37 @@ public class TransactionGroupService {
       InvoiceBalanceGuard guard,
       IncomeSettlement incomeSettlement,
       TagService tagService,
+      TransactionSplitService splitService,
       PlatformTransactionManager transactionManager) {
+    this(
+        groups,
+        transactions,
+        accounts,
+        categories,
+        categorySwap,
+        clock,
+        guard,
+        incomeSettlement,
+        tagService,
+        splitService,
+        transactionManager,
+        event -> {});
+  }
+
+  @Autowired
+  public TransactionGroupService(
+      TransactionGroupRepository groups,
+      TransactionRepository transactions,
+      AccountRepository accounts,
+      CategoryRepository categories,
+      CategorySwap categorySwap,
+      Clock clock,
+      InvoiceBalanceGuard guard,
+      IncomeSettlement incomeSettlement,
+      TagService tagService,
+      TransactionSplitService splitService,
+      PlatformTransactionManager transactionManager,
+      ApplicationEventPublisher events) {
     this.transaction = new TransactionTemplate(transactionManager);
     this.groups = groups;
     this.transactions = transactions;
@@ -73,24 +113,51 @@ public class TransactionGroupService {
     this.guard = guard;
     this.incomeSettlement = incomeSettlement;
     this.tagService = tagService;
+    this.splitService = splitService;
+    this.events = events;
   }
 
-  /** Grupo com as suas ocorrências. */
-  public record GroupView(TransactionGroup group, List<Transaction> transactions) {}
+  /**
+   * Grupo com as suas ocorrências. {@code skippedSplits} conta os lançamentos divididos que uma
+   * troca de categoria em lote deixou de fora.
+   */
+  public record GroupView(
+      TransactionGroup group, List<Transaction> transactions, int skippedSplits) {
+    public GroupView(TransactionGroup group, List<Transaction> transactions) {
+      this(group, transactions, 0);
+    }
+  }
 
   @Transactional
   public GroupView create(long userId, GroupInput input) {
     Account account = activeAccount(userId, input.accountId());
-    Category category =
-        categories
-            .findByIdAndUserId(input.categoryId(), userId)
-            .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
-    if (category.getType() == CategoryType.INCOME && !account.holdsBalance()) {
-      String message =
-          account.isCreditCard()
-              ? "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito."
-              : "Receitas só podem entrar em conta bancária ou dinheiro, não em crediário.";
-      throw ApiException.validation("Há campos inválidos.").withFieldError("accountId", message);
+    boolean hasSplits = input.splits() != null;
+    TransactionSplitService.ValidatedSplits validatedSplits = null;
+    CategoryType categoryType;
+    long effectiveCategoryId;
+    if (hasSplits) {
+      if (input.recurrenceType() == RecurrenceType.FIXED) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("splits", "Lançamentos fixos não suportam divisão entre categorias.");
+      }
+      validatedSplits =
+          splitService.validate(userId, account, input.splits(), input.totalAmount(), null);
+      categoryType = validatedSplits.type();
+      effectiveCategoryId = validatedSplits.primaryCategoryId();
+    } else {
+      Category category =
+          categories
+              .findByIdAndUserId(input.categoryId(), userId)
+              .orElseThrow(() -> ApiException.notFound("Categoria não encontrada."));
+      if (category.getType() == CategoryType.INCOME && !account.holdsBalance()) {
+        String message =
+            account.isCreditCard()
+                ? "Receitas só podem entrar em conta bancária ou dinheiro, não em cartão de crédito."
+                : "Receitas só podem entrar em conta bancária ou dinheiro, não em crediário.";
+        throw ApiException.validation("Há campos inválidos.").withFieldError("accountId", message);
+      }
+      categoryType = category.getType();
+      effectiveCategoryId = category.getId();
     }
     int installments = input.totalInstallments() == null ? 1 : input.totalInstallments();
     if (input.recurrenceType() != RecurrenceType.INSTALLMENT && installments != 1) {
@@ -107,13 +174,31 @@ public class TransactionGroupService {
     }
     boolean payNow = Boolean.TRUE.equals(input.payNow());
     if (payNow) {
-      assertCanPayNow(account, category, input, installments);
+      assertCanPayNow(account, categoryType, input, installments);
     }
+    GroupInput normalized =
+        effectiveCategoryId == input.categoryId()
+            ? input
+            : new GroupInput(
+                input.description(),
+                input.recurrenceType(),
+                input.totalAmount(),
+                input.totalInstallments(),
+                input.accountId(),
+                effectiveCategoryId,
+                input.purchaseDate(),
+                input.firstDueDate(),
+                input.payNow(),
+                input.recurrenceFrequency(),
+                input.notes(),
+                input.tagIds(),
+                input.splits());
     GroupView created =
-        switch (input.recurrenceType()) {
-          case VARIABLE -> createVariable(userId, account, input);
-          case FIXED -> createFixed(userId, account, input);
-          case INSTALLMENT -> createInstallments(userId, account, input, installments);
+        switch (normalized.recurrenceType()) {
+          case VARIABLE -> createVariable(userId, account, normalized, validatedSplits);
+          case FIXED -> createFixed(userId, account, normalized);
+          case INSTALLMENT ->
+              createInstallments(userId, account, normalized, installments, validatedSplits);
         };
     if (payNow) {
       // Mesma operação de TransactionService.pay, na mesma transação da criação.
@@ -124,6 +209,7 @@ public class TransactionGroupService {
     // Receita com vencimento até hoje já entra na conta; a liquidação limpa o contexto de
     // persistência, então o grupo é lido de novo.
     incomeSettlement.settleDue(userId);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return view(userId, created.group().getId());
   }
 
@@ -132,13 +218,13 @@ public class TransactionGroupService {
    * com vencimento até hoje; cartão passa pela fatura e crediário exige escolher a conta pagadora.
    */
   private void assertCanPayNow(
-      Account account, Category category, GroupInput input, int installments) {
+      Account account, CategoryType categoryType, GroupInput input, int installments) {
     String message;
     if (account.isCreditCard()) {
       message = "Compras no cartão são pagas pela fatura.";
     } else if (!account.holdsBalance()) {
       message = "Lançamentos de crediário devem ser baixados escolhendo a conta pagadora.";
-    } else if (category.getType() != CategoryType.EXPENSE) {
+    } else if (categoryType != CategoryType.EXPENSE) {
       message = "Somente despesas podem ser pagas na criação.";
     } else if (input.recurrenceType() == RecurrenceType.FIXED
         || (input.recurrenceType() == RecurrenceType.INSTALLMENT && installments > 1)) {
@@ -151,7 +237,11 @@ public class TransactionGroupService {
     throw ApiException.validation("Há campos inválidos.").withFieldError("payNow", message);
   }
 
-  private GroupView createVariable(long userId, Account account, GroupInput input) {
+  private GroupView createVariable(
+      long userId,
+      Account account,
+      GroupInput input,
+      TransactionSplitService.ValidatedSplits validatedSplits) {
     LocalDate due = firstDueDate(account, input);
     TransactionGroup group = saveGroup(userId, input, 1, due);
     Transaction tx =
@@ -164,6 +254,9 @@ public class TransactionGroupService {
                 1,
                 input.totalAmount(),
                 due));
+    if (validatedSplits != null) {
+      splitService.replaceForTransaction(userId, tx.getId(), validatedSplits.slices());
+    }
     return new GroupView(group, List.of(tx));
   }
 
@@ -190,7 +283,11 @@ public class TransactionGroupService {
   }
 
   private GroupView createInstallments(
-      long userId, Account account, GroupInput input, int installments) {
+      long userId,
+      Account account,
+      GroupInput input,
+      int installments,
+      TransactionSplitService.ValidatedSplits validatedSplits) {
     if (input.totalInstallments() == null) {
       throw ApiException.validation("Há campos inválidos.")
           .withFieldError("totalInstallments", "Informe a quantidade de parcelas.");
@@ -210,8 +307,9 @@ public class TransactionGroupService {
               input.payNow(),
               input.recurrenceFrequency(),
               input.notes(),
-              input.tagIds());
-      return createVariable(userId, account, single);
+              input.tagIds(),
+              input.splits());
+      return createVariable(userId, account, single, validatedSplits);
     }
     if (input.totalAmount().movePointRight(2).longValueExact() < installments) {
       throw ApiException.validation("Há campos inválidos.")
@@ -246,6 +344,11 @@ public class TransactionGroupService {
                   installment.dueDate())));
     }
     transactions.flush();
+    if (validatedSplits != null) {
+      splitService.createForInstallments(userId, created, validatedSplits.slices());
+      transactions.saveAll(created);
+      transactions.flush();
+    }
     return new GroupView(group, created);
   }
 
@@ -357,8 +460,22 @@ public class TransactionGroupService {
           "O lançamento foi alterado em outro lugar. Recarregue e tente de novo.");
     }
     Category target = categorySwap.require(userId, group.getCategoryId(), input.categoryId());
+    // Lidos antes da troca em lote, que limpa o contexto de persistência.
+    List<Transaction> pending =
+        transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId).stream()
+            .filter(tx -> !tx.isPaid())
+            .toList();
+    Set<Long> divided = dividedIds(userId, pending);
+    int skipped = skippedSplits(pending, divided, target.getId());
+    // Se nenhuma pendente vai mudar, o grupo não assume uma categoria que elas não têm.
+    boolean keepsGroupCategory =
+        group.getRecurrenceType() != RecurrenceType.FIXED
+            && skipped > 0
+            && divided.size() == pending.size();
     group.setDescription(input.description().strip());
-    group.setCategoryId(target.getId());
+    if (!keepsGroupCategory) {
+      group.setCategoryId(target.getId());
+    }
     if (input.notes() != null) {
       group.setNotes(TagService.normalizeNotes(input.notes()));
     }
@@ -367,7 +484,27 @@ public class TransactionGroupService {
       tagService.syncGroupTags(userId, groupId, input.tagIds());
     }
     transactions.reassignPendingOfGroup(groupId, userId, target.getId());
-    return get(userId, groupId);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
+    return withSkipped(get(userId, groupId), skipped);
+  }
+
+  private Set<Long> dividedIds(long userId, List<Transaction> candidates) {
+    return splitService
+        .splitsByTransactionIds(userId, candidates.stream().map(Transaction::getId).toList())
+        .keySet();
+  }
+
+  /** Divididos que mantêm uma categoria diferente da pedida. */
+  private static int skippedSplits(
+      List<Transaction> candidates, Set<Long> divided, long categoryId) {
+    return (int)
+        candidates.stream()
+            .filter(tx -> divided.contains(tx.getId()) && tx.getCategoryId() != categoryId)
+            .count();
+  }
+
+  private static GroupView withSkipped(GroupView view, int skipped) {
+    return new GroupView(view.group(), view.transactions(), skipped);
   }
 
   /**
@@ -405,10 +542,16 @@ public class TransactionGroupService {
       changed.forEach(tx -> tx.setAmount(amount));
       group.setTotalAmount(amount);
     }
+    int skipped = 0;
     if (categoryId != null) {
-      changed.forEach(tx -> tx.setCategoryId(categoryId));
+      Set<Long> divided = dividedIds(userId, changed);
+      skipped = skippedSplits(changed, divided, categoryId);
+      changed.stream()
+          .filter(tx -> !divided.contains(tx.getId()))
+          .forEach(tx -> tx.setCategoryId(categoryId));
       if (group.getRecurrenceType() == RecurrenceType.FIXED
-          || all.stream().noneMatch(tx -> tx.getCategoryId() == group.getCategoryId())) {
+          || (all.stream().noneMatch(tx -> tx.getCategoryId() == group.getCategoryId())
+              && all.stream().anyMatch(tx -> tx.getCategoryId() == categoryId))) {
         group.setCategoryId(categoryId);
       }
     }
@@ -420,7 +563,8 @@ public class TransactionGroupService {
           group.getAccountId(),
           changed.stream().map(Transaction::getReferenceMonth).distinct().toList());
     }
-    return get(userId, groupId);
+    events.publishEvent(new FinancialDataChangedEvent(userId));
+    return withSkipped(get(userId, groupId), skipped);
   }
 
   /**
@@ -471,7 +615,161 @@ public class TransactionGroupService {
     if (card) {
       guard.assertNotOverpaid(userId, group.getAccountId(), removedMonths);
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
     return get(userId, groupId);
+  }
+
+  /**
+   * Antecipa parcelas futuras pendentes de uma compra parcelada em cartão de crédito ou crediário,
+   * com aplicação opcional de desconto proporcional e recálculo do total do grupo.
+   */
+  @Transactional
+  public GroupView anticipate(long userId, long groupId, AnticipateRequest request) {
+    incomeSettlement.settleDue(userId);
+    long accountId = groups.findAccountId(groupId, userId).orElseThrow(this::groupNotFound);
+    // Trava a conta antes do grupo (ordem única de travas).
+    Account account =
+        accounts
+            .findForUpdate(accountId, userId)
+            .orElseThrow(() -> ApiException.notFound("Conta não encontrada."));
+    TransactionGroup group = groups.findForUpdate(groupId, userId).orElseThrow(this::groupNotFound);
+
+    if (group.getRecurrenceType() != RecurrenceType.INSTALLMENT) {
+      throw ApiException.validation("Somente compras parceladas podem ter parcelas antecipadas.");
+    }
+    if (!account.isCreditCard() && !account.isStoreCredit()) {
+      throw ApiException.validation(
+          "A antecipação de parcelas está disponível apenas para cartão de crédito e crediário.");
+    }
+
+    LocalDate targetDueDate;
+    LocalDate targetRefMonth = null;
+    if (account.isCreditCard()) {
+      if (request.targetReferenceMonth() == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("targetReferenceMonth", "Informe o mês da fatura de destino.");
+      }
+      if (request.targetDueDate() != null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "targetDueDate",
+                "Para cartão de crédito, informe apenas o mês da fatura de destino.");
+      }
+      YearMonth targetMonth = request.targetReferenceMonth();
+      targetRefMonth = targetMonth.atDay(1);
+      targetDueDate = targetMonth.atDay(Math.min(account.getDueDay(), targetMonth.lengthOfMonth()));
+      if (transactions.invoiceItemCount(userId, account.getId(), targetRefMonth) > 0
+          && guard.amounts(userId, account.getId(), targetRefMonth).remaining().signum() <= 0) {
+        throw new ApiException(
+            ErrorCode.CONFLICT,
+            "A fatura de destino já está quitada. Escolha outra fatura ou desfaça o pagamento antes.");
+      }
+    } else {
+      if (request.targetDueDate() == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError("targetDueDate", "Informe a data de vencimento de destino.");
+      }
+      if (request.targetReferenceMonth() != null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "targetReferenceMonth",
+                "Para crediário, informe apenas a data de vencimento de destino.");
+      }
+      targetDueDate = request.targetDueDate();
+    }
+
+    List<Long> ids = request.transactionIds();
+    if (new HashSet<>(ids).size() != ids.size()) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("transactionIds", "Há parcelas repetidas na seleção.");
+    }
+
+    List<Transaction> all =
+        transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId);
+    Map<Long, Transaction> byId = new HashMap<>(all.size());
+    for (Transaction tx : all) {
+      byId.put(tx.getId(), tx);
+    }
+
+    List<Transaction> selected = new ArrayList<>(ids.size());
+    for (Long id : ids) {
+      Transaction tx = byId.get(id);
+      if (tx == null) {
+        throw ApiException.validation("Há campos inválidos.")
+            .withFieldError(
+                "transactionIds", "Uma ou mais parcelas não pertencem a este lançamento.");
+      }
+      selected.add(tx);
+    }
+    selected.sort(Comparator.comparingInt(Transaction::getInstallmentNumber));
+
+    for (Transaction tx : selected) {
+      if (tx.isPaid() || tx.getSettledByPaymentId() != null) {
+        throw new ApiException(
+            ErrorCode.CONFLICT, "Apenas parcelas pendentes podem ser antecipadas.");
+      }
+      if (account.isCreditCard()) {
+        if (!targetRefMonth.isBefore(tx.getReferenceMonth())) {
+          throw ApiException.validation("Há campos inválidos.")
+              .withFieldError(
+                  "targetReferenceMonth",
+                  "A fatura de destino deve ser anterior às parcelas selecionadas.");
+        }
+      } else {
+        if (!targetDueDate.isBefore(tx.getDueDate())) {
+          throw ApiException.validation("Há campos inválidos.")
+              .withFieldError(
+                  "targetDueDate",
+                  "A data de destino deve ser anterior ao vencimento das parcelas selecionadas.");
+        }
+      }
+    }
+
+    BigDecimal discount =
+        request.discountAmount() == null ? BigDecimal.ZERO : request.discountAmount();
+    if (discount.signum() < 0) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError("discountAmount", "O desconto não pode ser negativo.");
+    }
+    List<BigDecimal> originalAmounts = selected.stream().map(Transaction::getAmount).toList();
+    BigDecimal originalSum = originalAmounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal maxDiscount = originalSum.subtract(BigDecimal.valueOf(selected.size(), 2));
+    if (discount.compareTo(maxDiscount) > 0) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "discountAmount",
+              "O desconto ultrapassa o limite permitido (mínimo de R$ 0,01 por parcela).");
+    }
+
+    List<LocalDate> sourceMonths =
+        selected.stream().map(Transaction::getReferenceMonth).distinct().toList();
+    List<BigDecimal> newAmounts =
+        InstallmentAnticipationCalculator.applyDiscount(originalAmounts, discount);
+
+    for (int i = 0; i < selected.size(); i++) {
+      Transaction tx = selected.get(i);
+      tx.releaseMonthSlot();
+      tx.reschedule(targetDueDate);
+      tx.setAmount(newAmounts.get(i));
+      if (discount.signum() > 0) {
+        splitService.rescaleForTransaction(userId, tx);
+      }
+    }
+
+    BigDecimal newGroupTotal =
+        all.stream().map(Transaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    group.setTotalAmount(newGroupTotal);
+
+    groups.saveAndFlush(group);
+    transactions.saveAll(selected);
+    transactions.flush();
+
+    if (account.isCreditCard()) {
+      guard.assertNotOverpaid(userId, account.getId(), sourceMonths);
+    }
+
+    events.publishEvent(new FinancialDataChangedEvent(userId));
+    return view(userId, groupId);
   }
 
   @Transactional
@@ -510,6 +808,7 @@ public class TransactionGroupService {
       transactions.deleteAllOfGroup(groupId, userId);
       groups.delete(group);
       groups.flush();
+      events.publishEvent(new FinancialDataChangedEvent(userId));
       return;
     }
     List<LocalDate> removedMonths =
@@ -532,6 +831,7 @@ public class TransactionGroupService {
       group.closeGeneration();
       groups.saveAndFlush(group);
     }
+    events.publishEvent(new FinancialDataChangedEvent(userId));
   }
 
   /**
