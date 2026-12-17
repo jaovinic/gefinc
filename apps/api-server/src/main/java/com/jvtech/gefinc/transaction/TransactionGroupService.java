@@ -117,8 +117,16 @@ public class TransactionGroupService {
     this.events = events;
   }
 
-  /** Grupo com as suas ocorrências. */
-  public record GroupView(TransactionGroup group, List<Transaction> transactions) {}
+  /**
+   * Grupo com as suas ocorrências. {@code skippedSplits} conta os lançamentos divididos que uma
+   * troca de categoria em lote deixou de fora.
+   */
+  public record GroupView(
+      TransactionGroup group, List<Transaction> transactions, int skippedSplits) {
+    public GroupView(TransactionGroup group, List<Transaction> transactions) {
+      this(group, transactions, 0);
+    }
+  }
 
   @Transactional
   public GroupView create(long userId, GroupInput input) {
@@ -452,8 +460,22 @@ public class TransactionGroupService {
           "O lançamento foi alterado em outro lugar. Recarregue e tente de novo.");
     }
     Category target = categorySwap.require(userId, group.getCategoryId(), input.categoryId());
+    // Lidos antes da troca em lote, que limpa o contexto de persistência.
+    List<Transaction> pending =
+        transactions.findByGroupIdAndUserIdOrderByInstallmentNumber(groupId, userId).stream()
+            .filter(tx -> !tx.isPaid())
+            .toList();
+    Set<Long> divided = dividedIds(userId, pending);
+    int skipped = skippedSplits(pending, divided, target.getId());
+    // Se nenhuma pendente vai mudar, o grupo não assume uma categoria que elas não têm.
+    boolean keepsGroupCategory =
+        group.getRecurrenceType() != RecurrenceType.FIXED
+            && skipped > 0
+            && divided.size() == pending.size();
     group.setDescription(input.description().strip());
-    group.setCategoryId(target.getId());
+    if (!keepsGroupCategory) {
+      group.setCategoryId(target.getId());
+    }
     if (input.notes() != null) {
       group.setNotes(TagService.normalizeNotes(input.notes()));
     }
@@ -463,7 +485,26 @@ public class TransactionGroupService {
     }
     transactions.reassignPendingOfGroup(groupId, userId, target.getId());
     events.publishEvent(new FinancialDataChangedEvent(userId));
-    return get(userId, groupId);
+    return withSkipped(get(userId, groupId), skipped);
+  }
+
+  private Set<Long> dividedIds(long userId, List<Transaction> candidates) {
+    return splitService
+        .splitsByTransactionIds(userId, candidates.stream().map(Transaction::getId).toList())
+        .keySet();
+  }
+
+  /** Divididos que mantêm uma categoria diferente da pedida. */
+  private static int skippedSplits(
+      List<Transaction> candidates, Set<Long> divided, long categoryId) {
+    return (int)
+        candidates.stream()
+            .filter(tx -> divided.contains(tx.getId()) && tx.getCategoryId() != categoryId)
+            .count();
+  }
+
+  private static GroupView withSkipped(GroupView view, int skipped) {
+    return new GroupView(view.group(), view.transactions(), skipped);
   }
 
   /**
@@ -501,10 +542,16 @@ public class TransactionGroupService {
       changed.forEach(tx -> tx.setAmount(amount));
       group.setTotalAmount(amount);
     }
+    int skipped = 0;
     if (categoryId != null) {
-      changed.forEach(tx -> tx.setCategoryId(categoryId));
+      Set<Long> divided = dividedIds(userId, changed);
+      skipped = skippedSplits(changed, divided, categoryId);
+      changed.stream()
+          .filter(tx -> !divided.contains(tx.getId()))
+          .forEach(tx -> tx.setCategoryId(categoryId));
       if (group.getRecurrenceType() == RecurrenceType.FIXED
-          || all.stream().noneMatch(tx -> tx.getCategoryId() == group.getCategoryId())) {
+          || (all.stream().noneMatch(tx -> tx.getCategoryId() == group.getCategoryId())
+              && all.stream().anyMatch(tx -> tx.getCategoryId() == categoryId))) {
         group.setCategoryId(categoryId);
       }
     }
@@ -517,7 +564,7 @@ public class TransactionGroupService {
           changed.stream().map(Transaction::getReferenceMonth).distinct().toList());
     }
     events.publishEvent(new FinancialDataChangedEvent(userId));
-    return get(userId, groupId);
+    return withSkipped(get(userId, groupId), skipped);
   }
 
   /**

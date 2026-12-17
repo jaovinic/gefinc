@@ -58,6 +58,13 @@ type Confirming =
 const PAGE_SIZE = TRANSACTIONS_PAGE_SIZE;
 const SEARCH_DEBOUNCE_MS = 300;
 const MAX_DESCRIPTION_LENGTH = 120;
+const SKIPPED_SPLITS_TOAST_MS = 12_000;
+
+function keptSplitsNote(count: number): string {
+  return count === 1
+    ? '1 lançamento dividido manteve a divisão e a categoria atual.'
+    : `${count} lançamentos divididos mantiveram a divisão e a categoria atual.`;
+}
 
 /** Quanto esperar o impacto da exclusão no app móvel antes de seguir sem ele (rede "conectada" que não responde). */
 export const IMPACT_WAIT_MS = 3_000;
@@ -1312,22 +1319,33 @@ export class TransactionsPage implements OnInit {
       this.panel.set(null);
       this.load();
     };
-    const done = (): void => {
+    const done = (skipped: number): void => {
       finish();
-      this.notices.toast('Lançamento atualizado.');
+      if (skipped > 0) {
+        this.notices.toast(`Lançamento atualizado. ${keptSplitsNote(skipped)}`, {
+          tone: 'warning',
+          durationMs: SKIPPED_SPLITS_TOAST_MS,
+        });
+      } else {
+        this.notices.toast('Lançamento atualizado.');
+      }
     };
     this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber, categoryId).subscribe({
       next: (group) => {
+        const skipped = group.skippedSplitCount ?? 0;
         if (Object.keys(rest).length === 0) {
-          done();
+          done(skipped);
           return;
         }
         const version = group.transactions.find((t) => t.id === tx.id)?.version ?? tx.version;
         this.api.patch(tx.id, { ...rest, version }).subscribe({
-          next: done,
+          next: () => done(skipped),
           error: (e: unknown) => {
             finish();
-            this.message.set(`${applied} desta ocorrência em diante, mas as demais alterações não foram salvas: ${messageFor(toProblem(e))}`);
+            // Com divididos de fora, pode ser que nenhuma categoria tenha mudado: não afirmar que mudou.
+            const outcome = skipped > 0 ? 'A troca de categoria foi aplicada' : applied;
+            const note = skipped > 0 ? ` ${keptSplitsNote(skipped)}` : '';
+            this.message.set(`${outcome} desta ocorrência em diante, mas as demais alterações não foram salvas: ${messageFor(toProblem(e))}${note}`);
           },
         });
       },

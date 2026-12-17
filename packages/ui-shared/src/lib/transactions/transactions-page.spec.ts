@@ -849,6 +849,52 @@ describe('TransactionsPage', () => {
         expect(alert).toContain('Já existe uma ocorrência neste mês.');
       });
 
+      it.each([
+        [1, 'Lançamento atualizado. 1 lançamento dividido manteve a divisão e a categoria atual.'],
+        [3, 'Lançamento atualizado. 3 lançamentos divididos mantiveram a divisão e a categoria atual.'],
+      ])('avisa quantos lançamentos divididos ficaram de fora da troca (%i)', async (skippedSplitCount, message) => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }], skippedSplitCount });
+        listRequest(http).flush(page([installment]));
+
+        expect(TestBed.inject(NoticeService).toasts()).toEqual([expect.objectContaining({ message, tone: 'warning', durationMs: 12_000 })]);
+      });
+
+      it('sem lançamentos divididos de fora, o aviso é o de sempre', async () => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }] });
+        listRequest(http).flush(page([installment]));
+
+        const toasts = TestBed.inject(NoticeService).toasts();
+        expect(toasts.map((t) => t.message)).toEqual(['Lançamento atualizado.']);
+        expect(toasts[0].tone).toBeUndefined();
+      });
+
+      it('se o restante é recusado, o erro também diz quantos divididos ficaram de fora', async () => {
+        const { http, el, fixture } = await openEdit(installment);
+        chooseCategory(el, fixture, 'Lazer');
+        chooseNext(el, fixture);
+        fillDate(el, '#editDue', '2026-12-20');
+        fixture.detectChanges();
+        clickButton(el, 'Salvar');
+        http.expectOne(changeUrl).flush({ transactions: [{ ...installment, version: 3 }], skippedSplitCount: 2 });
+        http.expectOne(patchUrl).flush({ code: 'CONFLICT', detail: 'Já existe uma ocorrência neste mês.' }, { status: 409, statusText: 'Conflict' });
+        listRequest(http).flush(page([installment]));
+        fixture.detectChanges();
+
+        const alert = el.querySelector('[role="alert"]')?.textContent;
+        expect(alert).toContain('A troca de categoria foi aplicada');
+        expect(alert).not.toContain('A categoria foi atualizada');
+        expect(alert).toContain('Já existe uma ocorrência neste mês.');
+        expect(alert).toContain('2 lançamentos divididos mantiveram a divisão e a categoria atual.');
+      });
+
       it('no parcelado o valor vale só para a parcela e a categoria pode seguir para as próximas', async () => {
         const { http, el, fixture } = await openEdit(installment);
         changeValue(el, fixture);

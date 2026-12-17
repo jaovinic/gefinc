@@ -319,6 +319,22 @@ describe('applyPending (lista de lançamentos com as operações ainda não envi
       expect(result.totalElements).toBe(2);
     });
 
+    it('editar o grupo troca a categoria dos itens, menos a dos divididos entre categorias', () => {
+      const splits = [
+        { id: 1, categoryId: 10, amount: '60.00' },
+        { id: 2, categoryId: 11, amount: '30.50' },
+      ];
+      const page = pageOf(item({ id: 5, splits }), item({ id: 6 }));
+
+      const result = applyPending(page, [editGroup(50, { description: 'Energia', categoryId: 11 })], ctx, { month: '2026-11' });
+
+      const divided = result.content.find((t) => t.id === 5) as Transaction;
+      const single = result.content.find((t) => t.id === 6) as Transaction;
+      expect(divided).toMatchObject({ description: 'Energia', categoryId: 10, splits });
+      expect(single).toMatchObject({ description: 'Energia', categoryId: 11 });
+      expect(isPendingChange(divided)).toBe(true);
+    });
+
     it('editar só o valor mantém o vencimento; só o vencimento mantém o valor', () => {
       const page = pageOf(item({ id: 5 }));
 

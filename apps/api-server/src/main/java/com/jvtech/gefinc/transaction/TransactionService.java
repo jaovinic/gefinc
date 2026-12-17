@@ -230,6 +230,13 @@ public class TransactionService {
         categoryChanged || settingSplits
             ? groups.findForUpdate(tx.getGroupId(), userId).orElseThrow()
             : group(tx);
+    // Lido depois da trava do grupo, a mesma usada por quem grava a divisão.
+    if (!hasSplits && categoryChanged && splitService.hasSplits(userId, id)) {
+      throw ApiException.validation("Há campos inválidos.")
+          .withFieldError(
+              "categoryId",
+              "Este lançamento está dividido entre categorias; ajuste ou remova a divisão.");
+    }
     if (settingSplits && group.getRecurrenceType() == RecurrenceType.FIXED) {
       throw ApiException.validation("Há campos inválidos.")
           .withFieldError("splits", "Lançamentos fixos não suportam divisão entre categorias.");

@@ -130,7 +130,8 @@ export function applyPending(page: TransactionPage, ops: PendingOp[], ctx: Overl
       const body = op.body as EditBody;
       for (const item of items.filter((t) => t.groupId === op.entity?.id)) {
         item.description = body.description ?? item.description;
-        item.categoryId = body.categoryId ?? item.categoryId;
+        // O servidor não troca a categoria de lançamento dividido.
+        item.categoryId = item.splits?.length ? item.categoryId : (body.categoryId ?? item.categoryId);
         applyGroupNotesAndTags(item, body, ctx);
         mark(item);
       }

@@ -78,6 +78,6 @@ public class TransactionGroupController {
   }
 
   private GroupDetailResponse detail(TransactionGroupService.GroupView view) {
-    return mapper.toDetail(view.group(), view.transactions());
+    return mapper.toDetail(view.group(), view.transactions(), view.skippedSplits());
   }
 }

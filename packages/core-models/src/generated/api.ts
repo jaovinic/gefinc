@@ -3845,7 +3845,13 @@ export interface paths {
                 404: components["responses"]["NotFound"];
             };
         };
-        /** Edita descrição, categoria e conta das ocorrências pendentes (FR-025) */
+        /**
+         * Edita descrição, categoria e conta das ocorrências pendentes (FR-025)
+         * @description Lançamentos divididos entre categorias mantêm a divisão e a categoria (a da fatia
+         *     principal); `skippedSplitCount` informa quantos pendentes ficaram com categoria diferente
+         *     da pedida. Fora do lançamento fixo, se todas as pendentes são divididas e ficam de fora, o
+         *     grupo mantém a categoria atual.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -3992,7 +3998,9 @@ export interface paths {
          * @description Alcança só as ocorrências não pagas, numa única transação. Informe `amount`, `categoryId` ou
          *     os dois (`422` sem nenhum). `amount` só em lançamento fixo; `categoryId` vale em fixo e
          *     parcelado (avulso responde `422`). No fixo, a categoria passa também ao grupo, mesmo sem
-         *     pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior.
+         *     pendentes; no parcelado, só quando nenhuma parcela usa mais a anterior e alguma usa a nova.
+         *     Lançamentos divididos entre categorias mantêm a divisão e a categoria; `skippedSplitCount`
+         *     informa quantos pendentes alcançados ficaram com categoria diferente da pedida.
          */
         post: {
             parameters: {
@@ -4291,6 +4299,8 @@ export interface paths {
          *     `categoryId` vale em qualquer status (não é mudança financeira) e altera só esta ocorrência;
          *     a categoria precisa ser do mesmo tipo (`422` em `categoryId`) e do usuário (`404`). Fora do
          *     lançamento fixo, quando nenhuma ocorrência usa mais a categoria do grupo, ele assume a nova.
+         *     Em lançamento dividido, trocar só o `categoryId` responde `422` em `categoryId`: envie
+         *     `splits` (nova divisão, ou `[]` para removê-la junto com a categoria).
          *     Vencimento que leve ocorrência mensal a um mês já ocupado responde `409`.
          */
         patch: {
@@ -6715,6 +6725,8 @@ export interface components {
             /** Format: int64 */
             version: number;
             transactions: components["schemas"]["Transaction"][];
+            /** @description Lançamentos divididos pendentes, alcançados pela operação, que mantiveram a categoria. Presente só na resposta de `PUT /transaction-groups/{groupId}` e de `amount-changes`, quando maior que zero. */
+            skippedSplitCount?: number;
         };
         GroupImpact: {
             paidCount: number;
