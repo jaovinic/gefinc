@@ -17,24 +17,28 @@ import { Shell } from './layout/shell';
  * Cada história acrescenta as suas rotas, carregadas sob demanda.
  */
 export const appRoutes: Route[] = [
-  { path: 'login', component: Login },
-  { path: 'register', component: Register },
-  { path: 'invitations/:token', component: InvitationAccept },
+  { path: 'login', title: 'Entrar — GEFINC', component: Login },
+  { path: 'register', title: 'Criar conta — GEFINC', component: Register },
+  { path: 'invitations/:token', title: 'Aceitar convite — GEFINC', component: InvitationAccept },
   { path: 'convite/:token', redirectTo: 'invitations/:token' },
   {
     path: 'forgot-password',
+    title: 'Recuperar senha — GEFINC',
     component: ForgotPassword,
   },
   {
     path: 'reset-password',
+    title: 'Redefinir senha — GEFINC',
     component: ResetPassword,
   },
   {
     path: 'privacidade',
+    title: 'Política de Privacidade — GEFINC',
     loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PrivacyNoticePage),
   },
   {
     path: '',
+    title: 'GEFINC',
     component: Shell,
     canActivate: [authGuard],
     children: [

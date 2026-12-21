@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /transactions
+Disallow: /invoices
+Disallow: /cashflow
+Disallow: /categories
+Disallow: /budgets
+Disallow: /goals
+Disallow: /simulator
+Disallow: /alerts
+Disallow: /accounts
+Disallow: /transfers
+Disallow: /settings
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /invitations/
+Disallow: /convite/
+
+Sitemap: https://app.gefinc.tech/sitemap.xml

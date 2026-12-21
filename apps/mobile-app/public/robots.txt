@@ -1,0 +1,25 @@
+User-agent: *
+Allow: /
+Disallow: /novo
+Disallow: /quick-expense
+Disallow: /quick-income
+Disallow: /mais
+Disallow: /lancamentos
+Disallow: /faturas
+Disallow: /fluxo-de-caixa
+Disallow: /minha-conta
+Disallow: /configuracoes
+Disallow: /pendencias
+Disallow: /contas
+Disallow: /transferencias
+Disallow: /categorias
+Disallow: /orcamentos
+Disallow: /metas
+Disallow: /simulador
+Disallow: /alertas
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /invitations/
+Disallow: /convite/
+
+Sitemap: https://m.gefinc.tech/sitemap.xml

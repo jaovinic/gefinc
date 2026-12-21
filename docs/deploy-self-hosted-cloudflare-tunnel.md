@@ -564,7 +564,7 @@ Fazer isso na **Borda da Cloudflare (CDN Edge)** via **Redirect Rules** garante 
    - **Rule name:** `Redirecionar Celular para m.gefinc.tech`
    - Em **When incoming requests match...**, selecione **Custom filter expression** e clique em **Edit expression**:
      ```text
-     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone") and not (http.request.uri.query contains "view=desktop" or http.cookie contains "gefinc_view=desktop")
+     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone") and not (http.request.uri.query contains "view=desktop" or http.cookie contains "gefinc_view=desktop" or http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"})
      ```
    - Em **Then... (URL Redirect)**:
      - **Type:** `Dynamic`
@@ -585,7 +585,7 @@ Quando o usuário toca em "Para computador" no Chrome ou Safari, o navegador nã
    - **Rule name:** `Redirecionar Desktop para app.gefinc.tech`
    - Em **When incoming requests match...**, selecione **Custom filter expression** e clique em **Edit expression**:
      ```text
-     http.host eq "m.gefinc.tech" and not (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone")
+     http.host eq "m.gefinc.tech" and not (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone" or http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"})
      ```
    - Em **Then... (URL Redirect)**:
      - **Type:** `Dynamic`
@@ -937,3 +937,28 @@ curl -I https://gefinc.tech/
 curl -I "https://www.gefinc.tech/?utm_source=test"
 # Deve retornar: HTTP/2 301 e location: https://gefinc.tech/?utm_source=test
 ```
+
+### 13.5. Verificação e Sitemaps no Google Search Console
+
+Os três frontends (`apps/landing`, `apps/web-app` e `apps/mobile-app`) incluem em `public/` o arquivo de verificação HTML (`google3c65df6779d5595f.html`), `robots.txt` e `sitemap.xml` (todos servidos com `Cache-Control: no-cache` em `_headers`).
+
+> [!IMPORTANT]
+> Atualize as duas **Redirect Rules** da Seção 8 na Cloudflare para incluir a exceção `http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"}`. Sem essa exceção, o verificador e o leitor de sitemap do Google (que usa User-Agent desktop ou mobile dependendo do robô) recebem `302` entre `app.gefinc.tech` e `m.gefinc.tech` e falham na verificação/leitura.
+
+Após o deploy dos três projetos no Cloudflare Pages:
+
+```bash
+# Confirmar resposta 200 direta (sem 302) nos arquivos de verificação e sitemap
+curl -I https://gefinc.tech/google3c65df6779d5595f.html
+curl -I https://gefinc.tech/sitemap.xml
+curl -I https://app.gefinc.tech/google3c65df6779d5595f.html
+curl -I https://app.gefinc.tech/sitemap.xml
+curl -I https://m.gefinc.tech/google3c65df6779d5595f.html
+curl -I https://m.gefinc.tech/sitemap.xml
+```
+
+No **Google Search Console**, você pode adicionar as propriedades por prefixo de URL (ou uma única propriedade de **Domínio** `gefinc.tech` via registro TXT no DNS da Cloudflare) e enviar os respectivos sitemaps:
+
+- `https://gefinc.tech/` → `sitemap.xml`
+- `https://app.gefinc.tech/` → `sitemap.xml`
+- `https://m.gefinc.tech/` → `sitemap.xml`
