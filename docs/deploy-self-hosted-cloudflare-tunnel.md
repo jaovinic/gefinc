@@ -671,8 +671,28 @@ O APK fica em `apps/mobile-app/android/app/build/outputs/apk/debug/app-debug.apk
 
 *(Ou utilize o utilitário integrado do Capacitor: `cd apps/mobile-app && npx cap run android`)*.
 
-> [!WARNING]
-> A tarefa `assembleRelease` não tem `signingConfigs` configurado: o APK de release sai sem assinatura e não instala. Para testes, use `assembleDebug`.
+> [!IMPORTANT]
+> **Assinatura de produção (`assembleRelease`) e release automatizada:** o arquivo `apps/mobile-app/android/app/build.gradle` aceita `-PappVersionCode` / `-PappVersionName` e configura automaticamente `signingConfigs.release` quando as 4 variáveis de ambiente `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD` estão definidas (falhando imediatamente em caso de configuração parcial). Sem essas variáveis, `assembleRelease` gera um APK não assinado; para testes locais rápidos sem keystore, use `assembleDebug`.
+>
+> Para publicar automaticamente o APK de produção assinado nas **GitHub Releases** via [`.github/workflows/release-android.yml`](../.github/workflows/release-android.yml), gere uma keystore definitiva fora do repositório e cadastre os 4 segredos no GitHub (*Settings > Secrets and variables > Actions > Repository secrets* ou via `gh secret set`):
+>
+> ```bash
+> keytool -genkeypair -v \
+>   -storetype PKCS12 \
+>   -keystore ~/gefinc-release.keystore \
+>   -alias gefinc-release \
+>   -keyalg RSA \
+>   -keysize 4096 \
+>   -validity 10000 \
+>   -dname "CN=GEFINC, OU=Mobile, O=JVTech, L=Sao Paulo, ST=SP, C=BR"
+>
+> base64 -w 0 ~/gefinc-release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+> gh secret set ANDROID_KEYSTORE_PASSWORD
+> gh secret set ANDROID_KEY_ALIAS --body "gefinc-release"
+> gh secret set ANDROID_KEY_PASSWORD
+> ```
+>
+> Guarde backup seguro e cifrado da keystore e das senhas fora do repositório. O workflow publica exclusivamente `assembleRelease` assinado (sem fallback para `debug`). Quem tiver instalada uma versão antiga (`<= v1.8.1`, assinada em debug) precisará desinstalá-la uma única vez antes de migrar para a versão de produção assinada; depois disso, as atualizações instalam por cima normalmente.
 
 > [!TIP]
 > Ao usar flags do Nx como `--skip-nx-cache`, passe-as **sem** `--` (ex.: `npx nx run mobile-app:sync --skip-nx-cache`); com `--` a flag é repassada ao `cap sync` e o comando falha. Para validar o bundle sincronizado, o comando abaixo deve imprimir `0` para cada arquivo. O script `tools/check-prod-bundle.mjs` faz a verificação completa do build (`node tools/check-prod-bundle.mjs --dist dist/apps/mobile-app/browser --env apps/mobile-app/src/environments/environment.prod.ts`):

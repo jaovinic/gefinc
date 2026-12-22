@@ -39,8 +39,8 @@ jobs:
 
       - uses: nrwl/nx-set-shas@v4
 
-      # Mudanças em tools/ não marcam web/mobile como afetados; o teste do verificador roda sempre.
-      - run: node --test tools/check-prod-bundle.test.mjs
+      # Mudanças em tools/ não marcam web/mobile como afetados; os testes dos scripts rodam sempre.
+      - run: npm run tools:test
 
       # Evita corrida de múltiplos ./mvnw em paralelo no nx affected quando ~/.m2/wrapper está vazio.
       - name: Bootstrap Maven Wrapper

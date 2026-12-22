@@ -1,0 +1,449 @@
+name: Release Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/mobile-app/**'
+      - 'packages/core-models/**'
+      - 'packages/ui-shared/**'
+      - 'packages/utils/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'nx.json'
+      - '!apps/mobile-app/ios/**'
+      - '!**/*.spec.ts'
+      - '!**/*.test.ts'
+      - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Incremento SemVer (ignorado quando "version" for informada)'
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: 'Versão explícita opcional (ex.: 1.9.0 ou v1.9.0)'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: 'Compilar e validar o APK de produção sem criar tag ou GitHub Release (salva como artifact)'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  detect:
+    name: Detectar impacto no mobile-app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.decide.outputs.should_release }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pré-verificação de disparo e alterações nativas
+        id: precheck
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "needs_nx=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "reason=Disparo manual (workflow_dispatch)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          COMMIT_MSG="$(git log -1 --pretty=%B)"
+          if printf '%s' "$COMMIT_MSG" | grep -qiE '\[(skip release|skip mobile-release)\]'; then
+            echo "needs_nx=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "reason=Ignorado por marcador [skip release] no commit" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$(git tag --points-at HEAD 'v*.*.*')" ]; then
+            echo "needs_nx=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "reason=HEAD já possui tag SemVer publicada" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE_SHA="${EVENT_BEFORE:-}"
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1; then
+            if git rev-parse --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
+              BASE_SHA="$(git rev-parse HEAD~1)"
+            else
+              echo "needs_nx=false" >> "$GITHUB_OUTPUT"
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "reason=Sem commit base anterior disponível; liberando build" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          CHANGED_FILES="$(git diff --name-only "$BASE_SHA" "$GITHUB_SHA")"
+          if printf '%s\n' "$CHANGED_FILES" | grep -qE '^apps/mobile-app/(android/|capacitor\.config\.ts$)'; then
+            echo "needs_nx=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "reason=Alteração direta em código nativo Android ou capacitor.config.ts" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "needs_nx=true" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar Node.js para análise Nx
+        if: steps.precheck.outputs.needs_nx == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências para análise Nx
+        if: steps.precheck.outputs.needs_nx == 'true'
+        run: npm ci
+
+      - name: Verificar projetos afetados via Nx
+        id: nx_check
+        if: steps.precheck.outputs.needs_nx == 'true'
+        env:
+          BASE_SHA: ${{ steps.precheck.outputs.base_sha }}
+        run: |
+          set -euo pipefail
+          AFFECTED="$(npx nx show projects --affected --base="$BASE_SHA" --head="$GITHUB_SHA")"
+          echo "Projetos afetados:"
+          printf '%s\n' "$AFFECTED"
+          if printf '%s\n' "$AFFECTED" | grep -qx 'mobile-app'; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "reason=mobile-app afetado no grafo Nx" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "reason=mobile-app não afetado no grafo Nx" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Consolidar decisão de release
+        id: decide
+        env:
+          NEEDS_NX: ${{ steps.precheck.outputs.needs_nx }}
+          PRE_SHOULD: ${{ steps.precheck.outputs.should_release }}
+          PRE_REASON: ${{ steps.precheck.outputs.reason }}
+          NX_SHOULD: ${{ steps.nx_check.outputs.should_release }}
+          NX_REASON: ${{ steps.nx_check.outputs.reason }}
+        run: |
+          set -euo pipefail
+          if [ "$NEEDS_NX" = "true" ]; then
+            SHOULD="$NX_SHOULD"
+            REASON="$NX_REASON"
+          else
+            SHOULD="$PRE_SHOULD"
+            REASON="$PRE_REASON"
+          fi
+          echo "Decisão: should_release=$SHOULD ($REASON)"
+          echo "should_release=$SHOULD" >> "$GITHUB_OUTPUT"
+          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+
+  build-and-release:
+    name: Compilar e publicar APK de produção
+    needs: detect
+    if: needs.detect.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Validar segredos obrigatórios da keystore de produção
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] || MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] || MISSING+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -n "${ANDROID_KEY_ALIAS:-}" ] || MISSING+=("ANDROID_KEY_ALIAS")
+          [ -n "${ANDROID_KEY_PASSWORD:-}" ] || MISSING+=("ANDROID_KEY_PASSWORD")
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "::error::Segredos obrigatórios da keystore de produção ausentes: ${MISSING[*]}."
+            echo "Este workflow publica exclusivamente o APK de produção assinado (assembleRelease), sem fallback para debug." >&2
+            echo "Cadastre os 4 segredos em Settings > Secrets and variables > Actions > Repository secrets (ou via 'gh secret set'):" >&2
+            echo "  - ANDROID_KEYSTORE_BASE64" >&2
+            echo "  - ANDROID_KEYSTORE_PASSWORD" >&2
+            echo "  - ANDROID_KEY_ALIAS" >&2
+            echo "  - ANDROID_KEY_PASSWORD" >&2
+            echo "Consulte a seção 'Release automatizado do APK de produção' no README.md para o passo a passo completo." >&2
+            exit 1
+          fi
+          echo "Todos os 4 segredos de assinatura de produção estão configurados."
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sincronizar tags remotas
+        run: git fetch --tags --force
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Calcular próxima versão SemVer e versionCode
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          BUMP="patch"
+          EXPLICIT_VERSION=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BUMP="${INPUT_BUMP:-patch}"
+            EXPLICIT_VERSION="${INPUT_VERSION:-}"
+          fi
+
+          git tag --list > "$RUNNER_TEMP/tags.txt"
+          node tools/android-release.mjs next-version \
+            --tags-file "$RUNNER_TEMP/tags.txt" \
+            --bump "$BUMP" \
+            --version "$EXPLICIT_VERSION" > "$RUNNER_TEMP/version.out"
+
+          cat "$RUNNER_TEMP/version.out"
+
+          TAG="$(grep '^tag=' "$RUNNER_TEMP/version.out" | cut -d= -f2-)"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "::error::A tag ${TAG} já existe no repositório remoto origin."
+            exit 1
+          fi
+
+          cat "$RUNNER_TEMP/version.out" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar dependências Node
+        run: npm ci
+
+      - name: Compilar bundle web de produção e sincronizar Capacitor
+        run: npx nx run mobile-app:sync --skip-nx-cache
+
+      - name: Validar bundle de produção (dist e assets sincronizados no Android)
+        run: |
+          set -euo pipefail
+          npx nx run mobile-app:check-prod-bundle
+          node tools/check-prod-bundle.mjs \
+            --dist apps/mobile-app/android/app/src/main/assets/public \
+            --env apps/mobile-app/src/environments/environment.prod.ts \
+            --forbid apps/web-app/src/app/admin
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Configurar Android SDK (API 36)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-36
+            build-tools;36.0.0
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decodificar e validar keystore de produção
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          if ! keytool -list \
+            -keystore "$KEYSTORE_PATH" \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::Não foi possível validar a keystore com o alias informado em ANDROID_KEY_ALIAS e a senha em ANDROID_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "Keystore de produção validada com sucesso."
+
+      - name: Compilar APK de produção (assembleRelease)
+        working-directory: apps/mobile-app/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --no-daemon \
+            -PappVersionCode="$VERSION_CODE" \
+            -PappVersionName="$VERSION_NAME"
+
+      - name: Verificar assinatura, metadados de produção e gerar SHA256SUMS.txt
+        id: package
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          APK_SRC="apps/mobile-app/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::APK de produção não encontrado em ${APK_SRC}."
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::ANDROID_HOME/build-tools não encontrado no runner."
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Binário apksigner não encontrado ou não executável em ${SDK_ROOT}/build-tools/."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SRC"
+
+          AAPT2="${BUILD_TOOLS_DIR}/aapt2"
+          if [ ! -x "$AAPT2" ]; then
+            echo "::error::Binário aapt2 não encontrado ou não executável em ${SDK_ROOT}/build-tools/."
+            exit 1
+          fi
+
+          BADGING="$("$AAPT2" dump badging "$APK_SRC")"
+          if printf '%s\n' "$BADGING" | grep -q '^application-debuggable'; then
+            echo "::error::O APK gerado está marcado como debuggable; abortando publicação."
+            exit 1
+          fi
+          if ! printf '%s\n' "$BADGING" | grep -qF "versionCode='${VERSION_CODE}'" || ! printf '%s\n' "$BADGING" | grep -qF "versionName='${VERSION_NAME}'"; then
+            echo "::error::Metadados de versão do APK divergem do esperado (versionCode=${VERSION_CODE}, versionName=${VERSION_NAME})."
+            exit 1
+          fi
+
+          ASSETS_DIR="${RUNNER_TEMP}/release-assets"
+          mkdir -p "$ASSETS_DIR"
+          APK_NAME="gefinc-${TAG}-android.apk"
+          cp "$APK_SRC" "${ASSETS_DIR}/${APK_NAME}"
+
+          (
+            cd "$ASSETS_DIR"
+            sha256sum "$APK_NAME" > SHA256SUMS.txt
+          )
+
+          APK_SHA256="$(awk '{print $1}' "${ASSETS_DIR}/SHA256SUMS.txt")"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          cat "${ASSETS_DIR}/SHA256SUMS.txt"
+
+      - name: Remover keystore temporária do runner
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+      - name: Gerar release notes
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+          APK_SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          COMMITS_FILE="${RUNNER_TEMP}/commits.txt"
+          if [ -n "$PREV_TAG" ] && git rev-parse --verify "${PREV_TAG}^{commit}" >/dev/null 2>&1; then
+            git log --no-merges --pretty=format:"%h %s" "${PREV_TAG}..HEAD" > "$COMMITS_FILE"
+          else
+            git log --no-merges -n 20 --pretty=format:"%h %s" > "$COMMITS_FILE"
+          fi
+
+          node tools/android-release.mjs release-notes \
+            --tag "$TAG" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --apk-name "$APK_NAME" \
+            --sha256 "$APK_SHA256" \
+            --prev-tag "$PREV_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --commits-file "$COMMITS_FILE" \
+            --output "${RUNNER_TEMP}/release-notes.md"
+
+      - name: Anexar artefatos de dry-run
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: gefinc-android-${{ steps.version.outputs.tag }}-dry-run
+          path: |
+            ${{ runner.temp }}/release-assets/*
+            ${{ runner.temp }}/release-notes.md
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Publicar GitHub Release
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "${RUNNER_TEMP}/release-assets/${APK_NAME}" \
+            "${RUNNER_TEMP}/release-assets/SHA256SUMS.txt" \
+            --target "$GITHUB_SHA" \
+            --title "GEFINC ${TAG} — App Android (APK)" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" \
+            --latest
+
+      - name: Registrar resumo da execução
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+          APK_SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          MODE="GitHub Release publicada (--latest)"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRY_RUN" = "true" ]; then
+            MODE="Dry-run (artifact salvo por 7 dias, sem tag/release)"
+          fi
+          {
+            echo "## Release Android APK — ${TAG}"
+            echo ""
+            echo "- **Modo:** ${MODE}"
+            echo "- **Compilação:** Produção (\`assembleRelease\`, assinado)"
+            echo "- **Versão:** \`${VERSION_NAME}\` (\`versionCode: ${VERSION_CODE}\`)"
+            echo "- **Arquivo:** \`${APK_NAME}\`"
+            echo "- **SHA-256:** \`${APK_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
