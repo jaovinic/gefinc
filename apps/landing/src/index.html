@@ -6,7 +6,7 @@
     <title>GEFINC — Gestão Financeira Pessoal Clara, Rápida e Open Source</title>
     <meta
       name="description"
-      content="Organize contas PF e PJ, cartões de crédito, faturas, crediário, parcelamentos e fluxo de caixa no desktop e no celular — mesmo offline. Gratuito, Open Source (MIT) e pronto para self-hosting."
+      content="Organize contas PF e PJ, cartões com limite, faturas, crediário, orçamentos, metas com aporte automático, simulador de compras, alertas inteligentes, fluxo de caixa e relatórios CSV/PDF no desktop e no celular — mesmo offline. Gratuito, Open Source (MIT) e pronto para self-hosting."
     />
     <link rel="canonical" href="https://gefinc.tech/" />
     <meta name="theme-color" content="#090d16" media="(prefers-color-scheme: dark)" />
@@ -20,7 +20,7 @@
     <meta property="og:title" content="GEFINC — Gestão Financeira Pessoal Clara, Rápida e Open Source" />
     <meta
       property="og:description"
-      content="Contas, cartões, faturas, crediário e fluxo de caixa no desktop, PWA e Android com modo offline. Open Source (MIT) e alinhado à LGPD."
+      content="Contas PF/PJ, cartões com limite, faturas, crediário, orçamentos, metas, alertas inteligentes, simulador de compras, fluxo de caixa e relatórios CSV/PDF no desktop, PWA e Android com modo offline. Open Source (MIT) e alinhado à LGPD."
     />
     <meta property="og:image" content="https://gefinc.tech/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -32,7 +32,7 @@
     <meta name="twitter:title" content="GEFINC — Gestão Financeira Pessoal" />
     <meta
       name="twitter:description"
-      content="Contas PF/PJ, cartões, faturas, crediário e fluxo de caixa no desktop e no celular — Open Source (MIT) e Offline-First."
+      content="Contas PF/PJ, cartões, faturas, crediário, orçamentos, metas, alertas inteligentes, simulador e relatórios CSV/PDF — Open Source (MIT) e Offline-First."
     />
     <meta name="twitter:image" content="https://gefinc.tech/og-image.png" />
 
@@ -99,7 +99,19 @@
           "price": "0",
           "priceCurrency": "BRL"
         },
-        "description": "Sistema open source de gestão financeira pessoal para contas PF e PJ, cartões de crédito, faturas, crediário, parcelamentos e fluxo de caixa no desktop e no celular."
+        "description": "Sistema open source de gestão financeira pessoal para contas PF e PJ, cartões de crédito com limite, faturas, crediário, lançamentos recorrentes e divididos, orçamentos por categoria, metas com aporte automático, simulador de compras, alertas inteligentes, fluxo de caixa projetado e relatórios CSV/PDF no desktop e no celular.",
+        "featureList": [
+          "Contas PF, PJ e Dinheiro com visão separada e transferências",
+          "Cartões de crédito com controle de limite, faturas e antecipação de parcelas com desconto",
+          "Crediário separado do cartão",
+          "Lançamentos avulsos, fixos flexíveis, parcelados, divididos por categoria, tags e observações",
+          "Painel analítico com comparativo mensal, evolução histórica e fluxo de caixa projetado",
+          "Orçamentos mensais por categoria",
+          "Metas financeiras com aportes, resgates e aporte automático",
+          "Simulador de compra (Posso comprar isso?) e alertas inteligentes",
+          "Exportação de relatórios em CSV e PDF",
+          "Modo offline-first no PWA e aplicativo Android"
+        ]
       }
     </script>
   </head>
@@ -333,7 +345,7 @@
             </h1>
 
             <p class="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-gefinc-muted sm:text-lg">
-              Acompanhe contas PF e PJ, cartões de crédito, faturas, crediário, parcelamentos e fluxo de caixa em um só lugar — no desktop e no celular, mesmo sem internet.
+              Acompanhe contas PF e PJ, cartões com controle de limite, faturas, crediário, orçamentos, metas com aporte automático, simulador de compras, alertas inteligentes, fluxo de caixa e relatórios CSV/PDF — no desktop e no celular, mesmo sem internet.
             </p>
 
             <div class="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
@@ -488,10 +500,9 @@
                   <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
                 </svg>
               </div>
-              <h3 class="text-title-md font-bold text-gefinc-text">Contas PF, PJ e Dinheiro</h3>
+              <h3 class="text-title-md font-bold text-gefinc-text">Contas PF/PJ, Dinheiro &amp; Transferências</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Separe contas bancárias pessoais, empresariais e carteira em dinheiro. Marque reservas como
-                <strong class="font-semibold text-gefinc-text">Fora do Saldo Geral</strong> para acompanhar seu patrimônio sem inflar o saldo disponível do mês.
+                Separe contas pessoais, empresariais e carteira com visão dedicada <strong class="font-semibold text-gefinc-text">PF vs. PJ</strong> e resumo inter-titular. Marque reservas como <strong class="font-semibold text-gefinc-text">Fora do Saldo Geral</strong> e faça transferências sem distorcer receitas e despesas.
               </p>
             </article>
 
@@ -512,9 +523,9 @@
                   <line x1="2" x2="22" y1="10" y2="10" />
                 </svg>
               </div>
-              <h3 class="text-title-md font-bold text-gefinc-text">Cartões de crédito &amp; Faturas</h3>
+              <h3 class="text-title-md font-bold text-gefinc-text">Cartões, Limite &amp; Faturas</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Gerencie dia de fechamento, vencimento e projeção de faturas futuras. Registre pagamentos parciais ou integrais pela conta pagadora sem contar o gasto duas vezes.
+                Controle limite total e comprometido, fechamento, vencimento e projeção de faturas futuras. Pague parcial ou integralmente sem dupla contagem e faça <strong class="font-semibold text-gefinc-text">antecipação de parcelas com desconto</strong>.
               </p>
             </article>
 
@@ -538,7 +549,7 @@
               </div>
               <h3 class="text-title-md font-bold text-gefinc-text">Crediário separado do cartão</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Compras no crediário de loja ficam isoladas das faturas de cartão de crédito, com controle claro de parcelas e baixa direta na conta que realizou o pagamento.
+                Compras no crediário de loja ficam isoladas das faturas de cartão, com titular PF/PJ, controle claro de parcelas, antecipação com desconto e baixa direta na conta pagadora.
               </p>
             </article>
 
@@ -566,9 +577,9 @@
                   <path d="M12 18h.01" />
                 </svg>
               </div>
-              <h3 class="text-title-md font-bold text-gefinc-text">Avulsos, fixos e parcelados</h3>
+              <h3 class="text-title-md font-bold text-gefinc-text">Lançamentos flexíveis, Divisão &amp; Tags</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Lance receitas e despesas únicas, recorrentes mensais ou parceladas. Os valores são calculados com precisão exata em centavos, alocando qualquer resíduo na 1ª parcela.
+                Lance avulsos, fixos em <strong class="font-semibold text-gefinc-text">6 frequências</strong> (semanal a anual, com reajuste e troca de categoria) e parcelados. Divida um lançamento em múltiplas categorias e organize tudo com <strong class="font-semibold text-gefinc-text">tags e observações</strong>.
               </p>
             </article>
 
@@ -585,15 +596,13 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="m17 2 4 4-4 4" />
-                  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
-                  <path d="m7 22-4-4 4-4" />
-                  <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                  <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+                  <path d="M7 16l4-4 4 4 5-6" />
                 </svg>
               </div>
-              <h3 class="text-title-md font-bold text-gefinc-text">Transferências sem distorção</h3>
+              <h3 class="text-title-md font-bold text-gefinc-text">Painel analítico &amp; Fluxo de caixa</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Mova dinheiro entre suas contas sem poluir relatórios. Cada transferência atualiza origem e destino mantendo suas receitas e despesas mensais 100% fiéis.
+                Compare mês a mês, acompanhe comprometimento de renda e evolução histórica, e visualize o <strong class="font-semibold text-gefinc-text">saldo projetado acumulado</strong> com curva diária de caixa e impacto de metas.
               </p>
             </article>
 
@@ -610,13 +619,85 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M3 3v16a2 2 0 0 0 2 2h16" />
-                  <path d="M7 16l4-4 4 4 5-6" />
+                  <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+                  <path d="M22 12A10 10 0 0 0 12 2v10Z" />
                 </svg>
               </div>
-              <h3 class="text-title-md font-bold text-gefinc-text">Painel do mês &amp; Fluxo de caixa</h3>
+              <h3 class="text-title-md font-bold text-gefinc-text">Orçamentos por categoria</h3>
               <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
-                Acompanhe indicadores do mês, distribuição de gastos por categoria, resumo por cartão e crediário, além da evolução do seu fluxo de caixa mês a mês.
+                Defina tetos mensais para cada categoria, acompanhe o percentual consumido em tempo real e receba avisos direto no formulário de lançamento antes de estourar o planejado.
+              </p>
+            </article>
+
+            <!-- Card 7 -->
+            <article class="gef-card flex flex-col p-6">
+              <div class="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-gefinc-primary/30 bg-gefinc-primary/10 text-gefinc-primary">
+                <svg
+                  class="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" />
+                </svg>
+              </div>
+              <h3 class="text-title-md font-bold text-gefinc-text">Metas &amp; Aporte automático</h3>
+              <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
+                Crie caixinhas e metas que movimentam suas contas por aportes e resgates (sem inflar o Saldo Geral), com histórico completo e <strong class="font-semibold text-gefinc-text">aporte automático</strong> diário, semanal, quinzenal ou mensal.
+              </p>
+            </article>
+
+            <!-- Card 8 -->
+            <article class="gef-card flex flex-col p-6">
+              <div class="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-gefinc-secondary/30 bg-gefinc-secondary/10 text-gefinc-secondary">
+                <svg
+                  class="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+              </div>
+              <h3 class="text-title-md font-bold text-gefinc-text">Simulador de compra &amp; Alertas</h3>
+              <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
+                Simule se <strong class="font-semibold text-gefinc-text">&ldquo;Posso comprar isso?&rdquo;</strong> vendo o impacto no limite do cartão e no fluxo de caixa futuro, e receba alertas inteligentes de orçamento, fatura alta e gastos atípicos.
+              </p>
+            </article>
+
+            <!-- Card 9 -->
+            <article class="gef-card flex flex-col p-6">
+              <div class="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-gefinc-accent/35 bg-gefinc-accent/15 text-gefinc-accent">
+                <svg
+                  class="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 2v6h6" />
+                  <path d="M12 18v-6" />
+                  <path d="m9 15 3 3 3-3" />
+                </svg>
+              </div>
+              <h3 class="text-title-md font-bold text-gefinc-text">Exportação em CSV e PDF</h3>
+              <p class="mt-2 text-body-base leading-relaxed text-gefinc-muted">
+                Exporte lançamentos filtrados, resumo por categoria e transferências em CSV ou gere relatórios mensais e anuais em PDF sob demanda — com compartilhamento direto no celular.
               </p>
             </article>
           </div>
@@ -872,7 +953,7 @@
                 No computador, no navegador do celular ou como app Android nativo.
               </h2>
               <p class="mt-4 text-base leading-relaxed text-gefinc-muted">
-                O GEFINC mantém paridade entre o Web Desktop (<code class="font-semibold text-gefinc-text">app.gefinc.tech</code>), o PWA Mobile (<code class="font-semibold text-gefinc-text">m.gefinc.tech</code>) e o aplicativo Android empacotado com Capacitor. Registre gastos na hora em que acontecem — mesmo no modo avião.
+                O GEFINC mantém paridade completa entre o Web Desktop (<code class="font-semibold text-gefinc-text">app.gefinc.tech</code>), o PWA Mobile (<code class="font-semibold text-gefinc-text">m.gefinc.tech</code>) e o aplicativo Android empacotado com Capacitor — incluindo orçamentos, metas, simulador de compras, alertas inteligentes e compartilhamento nativo de relatórios CSV e PDF. Registre gastos na hora em que acontecem, mesmo no modo avião.
               </p>
 
               <ul class="mt-6 space-y-4">
@@ -909,9 +990,9 @@
                     </svg>
                   </span>
                   <div>
-                    <h3 class="text-body-base font-bold text-gefinc-text">Biometria e lembretes locais no Android</h3>
+                    <h3 class="text-body-base font-bold text-gefinc-text">Biometria, lembretes locais e compartilhamento no Android</h3>
                     <p class="text-body-base text-gefinc-muted">
-                      No APK Android, proteja a abertura do app com biometria do aparelho e receba lembretes locais de vencimentos sem depender de servidores de push de terceiros.
+                      No APK Android, proteja o acesso com biometria do aparelho, receba lembretes locais de vencimentos sem depender de servidores push de terceiros e compartilhe relatórios CSV/PDF diretamente pelo menu do sistema.
                     </p>
                   </div>
                 </li>
@@ -950,7 +1031,7 @@
                 </a>
               </div>
               <p class="mt-3 text-caption text-gefinc-muted">
-                O APK oficial é distribuído nas Releases do GitHub. No iOS ou sem instalar APK, use o PWA diretamente em <span class="font-semibold text-gefinc-text">m.gefinc.tech</span>.
+                O APK oficial assinado é distribuído nas Releases do GitHub com verificação SHA-256. No iOS ou sem instalar APK, use o PWA diretamente em <span class="font-semibold text-gefinc-text">m.gefinc.tech</span>.
               </p>
             </div>
 
@@ -1012,7 +1093,7 @@
                   </li>
                   <li class="flex items-start gap-2.5">
                     <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gefinc-primary" aria-hidden="true"></span>
-                    <span><strong class="font-semibold text-gefinc-text">Zero rastreadores de anúncios:</strong> nenhum pixel de terceiros, nenhuma venda de perfil financeiro.</span>
+                    <span><strong class="font-semibold text-gefinc-text">Zero rastreadores e relatórios sob demanda:</strong> nenhum pixel de anúncios, nenhuma venda de perfil financeiro, e exportações CSV/PDF geradas em memória sem gravar arquivos no servidor.</span>
                   </li>
                 </ul>
               </div>
@@ -1135,7 +1216,31 @@
                 </svg>
               </summary>
               <div class="px-5 pb-5 text-body-base leading-relaxed text-gefinc-muted">
-                Não. O GEFINC foi projetado para controle manual e intencional — sem pedir senhas bancárias nem depender de intermediários. Com o lançamento rápido em até 3 toques no celular e a automação de lançamentos fixos e parcelados, manter tudo em dia leva apenas alguns segundos por dia.
+                Não. O GEFINC foi projetado para controle manual e intencional — sem pedir senhas bancárias nem depender de intermediários. Com o lançamento rápido em até 3 toques no celular, recorrências flexíveis (semanal a anual), parcelamentos e aporte automático de metas, manter tudo em dia leva apenas alguns segundos por dia.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">
+                <span>Posso exportar meus relatórios e lançamentos?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div class="px-5 pb-5 text-body-base leading-relaxed text-gefinc-muted">
+                Sim. Pelo botão <strong class="font-semibold text-gefinc-text">Exportar</strong> no Painel e em Lançamentos você baixa planilhas em <strong class="font-semibold text-gefinc-text">CSV</strong> (lançamentos filtrados, resumo por categoria e transferências) ou gera relatórios mensais e anuais em <strong class="font-semibold text-gefinc-text">PDF</strong>. Tudo é gerado sob demanda sem armazenar arquivos no servidor e pode ser compartilhado direto do celular.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">
+                <span>Como funcionam as metas financeiras e o simulador de compras?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div class="px-5 pb-5 text-body-base leading-relaxed text-gefinc-muted">
+                As <strong class="font-semibold text-gefinc-text">Metas</strong> funcionam como caixinhas conectadas às suas contas: cada aporte debita a conta escolhida sem distorcer despesas, o valor guardado fica fora do Saldo Geral e você pode agendar aportes automáticos (diário, semanal, quinzenal ou mensal). Já o <strong class="font-semibold text-gefinc-text">Simulador de compra</strong> permite testar uma compra à vista ou parcelada e enxergar na hora o impacto no limite do cartão e no fluxo de caixa dos próximos meses.
               </div>
             </details>
 

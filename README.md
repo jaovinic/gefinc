@@ -8,7 +8,7 @@
 
 ### Gestão Financeira Pessoal — Web & Mobile em Monorepo
 
-Controle completo de contas PF/PJ, cartões de crédito, crediário, transferências, faturas, fluxo de caixa e painel analítico — com modo offline no celular, tema escuro/claro (**Aurora FinTech** + *Liquid Glass*) e painel administrativo pronto para *self-hosting*.
+Controle completo de contas PF/PJ, cartões com limite, crediário, transferências, faturas, orçamentos, metas com aporte automático, simulador de compras, alertas inteligentes, fluxo de caixa projetado e relatórios CSV/PDF — com modo offline no celular, tema escuro/claro (**Aurora FinTech** + *Liquid Glass*) e painel administrativo pronto para *self-hosting*.
 
 <p>
   <img alt="Java 21" src="https://img.shields.io/badge/Java-21-007396?style=flat-square&logo=openjdk&logoColor=white" />
@@ -21,6 +21,9 @@ Controle completo de contas PF/PJ, cartões de crédito, crediário, transferên
 </p>
 
 <p>
+  <a href="https://gefinc.tech">Site Oficial</a> ·
+  <a href="https://app.gefinc.tech">App Web</a> ·
+  <a href="https://m.gefinc.tech">PWA Mobile</a> ·
   <a href="#-galeria-de-telas">Galeria</a> ·
   <a href="#-funcionalidades-principais">Funcionalidades</a> ·
   <a href="#-arquitetura-do-monorepo">Arquitetura</a> ·
@@ -35,7 +38,7 @@ Controle completo de contas PF/PJ, cartões de crédito, crediário, transferên
 
 ## 💡 Sobre o Projeto
 
-O **GEFINC** é um sistema completo de gestão financeira pessoal construído como monorepo [Nx](https://nx.dev/), compartilhando contrato OpenAPI 3.1, regras utilitárias e componentes de interface entre o **Web App** (desktop/gestão analítica) e o **Mobile App** (Android/iOS via Ionic + Capacitor), servidos por uma API REST segura em **Java 21 + Spring Boot 3.5** com **PostgreSQL 16**.
+O **GEFINC** é um sistema completo de gestão financeira pessoal construído como monorepo [Nx](https://nx.dev/), compartilhando contrato OpenAPI 3.1, regras utilitárias e componentes de interface entre o **Web App** (desktop/gestão analítica) e o **Mobile App** (Android/iOS via Ionic + Capacitor) — além da **Landing Page** institucional em [gefinc.tech](https://gefinc.tech) — servidos por uma API REST segura em **Java 21 + Spring Boot 3.5** com **PostgreSQL 16**.
 
 A aplicação combina design de alta legibilidade em temas **escuro e claro** (sistema visual **Aurora FinTech** com suporte a superfícies *Liquid Glass*), paridade funcional entre Web e Mobile, operação **offline-first** no celular com sincronização automática sem duplicação, e governança operacional completa (painel administrativo, trilha de auditoria, modo de manutenção e conformidade LGPD).
 
@@ -101,18 +104,24 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
 ## ✨ Funcionalidades Principais
 
 ### 🏦 Contas, Cartões de Crédito & Crediário
-- **Contas bancárias (PF e PJ) e Dinheiro:** saldo inicial configurável, ícones e cores personalizadas, filtro por titular (PF/PJ), opção **Fora do Saldo Geral** (`includeInBalance`) para reservas/contas separadas, inativação com **Desfazer** e guarda de integridade antes da exclusão.
-- **Cartões de crédito:** vinculados a uma conta bancária pagadora, com dia de fechamento e dia de vencimento explícitos, ícone e cor própria presentes em lançamentos, faturas e gráficos.
-- **Crediário (`STORE_CREDIT`):** controle dedicado de compras a prazo em lojas/carnês, com baixa escolhendo a conta pagadora (`paidFromAccountId`) sem duplicar despesas no painel e sem misturar com faturas de cartão.
+- **Contas bancárias (PF e PJ) e Dinheiro:** saldo inicial configurável, ícones e cores personalizadas, visão separada **PF vs. PJ** (incluindo dinheiro e crediário com titular e resumo inter-titular no painel e no fluxo de caixa), opção **Fora do Saldo Geral** (`includeInBalance`) para reservas/contas separadas, inativação com **Desfazer** e guarda de integridade antes da exclusão.
+- **Cartões de crédito & limite:** vinculados a uma conta bancária pagadora, com **limite de crédito configurável** e cálculo automático de **limite comprometido e disponível**, dia de fechamento e dia de vencimento explícitos, ícone e cor própria presentes em lançamentos, faturas e gráficos.
+- **Crediário (`STORE_CREDIT`):** controle dedicado de compras a prazo em lojas/carnês, com titular PF/PJ, antecipação de parcelas com desconto e baixa escolhendo a conta pagadora (`paidFromAccountId`) sem duplicar despesas no painel e sem misturar com faturas de cartão.
 - **Transferências entre contas:** movimentações entre contas bancárias/dinheiro com histórico próprio e reflexo imediato nos saldos sem distorcer receitas/despesas.
 
 ### 🧾 Lançamentos, Faturas & Fluxo de Caixa
-- **Receitas e despesas:** avulsas/variáveis, fixas (semanais, quinzenais, mensais, trimestrais, semestrais ou anuais, com reajuste desta ocorrência em diante) e parceladas com geração automática das parcelas futuras. A categoria pode ser trocada na tela de lançamentos, só na ocorrência ou nela e nas próximas.
-- **Faturas e projeção:** consulta consolidada por cartão, pagamento parcial ou quitação integral da fatura (sem dupla contagem dos itens quitados) e projeção de faturas futuras.
+- **Receitas e despesas flexíveis:** avulsas/variáveis, fixas (semanais, quinzenais, mensais, trimestrais, semestrais ou anuais, com reajuste desta ocorrência em diante) e parceladas com geração automática das parcelas futuras. A categoria pode ser trocada na tela de lançamentos, só na ocorrência ou nela e nas próximas.
+- **Divisão por categorias, tags e observações:** divida um mesmo lançamento entre múltiplas categorias (*splits*, preservados inclusive em trocas em massa), organize lançamentos com **tags reutilizáveis** e adicione **observações** detalhadas.
+- **Faturas, projeção e antecipação com desconto:** consulta consolidada por cartão com limite comprometido, pagamento parcial ou quitação integral da fatura (sem dupla contagem dos itens quitados), **antecipação de parcelas com desconto** (em cartão de crédito e crediário) e projeção de faturas futuras.
 - **Implantação:** faça backup do banco antes e suba a API **antes** de os clientes serem publicados: o Cloudflare Pages publica web e mobile a partir da `main` automaticamente e a API sobe manualmente, então suba a API antes do merge ou pause o Pages ([guia](docs/deploy-self-hosted-cloudflare-tunnel.md)). Cliente novo com API antiga tem os campos novos ignorados ("Anual" cria um fixo mensal; trocar a categoria só de uma ocorrência responde sucesso sem mudar nada). Depois da migração `V30`, voltar a versão da API exige restaurar o backup: a API antiga não atualiza `month_slot` (mudar o mês de uma ocorrência viola `ck_tx_month_slot`), trata fixo anual como mensal e grava linhas novas sem a unicidade mensal.
-- **Painel do mês (Dashboard):** saldo geral até hoje, indicadores mensais (**A pagar**, **Pago**, **Atrasado**, **A receber**), **Gastos por categoria** (gráfico de rosca), **Distribuição por cartão** e **Distribuição por crediário**.
-- **Fluxo de caixa:** visão projetada de entradas, saídas e saldo residual mês a mês.
+- **Painel analítico do mês (Dashboard):** saldo geral até hoje, filtro por titular (**PF / PJ / Todos**), indicadores mensais (**A pagar**, **Pago**, **Atrasado**, **A receber**), **comparativo mensal**, **comprometimento de renda**, **evolução histórica**, **Gastos por categoria** (gráfico de rosca), **Distribuição por cartão** e **Distribuição por crediário**.
+- **Fluxo de caixa projetado:** visão mês a mês de entradas, saídas, valores guardados/resgatados em metas, **saldo projetado acumulado** e **curva diária de caixa**, com filtro PF/PJ e resumo inter-titular.
 - **Exportação (CSV e PDF):** botão **Exportar** no Painel e em Lançamentos. CSV de lançamentos (com os filtros da tela), resumo por categoria e transferências, com separador `;` (pt-BR) ou `,` e UTF-8 com BOM; relatório mensal ou anual em PDF com os mesmos totais do Painel (com conta, categoria ou tags sai como recorte filtrado, sem saldo e faturas). Gerado sob demanda, sem gravar arquivo no servidor, com textos protegidos contra fórmula de planilha; limites de 20.000 linhas no CSV, 5.000 lançamentos no PDF, uma exportação em andamento por usuário (CSV e PDF juntos), 20 CSVs e 5 PDFs por minuto por usuário, e no servidor inteiro 3 CSVs e 2 PDFs gerados ao mesmo tempo, com mensagens distintas para exportação em andamento, servidor ocupado e cota por minuto. No app, o arquivo vai para o compartilhamento do sistema e exige conexão.
+
+### 📊 Orçamentos, Simulador de Compra & Alertas Inteligentes
+- **Orçamento mensal por categoria:** defina tetos mensais por categoria, acompanhe o consumo realizado e projetado em tempo real e receba aviso diretamente no formulário de lançamento quando um gasto se aproxima ou ultrapassa o orçamento planejado.
+- **Simulador de compra ("Posso comprar isso?"):** simule compras à vista ou parceladas visualizando imediatamente o impacto no **limite disponível do cartão** e no **fluxo de caixa projetado** dos próximos meses.
+- **Alertas inteligentes:** monitoramento configurável com alertas de orçamento por categoria, fatura próxima do vencimento ou acima do habitual e **gastos atípicos**, acessíveis tanto no Web quanto no Mobile.
 
 ### 🎯 Metas financeiras
 - **Aporte e resgate movimentam contas:** o aporte sai de uma conta bancária ou em dinheiro (exige saldo realizado) e o resgate volta para ela ou outra, sem criar transferência, receita ou despesa. O que está guardado em metas não soma no Saldo Geral.
@@ -140,7 +149,8 @@ gefinc/
 │   ├── web-app/             # Frontend Angular 22 (Desktop, gestão analítica e painel admin)
 │   ├── web-app-e2e/         # Testes ponta a ponta Web (Playwright + axe-core WCAG)
 │   ├── mobile-app/          # App Android & iOS (Ionic 9 + Capacitor 8 + Angular 22 + modo offline)
-│   └── mobile-app-e2e/      # Testes ponta a ponta Mobile em viewport de celular + smoke Android
+│   ├── mobile-app-e2e/      # Testes ponta a ponta Mobile em viewport de celular + smoke Android
+│   └── landing/             # Landing page institucional estática (gefinc.tech) para Cloudflare Pages
 │
 ├── packages/
 │   ├── core-models/         # Contrato OpenAPI 3.1 (gefinc.openapi.yaml) e tipos TS gerados
@@ -149,7 +159,7 @@ gefinc/
 │
 ├── docs/                    # Identidade visual, screenshots, operação e guias de deploy self-hosted
 ├── specs/                   # Especificações, planos e contratos de domínio (Spec Kit)
-├── tools/                   # Gerador de assets da marca e verificador de bundle de produção
+├── tools/                   # Gerador de assets da marca, build da landing e verificador de bundle de produção
 ├── docker-compose.yml       # PostgreSQL 16 e Mailpit para desenvolvimento local
 └── docker-compose.selfhost.yml # Stack pronta para produção self-hosted (API, Web, Postgres, Tunnel)
 ```
@@ -161,11 +171,12 @@ gefinc/
 | Camada | Tecnologias |
 |---|---|
 | **Orquestração** | [Nx 24](https://nx.dev/), TypeScript 6 |
-| **Backend** | Java 21, Spring Boot 3.5, Spring Data JPA, Spring Security (JWT), Flyway (23+ migrations), Maven Wrapper (`./mvnw`) |
+| **Backend** | Java 21, Spring Boot 3.5, Spring Data JPA, Spring Security (JWT), Flyway (33 migrations), Maven Wrapper (`./mvnw`) |
 | **Banco de Dados** | PostgreSQL 16 |
 | **Relatórios** | [OpenPDF 3](https://github.com/LibrePDF/OpenPDF) (usado sob MPL 2.0) com as fontes DejaVu Sans embutidas ([licença](apps/api-server/src/main/resources/fonts/LICENSE-DejaVu.txt)) |
 | **Frontend Web** | Angular 22 (Standalone Components, Signals, `@defer`), Tailwind CSS 4, Chart.js |
 | **Mobile** | Ionic 9, Capacitor 8 (Biometria, Secure Storage, Local Notifications, Network, Haptics, Filesystem, Share) |
+| **Landing Page** | HTML/JS estático, Tailwind CSS 4, fontes self-hosted (`@fontsource-variable/plus-jakarta-sans`), CSP com hash SHA-256 gerado no build |
 | **Contrato & Qualidade** | OpenAPI 3.1 (`openapi-typescript` + `openapi-request-validator-mockmvc`), Jest, JUnit 5, Testcontainers, Playwright, axe-core, Spotless, k6 |
 
 **Dependências da exportação:** o JDK não gera PDF, e o OpenPDF traz tabelas paginadas com cabeçalho repetido sem a diagramação manual do PDFBox; o `brotli4j` que ele declara (só para fontes WOFF2, com binários nativos) é excluído. No app, a WebView não baixa arquivos: `@capacitor/filesystem` grava o arquivo no cache e `@capacitor/share` abre o compartilhamento do sistema (ambos oficiais do Capacitor).
@@ -222,9 +233,10 @@ npx nx e2e mobile-app-e2e
 # Contrato OpenAPI -> tipos TypeScript
 npx nx run core-models:generate
 
-# Validação de ferramentas e bundle de produção
+# Validação de ferramentas, landing page e bundle de produção
 npm run brand:test
 npm run tools:test
+npx nx build landing
 npx nx run mobile-app:check-prod-bundle
 npx nx run web-app:check-prod-bundle
 ```
@@ -249,9 +261,9 @@ npm run brand:test
 
 ## 📱 Aplicativo Móvel (Android & iOS)
 
-O app móvel oferece **paridade funcional com o Web** em uma experiência mobile-first com barra de abas:
+O app móvel oferece **paridade funcional com o Web** (incluindo orçamentos, metas, simulador de compras, alertas inteligentes e compartilhamento de relatórios CSV/PDF) em uma experiência mobile-first com barra de abas:
 - **Modo Offline-First:** consulta os últimos dados sincronizados em cache cifrado e enfileira lançamentos e pagamentos offline, sincronizando automaticamente ao reconectar sem duplicação.
-- **Bloqueio por biometria** (opcional) e **lembretes locais de vencimento** em *Configurações* (acessível pelo menu *Mais*).
+- **Bloqueio por biometria** (opcional), **lembretes locais de vencimento** em *Configurações* (acessível pelo menu *Mais*) e **compartilhamento nativo** de relatórios exportados.
 
 ### Gerar APK Android (Produção)
 
@@ -293,15 +305,17 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 - [004 — Transferências entre Contas](specs/004-account-transfers/)
 - [005 — Painel Administrativo, Auditoria e LGPD](specs/005-admin-panel/)
 - [006 — Metas que movimentam contas e aporte automático](specs/006-goal-auto-contribution/)
+- [007 — Recorrência flexível de lançamentos fixos](specs/007-flexible-recurrence/)
 
 ### Entidades Principais
 - `users`, `auth_sessions`, `refresh_tokens`, `user_notices`, `account_deletion_requests`: autenticação, sessões, papéis (`USER`/`ADMIN`/`ROOT`) e ciclo LGPD.
-- `accounts`: contas bancárias (PF/PJ, `include_in_balance`), dinheiro, cartões de crédito vinculados e crediários (`STORE_CREDIT`).
-- `categories`: categorias de receitas e despesas com cores personalizadas.
-- `transaction_groups` & `transactions`: lançamentos avulsos, fixos e parcelados, com vencimento, liquidação e conta pagadora (`paid_from_account_id`).
+- `accounts`: contas bancárias (PF/PJ, `include_in_balance`), dinheiro, cartões de crédito vinculados (com limite de crédito) e crediários (`STORE_CREDIT`).
+- `categories` & `category_budgets`: categorias de receitas e despesas com cores personalizadas e orçamentos mensais por categoria.
+- `transaction_groups`, `transactions`, `transaction_splits`, `tags` & `transaction_group_tags`: lançamentos avulsos, fixos (6 frequências) e parcelados, divisão por múltiplas categorias, tags reutilizáveis, observações, vencimento, liquidação e conta pagadora (`paid_from_account_id`).
 - `invoice_payments` & `account_transfers`: pagamentos/quitação de faturas de cartão e transferências entre contas.
 - `financial_goals`, `goal_contributions`, `goal_schedules`, `goal_schedule_runs`: metas, razão de aportes e resgates, agenda do aporte automático e resultado de cada ocorrência.
-- `audit_logs`, `system_parameters`, `invitations`: governança administrativa e auditoria.
+- `financial_alerts` & `alert_preferences`: alertas inteligentes de orçamento, fatura e gastos atípicos e preferências do usuário.
+- `audit_log`, `audit_log_client`, `system_parameters`, `invitations`: governança administrativa e auditoria.
 
 ---
 
