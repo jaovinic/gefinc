@@ -276,7 +276,7 @@ O APK de produção assinado é gerado em `apps/mobile-app/android/app/build/out
 
 #### Release automatizado do APK de produção (GitHub Actions)
 
-O workflow [`.github/workflows/release-android.yml`](.github/workflows/release-android.yml) compila, valida (`check-prod-bundle`, `apksigner verify` e verificação de APK não-debuggable) e publica automaticamente uma **GitHub Release** (`--latest`) com `gefinc-<tag>-android.apk` e `SHA256SUMS.txt` sempre que `main` receber alterações que afetem o `mobile-app` ou seus pacotes compartilhados (`packages/`).
+O workflow [`.github/workflows/release-android.yml`](.github/workflows/release-android.yml) compila, valida (`check-prod-bundle`, `apksigner verify` e verificação de APK não-debuggable) e publica automaticamente uma **GitHub Release** (`--latest`) com `gefinc-<tag>-android.apk` e `SHA256SUMS.txt` sempre que `main` receber alterações que afetem o `mobile-app` ou seus pacotes compartilhados (`packages/`). Consulte o [Guia operacional passo a passo de release do APK Android](docs/release-android-apk.md) para o checklist completo de implantação, validação em `dry_run` e troubleshooting.
 
 - **Somente produção assinada (`assembleRelease`):** o workflow não faz fallback para `assembleDebug`. Se qualquer segredo da keystore estiver ausente, o job falha imediatamente.
 - **Disparo manual (`workflow_dispatch`):** em *Actions > Release Android APK > Run workflow* é possível escolher o incremento SemVer (`patch`/`minor`/`major`), informar uma versão explícita (`version`) ou ativar `dry_run` (gera o APK e salva como artifact por 7 dias sem criar tag/release).
@@ -321,6 +321,7 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 
 - [Deploy Self-Hosted com Docker Compose + Cloudflare Tunnel](docs/deploy-self-hosted-cloudflare-tunnel.md)
 - [Deploy em Oracle Cloud Always Free (ARM A1 Flex)](docs/deploy-oracle-a1-flex.md)
+- [Release Automatizada do APK Android de Produção](docs/release-android-apk.md)
 - [Operação: backups, logs, limites de login, offline e teste de carga](docs/operations.md)
 
 ---
