@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { ADMIN_ERROR_CODES } from '@gefinc/core-models';
 import { API_BASE_URL, NoticeService, ReferenceData } from '@gefinc/ui-shared';
 import { todayIso } from '@gefinc/utils';
-import { BACKGROUND_READ_MAX_MS, offlineInterceptor } from './offline.interceptor';
+import { BACKGROUND_READ_MAX_MS, FRESH_READ_MAX_WAIT_MS, offlineInterceptor } from './offline.interceptor';
 import { BackgroundReads } from './background-reads';
 import { CacheStore } from './cache-store';
 import { NetworkStatus } from './network-status';
@@ -813,6 +813,259 @@ describe('offlineInterceptor', () => {
       const page = await new Promise<{ content: { amount: string; dueDate: string }[] }>((resolve) => http.get<never>(`${API}/transactions?month=2026-11`).subscribe(resolve as never));
 
       expect(page.content[0]).toMatchObject({ amount: '99.00', dueDate: '2026-11-20' });
+    });
+  });
+
+  describe('cópia anterior à última escrita no servidor (rede lenta)', () => {
+    const LIST = `${API}/transactions?month=2026-11`;
+    const INVOICE = `${API}/accounts/2/invoices/2026-11`;
+    const OLD = { content: [{ id: 5, description: 'Antigo' }], page: 0, size: 25, totalElements: 1 };
+    const NEW = { content: [{ id: 5, description: 'Novo' }], page: 0, size: 25, totalElements: 1 };
+    const before = new Date('2026-11-09T20:00:00Z');
+    let notices: NoticeService;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      notices = TestBed.inject(NoticeService);
+      cache.get.mockResolvedValue({ value: OLD, syncedAt: before });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    function write(method = 'PATCH', path = '/transactions/9'): void {
+      http.request(method, `${API}${path}`, { body: {} }).subscribe({ error: () => undefined });
+      backend.expectOne(`${API}${path}`).flush({});
+    }
+    function read(url = LIST) {
+      const received = jest.fn();
+      const failed = jest.fn();
+      http.get(url).subscribe({ next: received, error: failed });
+      return { received, failed, request: backend.expectOne(url) };
+    }
+
+    it.each([
+      ['edição do lançamento', 'PATCH', '/transactions/9'],
+      ['pagamento do lançamento', 'POST', '/transactions/9/pay'],
+      ['mudança de valor (fora da fila)', 'POST', '/transaction-groups/3/amount-changes'],
+      ['encerramento (fora da fila)', 'POST', '/transaction-groups/3/end'],
+    ])('depois de %s, a lista lenta não recebe a cópia aos 3 s e recebe o dado novo quando chega', async (_name, method, path) => {
+      write(method, path);
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(received).not.toHaveBeenCalled();
+      request.flush(NEW);
+
+      expect(received).toHaveBeenCalledTimes(1);
+      expect(received).toHaveBeenCalledWith(NEW);
+    });
+
+    it('escrita fora da fila cuja resposta se perdeu (status 0) também conta: o servidor pode ter aplicado', async () => {
+      http.post(`${API}/transaction-groups/3/end`, {}).subscribe({ error: () => undefined });
+      backend.expectOne(`${API}/transaction-groups/3/end`).error(new ProgressEvent('error'), { status: 0 });
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(received).not.toHaveBeenCalled();
+      request.flush(NEW);
+    });
+
+    it('escrita recusada pelo servidor não conta: a cópia segue respondendo aos 3 s', async () => {
+      http.post(`${API}/transaction-groups/3/end`, {}).subscribe({ error: () => undefined });
+      backend.expectOne(`${API}/transaction-groups/3/end`).flush({}, { status: 409, statusText: 'Conflict' });
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(3_001);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+      request.flush(OLD);
+    });
+
+    it('depois de um pagamento de fatura, a fatura lenta também espera o servidor', async () => {
+      write('POST', '/accounts/2/invoices/2026-11/payments');
+      const { received, request } = read(INVOICE);
+
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(received).not.toHaveBeenCalled();
+      request.flush({ remaining: '0.00' });
+
+      expect(received).toHaveBeenCalledWith({ remaining: '0.00' });
+    });
+
+    it('passado o teto de espera, a cópia responde e o pedido segue vivo em segundo plano', async () => {
+      write();
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(FRESH_READ_MAX_WAIT_MS - 1);
+      expect(received).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(2);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+      expect(state.staleSince()).toEqual(before);
+      expect(request.cancelled).toBe(false);
+      request.flush(NEW);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(notices.dataChangedCount()).toBe(1);
+    });
+
+    it('no teto de espera a cópia é relida: se o usuário mudou no caminho, nada é entregue', async () => {
+      write();
+      const { received, request } = read();
+      await jest.advanceTimersByTimeAsync(3_001);
+      userId = 'user-2';
+
+      await jest.advanceTimersByTimeAsync(FRESH_READ_MAX_WAIT_MS);
+
+      expect(received).not.toHaveBeenCalled();
+      request.flush(NEW);
+    });
+
+    it('falha de rede no meio da espera entrega a cópia na hora', async () => {
+      write();
+      const { received, request } = read();
+      await jest.advanceTimersByTimeAsync(10_000);
+
+      request.error(new ProgressEvent('error'), { status: 0 });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+    });
+
+    it('503 de manutenção no meio da espera entrega a cópia na hora', async () => {
+      write();
+      const { received, request } = read();
+      await jest.advanceTimersByTimeAsync(10_000);
+
+      request.flush({ code: ADMIN_ERROR_CODES.maintenance }, { status: 503, statusText: 'Unavailable' });
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+    });
+
+    it('com o aparelho sem conexão, a cópia responde na hora, com a pendência por cima', async () => {
+      write();
+      online.set(false);
+      ops.set([
+        { id: 'e', kind: 'EDIT_TX', method: 'PATCH', path: '/transactions/5', body: { description: 'Na fila', version: 0 }, createdAt: 1, state: 'PENDING', label: 'Editar', entity: { type: 'TRANSACTION', id: 5 }, schema: 2 },
+      ]);
+      const received = jest.fn();
+
+      http.get(LIST).subscribe(received);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(received.mock.calls[0][0].content[0]).toMatchObject({ description: 'Na fila', pendingChange: true });
+    });
+
+    it('operação só enfileirada não conta como escrita no servidor: a cópia responde aos 3 s', async () => {
+      online.set(false);
+      http.patch(`${API}/transactions/9`, { version: 0 }).subscribe();
+      await jest.advanceTimersByTimeAsync(0);
+      online.set(true);
+      ops.set([]);
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(3_001);
+
+      expect(received).toHaveBeenCalled();
+      request.flush(OLD);
+    });
+
+    it('as demais leituras continuam com 3 s depois de uma escrita', async () => {
+      write();
+      const { received, request } = read(`${API}/dashboard?month=2026-11`);
+
+      await jest.advanceTimersByTimeAsync(3_001);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+      request.flush(OLD);
+    });
+
+    it('cópia guardada depois da escrita responde aos 3 s', async () => {
+      write();
+      cache.get.mockResolvedValue({ value: NEW, syncedAt: new Date(Date.now() + 1) });
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(3_001);
+
+      expect(received).toHaveBeenCalledWith(NEW);
+      request.flush(NEW);
+    });
+
+    it('leitura em primeiro plano que cruzou uma escrita é entregue a quem pediu, mas não vai para a cópia', async () => {
+      const { received, request } = read();
+      write();
+
+      request.flush(OLD);
+
+      expect(received).toHaveBeenCalledWith(OLD);
+      expect(cache.put).not.toHaveBeenCalled();
+    });
+
+    describe('leitura em segundo plano anterior à ação', () => {
+      async function scenario() {
+        const first = read();
+        await jest.advanceTimersByTimeAsync(3_001);
+        write();
+        const second = read();
+        await jest.advanceTimersByTimeAsync(3_001);
+        return { first, second };
+      }
+
+      it('não cancela o pedido novo; chegando antes dele, não grava nem avisa, e a leitura é refeita', async () => {
+        const { first, second } = await scenario();
+        expect(second.request.cancelled).toBe(false);
+
+        first.request.flush({ ...OLD, totalElements: 9 });
+        await jest.advanceTimersByTimeAsync(0);
+        expect(cache.put).not.toHaveBeenCalled();
+        expect(notices.dataChangedCount()).toBe(0);
+
+        const [again] = backend.match(LIST);
+        again.flush(NEW);
+        second.request.flush(NEW);
+        expect(second.received).toHaveBeenCalledWith(NEW);
+      });
+
+      it('chegando depois do pedido novo, não grava por cima dele', async () => {
+        const { first, second } = await scenario();
+        second.request.flush(NEW);
+        cache.put.mockClear();
+
+        first.request.flush({ ...OLD, totalElements: 9 });
+        await jest.advanceTimersByTimeAsync(0);
+        expect(cache.put).not.toHaveBeenCalled();
+        expect(notices.dataChangedCount()).toBe(0);
+
+        backend.expectOne(LIST).flush(NEW);
+      });
+    });
+
+    it('escrita sem relação com a tela (sem releitura dela): a leitura descartada é refeita, atualiza a cópia e avisa as telas', async () => {
+      const { request } = read(`${API}/dashboard?month=2026-11`);
+      await jest.advanceTimersByTimeAsync(3_001);
+      write('PUT', '/categories/2');
+
+      request.flush(OLD);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(cache.put).not.toHaveBeenCalled();
+      backend.expectOne(`${API}/dashboard?month=2026-11`).flush(NEW);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(cache.put).toHaveBeenCalledWith(`${API}/dashboard?month=2026-11`, NEW);
+      expect(state.staleSince()).toBeNull();
+      expect(notices.dataChangedCount()).toBe(1);
+    });
+
+    it('leitura descartada não é refeita quando o usuário mudou', async () => {
+      const { request } = read();
+      await jest.advanceTimersByTimeAsync(3_001);
+      write();
+      userId = 'user-2';
+
+      request.flush(NEW);
+      await jest.advanceTimersByTimeAsync(0);
+
+      backend.expectNone(LIST);
+      expect(cache.put).not.toHaveBeenCalled();
     });
   });
 

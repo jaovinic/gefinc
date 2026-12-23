@@ -16,4 +16,16 @@ describe('OfflineState', () => {
     expect(state.lastQueueReason()).toBe('offline');
     expect(state.queuedCount()).toBe(2);
   });
+
+  it('serverWrote conta e carimba a escrita; o fim da sessão esquece o carimbo, sem voltar o contador', () => {
+    const state = new OfflineState();
+    state.serverWrote();
+
+    expect(state.writes()).toBe(1);
+    expect(state.lastWriteAt).toBeGreaterThan(0);
+    expect(state.mutationCount()).toBe(0);
+    state.reset();
+    expect(state.lastWriteAt).toBe(0);
+    expect(state.writes()).toBe(1);
+  });
 });

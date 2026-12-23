@@ -13,6 +13,19 @@ export class OfflineState {
   /** Motivo da última operação enfileirada: sem conexão ou sistema em manutenção. */
   readonly lastQueueReason = signal<'offline' | 'maintenance'>('offline');
 
+  /**
+   * Cresce a cada escrita que o servidor recebeu (ou pode ter aplicado). Uma leitura que começou antes pode trazer
+   * o dado anterior, então não vai para a cópia local. O que só foi enfileirado não conta: a sobreposição cobre.
+   */
+  readonly writes = signal(0);
+  /** Quando foi a última dessas escritas (`Date.now()`); cópia anterior a isso mostraria o dado de antes. */
+  lastWriteAt = 0;
+
+  serverWrote(): void {
+    this.writes.update((n) => n + 1);
+    this.lastWriteAt = Date.now();
+  }
+
   queued(reason: 'offline' | 'maintenance' = 'offline'): void {
     this.lastQueueReason.set(reason);
     this.queuedCount.update((n) => n + 1);
@@ -33,5 +46,6 @@ export class OfflineState {
   /** Fim da sessão: o próximo usuário não herda a data de sincronização do anterior. */
   reset(): void {
     this.staleSince.set(null);
+    this.lastWriteAt = 0;
   }
 }

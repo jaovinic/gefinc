@@ -11,6 +11,7 @@ async function seed(request: APIRequestContext): Promise<string> {
   const user = await newUser(request);
   const bank = await apiPost(request, user, '/accounts', { name: 'Itaú', type: 'CHECKING', holderType: 'PF' });
   const food = await categoryId(request, user, 'Alimentação');
+  await apiPost(request, user, '/tags', { name: 'Viagem', colorHex: '#3B82F6' });
   const month = todayIso().slice(0, 7);
   for (let day = 1; day <= PAGE_SIZE; day++) {
     const due = `${month}-${String(day).padStart(2, '0')}`;
@@ -60,6 +61,48 @@ test.describe('posição da lista depois de salvar, no celular', () => {
     await expect(actionsButton(page, 'Editado no fim')).toBeFocused();
     await expect(actionsButton(page, 'Editado no fim')).toBeInViewport();
     expect(await scrollTop(page)).toBe(before);
+  });
+
+  test('com a lista lenta depois de salvar, as ações do lançamento esperam o dado do servidor', async ({ page, request }) => {
+    await openAtTheEnd(page, await seed(request));
+    // Só a releitura da lista demora: passa dos 3 s em que a cópia local responderia.
+    await page.route(/\/api\/v1\/transactions\?/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      await route.continue();
+    });
+    const reloaded = page.waitForResponse((r) => r.url().includes('/transactions?') && r.request().method() === 'GET');
+    await renameLast(page, LAST, 'Editado com rede lenta');
+
+    await page.waitForTimeout(4_000);
+    await expect(actionsButton(page, LAST)).toHaveAttribute('aria-disabled', 'true');
+    await actionsButton(page, LAST).click({ force: true });
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+
+    await reloaded;
+    await expect(actionsButton(page, 'Editado com rede lenta')).toBeVisible();
+    await expect(actionsButton(page, 'Editado com rede lenta')).not.toHaveAttribute('aria-disabled', 'true');
+    await actionsButton(page, 'Editado com rede lenta').click();
+    await expect(page.getByRole('menuitem', { name: 'Editar', exact: true })).toBeVisible();
+  });
+
+  test('Escape com a lista de tags aberta fecha só a lista, sem perder o que foi digitado', async ({ page, request }) => {
+    await openAtTheEnd(page, await seed(request));
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    await chooseAction(page, LAST, 'Editar');
+    await dialog.getByLabel('Descrição').fill('Texto que não pode sumir');
+    const tags = dialog.getByRole('textbox', { name: 'Tags' });
+    const list = dialog.getByRole('listbox', { name: 'Tags' });
+    await tags.click();
+    await expect(list.getByRole('option', { name: 'Viagem' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(tags).toBeFocused();
+    await expect(dialog.getByLabel('Descrição')).toHaveValue('Texto que não pode sumir');
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 
   test('salvar sem conexão mantém a posição, e o envio ao reconectar também', async ({ page, request, context }) => {
