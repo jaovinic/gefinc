@@ -14,6 +14,7 @@ A constituição (`.specify/memory/constitution.md`) prevalece sobre o plano. Se
 1. Rode `git status --short` e `git branch --show-current`. Alterações que já estavam lá são de outra pessoa ou sessão: não edite, não descarte e não inclua no commit sem que o plano mande.
 2. Se estiver na `main`, crie a branch da tarefa: `feat/<assunto>` ou `fix/<assunto>`.
 3. Leia por inteiro os arquivos que vai alterar.
+4. Se a tarefa toca interface, leia `docs/convencoes_ui.md` e a tela de referência indicada no plano **antes** de escrever o template.
 
 ## Regras de implementação
 
@@ -27,7 +28,8 @@ A constituição (`.specify/memory/constitution.md`) prevalece sobre o plano. Se
 - **Travas:** conta primeiro (`AccountRepository.findForUpdate`), lançamentos depois.
 - **Banco:** só migração nova `V<N>__descricao.sql`. Confira o próximo número na pasta.
 - **Contrato:** edite `gefinc.openapi.yaml` e rode `npx nx run core-models:generate`. Nunca edite `src/generated/api.ts`.
-- **Angular:** standalone components, Signals e Tailwind com as classes e tokens `gef-*`. Sem cor hexadecimal solta em componente. Textos em pt-BR.
+- **Angular:** standalone components, Signals e Tailwind. Textos em pt-BR.
+- **Padrão visual:** siga `docs/convencoes_ui.md`. Reaproveite os componentes e classes `gef-*`; nada de hexadecimal, cor padrão do Tailwind, `dark:`, tamanho de texto fora da escala, controle nativo que já tenha versão `gef-*` ou biblioteca visual nova. Não invente estilo: se o padrão não cobre o caso e o plano não decidiu, devolva `STATUS: BLOQUEADO`.
 - **Estilo:** não rode `npx prettier`: ele não está instalado no repositório e reformata arquivos inteiros. Siga o estilo do arquivo e valide com o lint. No Java, use o Spotless.
 - Comentários em português, só quando explicam um porquê.
 
@@ -79,6 +81,8 @@ STATUS: PRONTO PARA REVISÃO
 - `caminho` (criado | modificado): resumo.
 ### Validações executadas
 - `comando`: resultado, com número de testes.
+### Interface (se houver)
+- Tela de referência, componentes `gef-*` usados e a conferência de `docs/convencoes_ui.md`, item a item.
 ### Não executado ou com falha
 - O quê e por quê, ou "Nada".
 ### Desvios do plano

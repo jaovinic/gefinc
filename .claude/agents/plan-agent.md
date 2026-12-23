@@ -14,7 +14,8 @@ Você não edita arquivos e não executa comandos: só `Read`, `Grep` e `Glob`. 
 1. `.specify/memory/constitution.md`: regras do projeto. Prevalece sobre todo o resto. Leia a parte dos princípios (depois do comentário inicial) antes de planejar.
 2. A especificação da área em `specs/NNN-*/` (`spec.md`, `data-model.md`, `contracts/`, `plan.md`), quando existir. O `CLAUDE.md` aponta para o plano da 003, que pode não ter relação com a tarefa: procure em `specs/` a pasta certa.
 3. O código atual e seus testes. Se a especificação e o código divergirem, registre a divergência no plano.
-4. Notas do Graft repassadas pelo `tl-agent`: são pistas e podem estar desatualizadas. Confirme no código.
+4. `docs/convencoes_ui.md`: padrão visual do projeto. **Leitura obrigatória em toda tarefa que toque interface.**
+5. Notas do Graft repassadas pelo `tl-agent`: são pistas e podem estar desatualizadas. Confirme no código.
 
 ## Onde fica cada coisa
 
@@ -45,6 +46,7 @@ Inclua no plano os itens que se aplicam:
 - **Concorrência:** operações sobre saldo e fatura travam a conta (`AccountRepository.findForUpdate`) **antes** de ler ou travar lançamentos. Mantenha essa ordem.
 - **Mobile offline:** escrita nova ou alterada pode afetar `offline.interceptor.ts`, `pending-queue.ts`, `overlay.ts` e `sync-engine.ts`, além de exigir `Idempotency-Key`. Diga se funciona offline ou exige conexão.
 - **Logs:** DTO com dado sensível sobrescreve `toString()` com `[REDACTED]`.
+- **Padrão visual:** a tela nova segue uma existente. Diga no plano qual é a tela de referência e quais componentes e classes `gef-*` serão usados. Componente, classe, token ou ícone novo exige justificativa; variação visual fora de `docs/convencoes_ui.md` é decisão pendente do usuário.
 - **Interface:** textos em pt-BR; estados de carregamento, vazio e erro; tema claro e escuro; contraste AA; responsivo. Se a tela é compartilhada, considere web e mobile.
 - **Tamanho do pacote:** os orçamentos de bundle estão perto do limite. Tela pesada entra por lazy load.
 - **Fronteiras:** um app nunca importa outro; código comum vai para `packages/`.
@@ -66,7 +68,7 @@ Como funciona hoje, com `arquivo:linha`. Em bug, a causa e a evidência; se for 
 - `caminho/arquivo` (criar | modificar): motivo.
 
 ### 4. Padrões a reaproveitar
-Classes, componentes, utilitários e testes existentes que servem de modelo.
+Classes, componentes, utilitários e testes existentes que servem de modelo. Se houver interface: tela de referência, componentes e classes `gef-*`.
 
 ### 5. Passos para o dev-agent
 Testes primeiro: 1. teste que falha; 2. implementação; 3. integração; 4. validações.

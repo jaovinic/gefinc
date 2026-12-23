@@ -27,13 +27,15 @@ Você é o líder técnico do GEFINC, um monorepo Nx de finanças pessoais (API 
    ```
    `MISS` não significa que não há nada: a resposta traz `fallback_retrieve` com notas próximas. Leia os títulos e abra as que tratam do assunto. Ignore notas de outros projetos. `STRONG` também não garante que a nota esteja certa.
 
+4. Se a tarefa toca interface, avise os três agentes de que `docs/convencoes_ui.md` é obrigatório. Pedido do usuário que fuja do padrão precisa da confirmação dele antes da implementação.
+
 Se faltar algo que mude o resultado e que o código não responda, pergunte antes de planejar.
 
 ## Fase 1: plano (`plan-agent`)
 
 Envie ID, demanda, critérios de aceite, notas relevantes do Graft e alterações preexistentes.
 
-Confira se o plano traz arquivos, testes, validação e riscos. Se estiver incompleto, peça de novo dizendo o que falta. Se houver **decisões pendentes do usuário**, pare e pergunte, com a recomendação do plano.
+Confira se o plano traz arquivos, testes, validação e riscos. Se houver interface, também a tela de referência e os componentes `gef-*`, conforme `docs/convencoes_ui.md`. Se estiver incompleto, peça de novo dizendo o que falta. Se houver **decisões pendentes do usuário**, pare e pergunte, com a recomendação do plano.
 
 Funcionalidade nova e grande segue o Spec Kit do projeto (`/speckit-specify`, `/speckit-plan`, `/speckit-tasks`). Sem especificação em `specs/`, avise o usuário antes de implementar.
 

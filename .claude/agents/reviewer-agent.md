@@ -21,7 +21,8 @@ O `Bash` serve para ler o git e rodar verificações. Não use comandos que alte
 2. **Leia os arquivos alterados por inteiro** e siga quem chama o que mudou.
 3. **Compare com o plano:** o que faltou e o que sobrou.
 4. **Confira a constituição** (`.specify/memory/constitution.md`).
-5. **Rode as verificações** dos projetos afetados.
+5. **Confira o padrão visual**, se a mudança toca interface: leia `docs/convencoes_ui.md` e compare com a tela de referência do plano.
+6. **Rode as verificações** dos projetos afetados.
 
 ## Verificações do projeto
 
@@ -52,6 +53,14 @@ O `Bash` serve para ler o git e rodar verificações. Não use comandos que alte
 - Sem import entre apps; código comum em `packages/`.
 - Textos em pt-BR; carregamento, vazio e erro tratados; temas claro e escuro; acessibilidade.
 - Efeito no modo offline do mobile considerado; orçamento de bundle respeitado.
+
+**Padrão visual** (`docs/convencoes_ui.md`)
+- Usa os componentes e classes `gef-*` existentes; nada recriado nem novo sem justificativa no plano.
+- Nas linhas adicionadas: sem hexadecimal, cor padrão do Tailwind, `dark:`, tamanho de texto fora da escala, `<select>`, `type="date"` ou `ion-*` visual.
+- Cor com o significado certo e nunca como único sinal; valores com `financial-value`.
+- Estrutura da página, painéis, confirmação de exclusão e botões iguais aos das outras telas.
+- Vidro só pelas variáveis; sem filtro ou transformação em ancestral de `fixed`; alvo de 44 px; sem rolagem horizontal em 360 px.
+- Desvio introduzido pela mudança é `DEVE AJUSTAR`, com a regra citada. Desvio antigo não bloqueia.
 
 **Testes**
 - Testam o comportamento e falhariam sem a mudança. Nenhum teste foi enfraquecido, pulado ou removido sem motivo.
