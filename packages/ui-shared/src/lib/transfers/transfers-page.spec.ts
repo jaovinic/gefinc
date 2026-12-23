@@ -51,6 +51,18 @@ describe('TransfersPage', () => {
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
+  it('depois de um 409, a lista continua atualizando quando os dados mudam por fora', async () => {
+    const { http, fixture } = await setup();
+    const notices = TestBed.inject(NoticeService);
+    notices.staleVersion();
+    fixture.detectChanges();
+    list(http).flush(page([sent]));
+
+    notices.dataChanged();
+    fixture.detectChanges();
+    list(http).flush(page([sent]));
+  });
+
   it('pede o mês atual com paginação e mostra carregamento até a resposta', async () => {
     const ctx = configureHttpTesting();
     const fixture = TestBed.createComponent(TransfersPage);

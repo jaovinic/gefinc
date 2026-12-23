@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
-import { createAccount, register, todayIso, uniqueEmail, chooseOption, fillDate } from './support';
+import { createAccount, register, todayIso, uniqueEmail, chooseOption, fillDate, selectTrigger } from './support';
 
 /** Falhas de acessibilidade graves (WCAG 2 A e AA) da página aberta. */
 async function violations(page: Page) {
@@ -126,7 +126,7 @@ test.describe('acessibilidade (WCAG AA)', () => {
     // campo de texto, seletor, data e valor: o contorno e a borda no foco não usam o verde nem o ciano da marca
     for (const field of [
       form.getByLabel('Descrição ou loja'),
-      form.getByLabel('Categoria'),
+      selectTrigger(page, form, 'Categoria'),
       form.getByLabel('Data da compra'),
       form.getByLabel('Valor'),
     ]) {

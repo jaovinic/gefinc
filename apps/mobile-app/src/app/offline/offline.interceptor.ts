@@ -4,7 +4,7 @@ import { ADMIN_ERROR_CODES } from '@gefinc/core-models';
 import type { CategoryType, HolderType, RecurrenceType, TransactionPage, TransactionStatus } from '@gefinc/core-models';
 import { API_BASE_URL, NoticeService, ReferenceData } from '@gefinc/ui-shared';
 import { formatBRL, isoToBR, todayIso } from '@gefinc/utils';
-import { EMPTY, Observable, catchError, filter, from, of, switchMap, tap, throwError, timer } from 'rxjs';
+import { EMPTY, Observable, catchError, defer, filter, from, of, switchMap, tap, throwError, timer } from 'rxjs';
 import { BackgroundReads } from './background-reads';
 import { CacheStore } from './cache-store';
 import { NetworkStatus } from './network-status';
@@ -156,7 +156,16 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
 
   const op = queueable(req, base, () => reference.categories());
   if (op === null) {
-    return network.online() ? next(req) : throwError(() => offlineRequired());
+    if (!network.online()) {
+      return throwError(() => offlineRequired());
+    }
+    return next(req).pipe(
+      tap({
+        next: (event) => event instanceof HttpResponse && state.serverWrote(),
+        // Resposta perdida: o servidor pode ter aplicado.
+        error: (error: unknown) => isNetworkError(error) && state.serverWrote(),
+      }),
+    );
   }
   // A chave nasce já na primeira tentativa: se a resposta se perder com o servidor tendo registrado, o
   // reenvio da fila leva a mesma chave e o servidor devolve o resultado original, sem duplicar.
@@ -176,7 +185,12 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
     return enqueueAndNotify(false);
   }
   return next(req.clone({ setHeaders: { 'Idempotency-Key': key } })).pipe(
-    tap((event) => event instanceof HttpResponse && state.mutated()),
+    tap((event) => {
+      if (event instanceof HttpResponse) {
+        state.serverWrote();
+        state.mutated();
+      }
+    }),
     catchError((error: unknown) => {
       if (isNetworkError(error)) {
         return enqueueAndNotify(true);
@@ -192,6 +206,12 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
  * "conectado" sem internet, ou servidor lento), a cópia responde. Sem cópia, a rede é aguardada sem limite.
  */
 export const CACHE_FALLBACK_MS = 3_000;
+
+/**
+ * Espera máxima pelo servidor, contada do início, na lista de lançamentos e na fatura quando a cópia é anterior à
+ * última escrita: entregá-la aos 3 s mostraria o dado de antes e liberaria ações sobre ele.
+ */
+export const FRESH_READ_MAX_WAIT_MS = 30_000;
 
 /** Quanto tempo a leitura que perdeu para a cópia local segue viva em segundo plano antes de ser abandonada. */
 export const BACKGROUND_READ_MAX_MS = 60_000;
@@ -233,31 +253,54 @@ function get(
   const user = scope.id();
   const parsedUrl = new URL(req.urlWithParams, 'http://local');
   parsedUrl.searchParams.sort();
-  const backgroundKey = `${user}|${parsedUrl.pathname}${parsedUrl.search}`;
+  // Com as escritas na chave, a leitura de depois de uma ação não é cancelada por uma anterior ainda em andamento.
+  const keyFor = (writes: number): string => `${user}|${writes}|${parsedUrl.pathname}${parsedUrl.search}`;
+  const actionable = isTransactionList(req, base) || isInvoice(req, base);
+  const outdated = (hit: { syncedAt: Date }): boolean => actionable && hit.syncedAt.getTime() <= state.lastWriteAt;
+  const copy = () =>
+    from(cache.get<unknown>(req.urlWithParams)).pipe(
+      filter((hit): hit is { value: unknown; syncedAt: Date } => hit !== null && scope.id() === user),
+    );
 
   return new Observable<HttpEvent<unknown>>((subscriber) => {
     // A leitura perdeu para a cópia local mas segue viva: ao chegar, só renova a cópia e avisa as telas.
     let detached = false;
     let served: unknown;
-    const live$ = next(req).pipe(
-      tap((event) => {
-        if (event instanceof HttpResponse && event.status >= 200 && event.status < 300) {
-          if (user === null || scope.id() !== user) {
+    const backgroundKey = keyFor(state.writes());
+    const store = (body: unknown): void => {
+      state.markFresh();
+      const stored = cache.put(req.urlWithParams, body);
+      if (detached && JSON.stringify(body) !== JSON.stringify(served)) {
+        // Só avisa se mudou algo; do contrário, recarregar a tela repetiria a espera sem trazer nada novo.
+        void stored.then(() => notices.dataChanged()).catch(() => undefined);
+      } else {
+        void stored.catch(() => undefined);
+      }
+    };
+    const read = (): Observable<HttpEvent<unknown>> =>
+      defer(() => {
+        const writesAtStart = state.writes();
+        return next(req).pipe(
+          switchMap((event) => {
+            if (!(event instanceof HttpResponse)) {
+              return of(event);
+            }
             // Usuário mudou no caminho: nada é guardado, e portanto nada fica "atualizado" nem avisa as telas.
-            return;
-          }
-          state.markFresh();
-          const stored = cache.put(req.urlWithParams, event.body);
-          if (detached && JSON.stringify(event.body) !== JSON.stringify(served)) {
-            // Só avisa se mudou algo; do contrário, recarregar a tela repetiria a espera sem trazer nada novo.
-            void stored.then(() => notices.dataChanged()).catch(() => undefined);
-          } else {
-            void stored.catch(() => undefined);
-          }
-        }
-      }),
-      // A cópia guardada é a resposta original do servidor; o efeito das pendências é aplicado na saída.
-      switchMap((event) => (event instanceof HttpResponse && event.status === 200 ? of(event.clone({ body: overlay(event.body) })) : of(event))),
+            if (event.status >= 200 && event.status < 300 && user !== null && scope.id() === user) {
+              if (state.writes() === writesAtStart) {
+                store(event.body);
+              } else if (detached && !background.has(keyFor(state.writes()))) {
+                // Houve escrita no caminho e a tela segue com a cópia: a resposta pode ser a de antes, então a
+                // leitura é refeita para renovar a cópia e avisar as telas.
+                return read();
+              }
+            }
+            // A cópia guardada é a resposta original do servidor; o efeito das pendências é aplicado na saída.
+            return of(event.status === 200 ? event.clone({ body: overlay(event.body) }) : event);
+          }),
+        );
+      });
+    const live$ = read().pipe(
       catchError((error: unknown) => {
         if (isNetworkError(error)) {
           return detached ? EMPTY : fromCache();
@@ -270,8 +313,9 @@ function get(
     // vivo em segundo plano (um por endereço) para renovar a cópia; se já há um, este é cancelado.
     const fallback = timer(CACHE_FALLBACK_MS)
       .pipe(
-        switchMap(() => from(cache.get<unknown>(req.urlWithParams))),
-        filter((hit): hit is { value: unknown; syncedAt: Date } => hit !== null),
+        switchMap(copy),
+        // Relida no fim da espera: a cópia pode ter sido renovada ou apagada no meio tempo.
+        switchMap((hit) => (outdated(hit) ? timer(FRESH_READ_MAX_WAIT_MS - CACHE_FALLBACK_MS).pipe(switchMap(copy)) : of(hit))),
       )
       .subscribe({
         next: (hit) => {
@@ -329,6 +373,10 @@ function readsForAction(req: HttpRequest<unknown>, base: string): boolean {
 
 function isTransactionList(req: HttpRequest<unknown>, base: string): boolean {
   return req.method === 'GET' && req.url.split('?')[0] === `${base}/transactions`;
+}
+
+function isInvoice(req: HttpRequest<unknown>, base: string): boolean {
+  return /^\/accounts\/\d+\/invoices\/\d{4}-\d{2}$/.test(req.url.slice(base.length).split('?')[0]);
 }
 
 function offlineRequired(): HttpErrorResponse {

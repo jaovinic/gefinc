@@ -45,6 +45,9 @@ const POPOVER_GAP = 6;
       type="button"
       class="gef-btn-sm min-w-11 px-2.5"
       [attr.aria-label]="label()"
+      [attr.aria-disabled]="unavailable() || null"
+      [class.opacity-50]="unavailable()"
+      [class.cursor-not-allowed]="unavailable()"
       [attr.aria-haspopup]="viewport.compact() ? 'dialog' : 'menu'"
       [attr.aria-expanded]="opened()"
       [attr.aria-controls]="opened() && !viewport.compact() ? menuId : null"
@@ -117,6 +120,8 @@ export class ActionMenu {
   readonly heading = input('Ações');
   readonly items = input.required<readonly ActionMenuItem[]>();
   readonly disabled = input(false);
+  /** Indisponível por um instante: o gatilho não abre o menu, mas continua focável (um painel pode devolver o foco a ele). */
+  readonly unavailable = input(false);
   readonly selected = output<string>();
 
   protected readonly viewport = inject(Viewport);
@@ -163,7 +168,8 @@ export class ActionMenu {
     if (item.disabled) {
       return;
     }
-    this.close(false);
+    // O foco volta ao gatilho antes de emitir: quem abrir um painel a partir da ação o devolve a ele ao fechar.
+    this.close(true);
     this.selected.emit(item.id);
   }
 
@@ -213,7 +219,7 @@ export class ActionMenu {
   }
 
   private open(focusTarget: 'first' | 'last'): void {
-    if (this.disabled() || this.items().length === 0) {
+    if (this.disabled() || this.unavailable() || this.items().length === 0) {
       return;
     }
     if (this.viewport.compact()) {

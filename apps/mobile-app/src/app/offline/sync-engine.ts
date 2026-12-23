@@ -4,6 +4,7 @@ import { API_BASE_URL, NoticeService, messageFor, toProblem } from '@gefinc/ui-s
 import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { NetworkStatus } from './network-status';
 import { BYPASS_OFFLINE } from './offline-context';
+import { OfflineState } from './offline-state';
 import { PendingOp, PendingQueue } from './pending-queue';
 
 export interface SyncResult {
@@ -62,6 +63,7 @@ export class SyncEngine {
   private readonly queue = inject(PendingQueue);
   private readonly network = inject(NetworkStatus);
   private readonly notices = inject(NoticeService);
+  private readonly state = inject(OfflineState);
 
   readonly syncing = signal(false);
 
@@ -102,6 +104,8 @@ export class SyncEngine {
               })
               .pipe(timeout({ first: SEND_TIMEOUT_MS })),
           );
+          // Antes de sair da fila: sem a sobreposição, uma cópia anterior mostraria o dado de antes do envio.
+          this.state.serverWrote();
           await this.queue.remove(op.id);
           await this.passVersions(op, response);
           sent++;
@@ -118,6 +122,7 @@ export class SyncEngine {
             break;
           }
           if (op.kind === 'DELETE_GROUP' && problem.status === 404) {
+            this.state.serverWrote();
             await this.queue.remove(op.id);
             sent++;
             continue;

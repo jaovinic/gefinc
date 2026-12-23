@@ -1,5 +1,4 @@
-import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Invoice, InvoicePayment, InvoiceProjection, Transaction } from '@gefinc/core-models';
 import { DATA_FRESHNESS, InvoicesApi, NoticeService, PROJECTION_MONTHS, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
@@ -9,6 +8,7 @@ import { CreditLimitBar } from '../accounts/credit-limit-bar';
 import { DateField } from '../date-field/date-field';
 import { Icon } from '../icons/icon';
 import { ConfirmDialog } from '../layout/confirm-dialog';
+import { focusIfLost } from '../layout/focus';
 import { Sheet } from '../layout/sheet';
 import { MoneyInput } from '../money-input/money-input';
 import { MonthPicker } from '../month-picker/month-picker';
@@ -16,15 +16,16 @@ import { EmptyView, ErrorView, LoadingView } from '../state-views/state-views';
 import { SplitBadge } from '../transactions/split-badge';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefinc/utils';
+import type { Subscription } from 'rxjs';
 
 /** Faturas de cartão: itens, pagamento parcial ou total, desfazer e projeção dos próximos meses (FR-027, FR-034 a FR-039). */
 @Component({
   selector: 'gef-invoices-page',
-  imports: [AccountBadge, AccountPicker, ConfirmDialog, CreditLimitBar, DateField, FormsModule, Icon, NgTemplateOutlet, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet, SplitBadge],
+  imports: [AccountBadge, AccountPicker, ConfirmDialog, CreditLimitBar, DateField, FormsModule, Icon, EmptyView, ErrorView, LoadingView, MoneyInput, MonthPicker, Sheet, SplitBadge],
   template: `
     <section class="space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-title-lg font-bold">Faturas</h1>
+        <h1 #title tabindex="-1" class="text-title-lg font-bold">Faturas</h1>
         <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
           <div class="w-full min-w-0 sm:w-72">
             <gef-account-picker [compact]="true" label="Cartão" [accounts]="cards()" [ngModel]="cardId()" (ngModelChange)="cardId.set(+$event)" />
@@ -84,56 +85,27 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
 
         @if (inv.items.length > 0 && inv.remaining !== '0.00') {
           <div class="flex gap-3 sm:justify-end">
-            <button type="button" class="gef-btn-secondary flex flex-1 items-center justify-center gap-2 border-gefinc-primary bg-gefinc-primary/10 text-gefinc-primary sm:flex-none sm:px-6" (click)="openPayment('partial')">
+            <button
+              type="button"
+              class="gef-btn-secondary flex flex-1 items-center justify-center gap-2 border-gefinc-primary bg-gefinc-primary/10 text-gefinc-primary sm:flex-none sm:px-6"
+              [attr.aria-disabled]="locked() || null"
+              [class.opacity-50]="locked()"
+              [class.cursor-not-allowed]="locked()"
+              (click)="openPayment('partial')"
+            >
               <gef-icon name="wallet" [size]="18" />Pagar parte
             </button>
-            <button type="button" class="gef-btn-primary flex w-auto flex-1 items-center justify-center gap-2 sm:flex-none sm:px-6" (click)="openPayment('settle')">
+            <button
+              type="button"
+              class="gef-btn-primary flex w-auto flex-1 items-center justify-center gap-2 sm:flex-none sm:px-6"
+              [attr.aria-disabled]="locked() || null"
+              [class.opacity-50]="locked()"
+              [class.cursor-not-allowed]="locked()"
+              (click)="openPayment('settle')"
+            >
               <gef-icon name="check" [size]="18" />Quitar fatura
             </button>
           </div>
-        }
-
-        <ng-template #paymentTpl let-mode>
-          @if (mode === 'partial') {
-            <p>Quanto você vai pagar agora? (restante: {{ money(inv.remaining) }})</p>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <gef-money-input label="Valor do pagamento" [ngModel]="paymentAmount()" (ngModelChange)="paymentAmount.set($event); paymentError.set(null)" />
-              <gef-date-field
-                inputId="paidAt"
-                label="Data do pagamento"
-                [describedBy]="paymentError() ? 'payment-error' : null"
-                [ngModel]="paidAt"
-                (ngModelChange)="paidAt = $event; paymentError.set(null)"
-              />
-            </div>
-          } @else {
-            <p>Quitar a fatura pelo restante de <strong>{{ money(inv.remaining) }}</strong>?</p>
-            <gef-date-field
-              inputId="paidAt"
-              label="Data do pagamento"
-              [describedBy]="paymentError() ? 'payment-error' : null"
-              [ngModel]="paidAt"
-              (ngModelChange)="paidAt = $event; paymentError.set(null)"
-            />
-          }
-          @if (paymentError(); as text) {
-            <p id="payment-error" class="gef-field-error" role="alert">{{ text }}</p>
-          }
-          <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="paymentMode.set(null)">Cancelar</button>
-            <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmPayment(inv)">Confirmar</button>
-          </div>
-        </ng-template>
-        @if (paymentMode(); as mode) {
-          @if (viewport.compact()) {
-            <gef-sheet heading="Pagamento da fatura" [open]="true" (closed)="paymentMode.set(null)">
-              <div class="space-y-3"><ng-container *ngTemplateOutlet="paymentTpl; context: { $implicit: mode, inv: inv }" /></div>
-            </gef-sheet>
-          } @else {
-            <div class="space-y-3 gef-card p-4" role="dialog" aria-label="Pagamento da fatura">
-              <ng-container *ngTemplateOutlet="paymentTpl; context: { $implicit: mode, inv: inv }" />
-            </div>
-          }
         }
 
         @if (inv.items.length === 0) {
@@ -206,7 +178,15 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
               @for (payment of inv.payments; track payment.id) {
                 <li class="flex items-center justify-between px-4 py-3">
                   <span>{{ br(payment.paidAt) }} · <span class="financial-value">{{ money(payment.amount) }}</span></span>
-                  <button type="button" class="gef-btn-sm" [attr.aria-label]="'Desfazer pagamento de ' + br(payment.paidAt)" (click)="undo(payment)">Desfazer</button>
+                  <button
+                    type="button"
+                    class="gef-btn-sm"
+                    [attr.aria-label]="'Desfazer pagamento de ' + br(payment.paidAt)"
+                    [attr.aria-disabled]="locked() || null"
+                    [class.opacity-50]="locked()"
+                    [class.cursor-not-allowed]="locked()"
+                    (click)="undo(payment)"
+                  >Desfazer</button>
                 </li>
               }
             </ul>
@@ -273,6 +253,44 @@ import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefin
         </div>
       }
     </section>
+    <!-- O sheet fica sempre na tela: só assim ele devolve o foco a quem o abriu quando fecha. -->
+    <gef-sheet heading="Pagamento da fatura" [open]="paymentMode() !== null && invoice() !== null" [dismissible]="!acting()" (closed)="paymentMode.set(null)">
+      @if (paymentMode(); as mode) {
+        @if (invoice(); as inv) {
+          <div class="space-y-3">
+            @if (mode === 'partial') {
+              <p>Quanto você vai pagar agora? (restante: {{ money(inv.remaining) }})</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <gef-money-input label="Valor do pagamento" [ngModel]="paymentAmount()" (ngModelChange)="paymentAmount.set($event); paymentError.set(null)" />
+                <gef-date-field
+                  inputId="paidAt"
+                  label="Data do pagamento"
+                  [describedBy]="paymentError() ? 'payment-error' : null"
+                  [ngModel]="paidAt"
+                  (ngModelChange)="paidAt = $event; paymentError.set(null)"
+                />
+              </div>
+            } @else {
+              <p>Quitar a fatura pelo restante de <strong>{{ money(inv.remaining) }}</strong>?</p>
+              <gef-date-field
+                inputId="paidAt"
+                label="Data do pagamento"
+                [describedBy]="paymentError() ? 'payment-error' : null"
+                [ngModel]="paidAt"
+                (ngModelChange)="paidAt = $event; paymentError.set(null)"
+              />
+            }
+            @if (paymentError(); as text) {
+              <p id="payment-error" class="gef-field-error" role="alert">{{ text }}</p>
+            }
+            <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button type="button" class="gef-btn-secondary w-full sm:w-auto" [disabled]="acting()" (click)="paymentMode.set(null)">Cancelar</button>
+              <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmPayment(inv)">Confirmar</button>
+            </div>
+          </div>
+        }
+      }
+    </gef-sheet>
     <gef-confirm-dialog
       [open]="!!confirmingUndo()"
       heading="Desfazer pagamento da fatura"
@@ -295,6 +313,12 @@ export class InvoicesPage implements OnInit {
   protected readonly reference = inject(ReferenceData);
   protected readonly viewport = inject(Viewport);
   private readonly freshness = inject(DATA_FRESHNESS);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
+  private invoiceSub: Subscription | null = null;
+  private projectionSub: Subscription | null = null;
+  private loadSeq = 0;
 
   protected readonly month = signal(currentMonth());
   protected readonly cardId = signal(0);
@@ -310,6 +334,12 @@ export class InvoicesPage implements OnInit {
   protected readonly paymentMode = signal<'partial' | 'settle' | null>(null);
   /** Pagamento em andamento: toques repetidos não registram de novo. */
   protected readonly acting = signal(false);
+  /** Depois de pagar ou desfazer, a fatura na tela é antiga: as ações esperam a releitura. */
+  protected readonly refreshing = signal(false);
+  /** "Desfazer" do aviso ainda sem resposta. */
+  private readonly pendingUndos = signal(0);
+  /** O valor na tela vai mudar ou já mudou: pagar, quitar e desfazer esperam. */
+  protected readonly locked = computed(() => this.refreshing() || this.pendingUndos() > 0);
   /** Pagamento cujo desfazer aguarda confirmação (o desfazer imediato do aviso não pede). */
   protected readonly confirmingUndo = signal<InvoicePayment | null>(null);
   protected readonly undoError = signal<string | null>(null);
@@ -339,8 +369,11 @@ export class InvoicesPage implements OnInit {
       untracked(() => this.load());
     });
     effect(() => {
-      if (this.notices.staleVersionCount() > 0 || this.notices.dataChangedCount() > 0) {
-        untracked(() => this.load());
+      // Os dois sinais são lidos sempre: com o `||` direto, depois de um 409 o efeito deixaria de ouvir o segundo.
+      const stale = this.notices.staleVersionCount();
+      const changed = this.notices.dataChangedCount();
+      if (stale > 0 || changed > 0) {
+        untracked(() => this.load({ keepContent: true }));
       }
     });
   }
@@ -349,31 +382,80 @@ export class InvoicesPage implements OnInit {
     this.reference.refresh();
   }
 
-  protected load(): void {
+  /**
+   * `keepContent` relê a fatura sem trocar a tela pelo "carregando" nem fechar o painel, para não perder a posição.
+   * Só vale com uma fatura na tela: trocar de cartão ou de mês continua com a carga completa.
+   */
+  protected load(options: { keepContent?: boolean } = {}): void {
     const cardId = this.cardId();
     if (cardId === 0) {
       return;
     }
-    this.loading.set(true);
+    const keep = !!options.keepContent && this.invoice() !== null && !this.loading() && !this.loadError();
+    this.invoiceSub?.unsubscribe();
+    this.projectionSub?.unsubscribe();
+    if (!keep) {
+      this.loading.set(true);
+      this.paymentMode.set(null);
+    }
     this.loadError.set(null);
-    this.paymentMode.set(null);
-    this.api.invoice(cardId, this.month()).subscribe({
+    const seq = ++this.loadSeq;
+    this.invoiceSub = this.api.invoice(cardId, this.month()).subscribe({
       next: (invoice) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        const restore = keep && this.mayLoseFocus();
         this.invoice.set(invoice);
         this.staleAt.set(this.freshness());
         this.loading.set(false);
+        this.refreshing.set(false);
+        if (restore) {
+          this.focusTitleIfLost();
+        }
       },
       error: (e: unknown) => {
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        const restore = keep && this.mayLoseFocus();
         const problem = toProblem(e);
         this.loadError.set(messageFor(problem));
         this.loadOffline.set(isOfflineProblem(problem));
         this.loading.set(false);
+        if (restore) {
+          this.focusTitleIfLost();
+        }
       },
     });
-    this.api.projection(this.month(), PROJECTION_MONTHS, cardId).subscribe({
+    this.projectionSub = this.api.projection(this.month(), PROJECTION_MONTHS, cardId).subscribe({
       next: (projection) => this.projection.set(projection),
       error: () => this.projection.set(null),
     });
+  }
+
+  /** Depois de uma ação ou com o foco nesta tela: uma recarga de fundo não puxa o foco de quem só está lendo. */
+  private mayLoseFocus(): boolean {
+    return this.refreshing() || this.host.nativeElement.contains(document.activeElement);
+  }
+
+  /** O botão que abriu a ação pode ter sumido (fatura quitada, pagamento desfeito). */
+  private focusTitleIfLost(): void {
+    afterNextRender(() => focusIfLost(this.title()?.nativeElement), { injector: this.injector });
+  }
+
+  /** Depois de pagar ou desfazer: relê sem sair do lugar e bloqueia as ações até a resposta. */
+  private reloadAfterAction(): void {
+    this.closeOutdatedPayment();
+    this.refreshing.set(true);
+    this.load({ keepContent: true });
+  }
+
+  /** O painel mostra um valor que vai mudar. Com o pagamento já enviado ele fica, para mostrar a resposta. */
+  private closeOutdatedPayment(): void {
+    if (!this.acting()) {
+      this.paymentMode.set(null);
+    }
   }
 
   protected open(accountId: number, month: string): void {
@@ -422,6 +504,9 @@ export class InvoicesPage implements OnInit {
   }
 
   protected openPayment(mode: 'partial' | 'settle'): void {
+    if (this.locked()) {
+      return;
+    }
     this.message.set(null);
     this.paymentError.set(null);
     this.paidAt = todayIso();
@@ -430,7 +515,7 @@ export class InvoicesPage implements OnInit {
   }
 
   protected confirmPayment(invoice: Invoice): void {
-    if (this.acting()) {
+    if (this.acting() || this.locked()) {
       return;
     }
     const mode = this.paymentMode();
@@ -453,7 +538,7 @@ export class InvoicesPage implements OnInit {
     request.subscribe({
       next: (updated) => {
         this.acting.set(false);
-        this.load();
+        this.reloadAfterAction();
         this.reference.refresh();
         // O último pagamento da fatura é o que acabou de ser registrado; "Desfazer" o remove.
         const latest = [...(updated.payments ?? [])].sort((a, b) => b.id - a.id)[0];
@@ -470,6 +555,9 @@ export class InvoicesPage implements OnInit {
 
   /** Pede confirmação antes de desfazer um pagamento já registrado. */
   protected undo(payment: InvoicePayment): void {
+    if (this.locked()) {
+      return;
+    }
     this.undoError.set(null);
     this.confirmingUndo.set(payment);
   }
@@ -492,7 +580,7 @@ export class InvoicesPage implements OnInit {
       next: () => {
         this.acting.set(false);
         this.confirmingUndo.set(null);
-        this.load();
+        this.reloadAfterAction();
         this.reference.refresh();
         this.notices.toast('Pagamento desfeito.');
       },
@@ -506,15 +594,21 @@ export class InvoicesPage implements OnInit {
   /** Desfazer sem diálogo: só para o "Desfazer" do aviso logo após registrar o pagamento. */
   protected doUndo(paymentId: number, announce = true): void {
     this.message.set(null);
+    this.closeOutdatedPayment();
+    this.pendingUndos.update((n) => n + 1);
     this.api.undoPayment(paymentId).subscribe({
       next: () => {
-        this.load();
+        this.pendingUndos.update((n) => n - 1);
+        this.reloadAfterAction();
         this.reference.refresh();
         if (announce) {
           this.notices.toast('Pagamento desfeito.');
         }
       },
-      error: (e: unknown) => this.message.set(messageFor(toProblem(e))),
+      error: (e: unknown) => {
+        this.pendingUndos.update((n) => n - 1);
+        this.message.set(messageFor(toProblem(e)));
+      },
     });
   }
 }

@@ -57,7 +57,10 @@ test('fatura do cartão com pagamento parcial e conferência dos totais do paine
   // saldo das contas: o Cinema (90) e o pagamento parcial da fatura (30), ligada ao Itaú, saem da conta
   await expect(page.locator('[data-indicator="balance-total"]')).toContainText('-R$ 120,00');
   await expect(page.getByTestId('account-balance').filter({ hasText: 'Itaú' })).toContainText('-R$ 120,00');
-  await expect(page.locator('canvas[role="img"]')).toHaveCount(1); // rosca por categoria
+  // os gráficos só são montados quando entram na tela (@defer on viewport): rola até cada um antes de conferir
+  await page.getByRole('heading', { name: 'Gastos por categoria' }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('img', { name: /^Gastos por categoria/ })).toHaveCount(1); // rosca por categoria
+  await page.getByRole('heading', { name: 'Distribuição por cartão' }).scrollIntoViewIfNeeded();
   await expect(page.getByTestId('card-share-row')).toHaveCount(1); // barras por cartão (HTML)
   await expect(page.getByLabel('Legenda do gráfico por cartão')).toContainText('Nubank');
   await expect(page.getByLabel('Legenda do gráfico por categoria')).toContainText('Alimentação');

@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL, NoticeService } from '@gefinc/ui-shared';
 import { NetworkStatus } from './network-status';
+import { OfflineState } from './offline-state';
 import { BYPASS_OFFLINE } from './offline-context';
 import { NewPendingOp, PENDING_SCHEMA, PendingEntity, PendingOp, PendingQueue, followsVersion } from './pending-queue';
 import { MAX_RETRY_AFTER_MS, SEND_TIMEOUT_MS, SyncEngine, parseRetryAfterMs } from './sync-engine';
@@ -181,6 +182,56 @@ describe('SyncEngine (envio das operações pendentes)', () => {
 
     await jest.advanceTimersByTimeAsync(120_000);
     http.expectNone(`${API}/transaction-groups`);
+  });
+
+  it('envio aceito marca a escrita no servidor antes de tirar a operação da fila', async () => {
+    const state = TestBed.inject(OfflineState);
+    const wrote = jest.spyOn(state, 'serverWrote');
+    const removed = jest.spyOn(queue, 'remove');
+    await queue.enqueue(pay(9));
+
+    const done = engine.flush();
+    await tick();
+    http.expectOne(`${API}/transactions/9/pay`).flush({});
+    await done;
+
+    expect(wrote).toHaveBeenCalledTimes(1);
+    expect(wrote.mock.invocationCallOrder[0]).toBeLessThan(removed.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    ['recusa', 409],
+    ['erro passageiro', 500],
+    ['falha de rede', 0],
+  ])('envio sem sucesso (%s) não marca escrita no servidor', async (_name, status) => {
+    jest.useFakeTimers();
+    const wrote = jest.spyOn(TestBed.inject(OfflineState), 'serverWrote');
+    await queue.enqueue(pay(9));
+
+    const done = engine.flush();
+    await jest.advanceTimersByTimeAsync(0);
+    const request = http.expectOne(`${API}/transactions/9/pay`);
+    if (status === 0) {
+      request.error(new ProgressEvent('error'), { status: 0 });
+    } else {
+      request.flush({}, { status, statusText: 'Erro' });
+    }
+    await done;
+
+    expect(wrote).not.toHaveBeenCalled();
+    jest.clearAllTimers();
+  });
+
+  it('exclusão do que já não existe (404) marca a escrita: a cópia ainda tem o registro', async () => {
+    const wrote = jest.spyOn(TestBed.inject(OfflineState), 'serverWrote');
+    await queue.enqueue(deleteGroup(3));
+
+    const done = engine.flush();
+    await tick();
+    http.expectOne(`${API}/transaction-groups/3?confirm=true`).flush({}, { status: 404, statusText: 'Not Found' });
+    await done;
+
+    expect(wrote).toHaveBeenCalledTimes(1);
   });
 
   it('recusa do servidor (4xx) marca a operação com o motivo e segue com as demais', async () => {

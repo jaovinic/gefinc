@@ -188,7 +188,7 @@ type DiscountMode = 'discount' | 'final';
           <p class="gef-alert-error" role="alert">{{ err }}</p>
         }
 
-        <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button
             type="button"
             class="gef-btn-secondary w-full sm:w-auto"

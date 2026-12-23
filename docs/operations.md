@@ -88,6 +88,10 @@ Security e SQL em DEBUG. Por isso:
   última sincronização. Se a rede estiver "conectada" mas não responder em ~3 s, uma leitura que tem cópia é
   respondida pela cópia e o pedido segue vivo em segundo plano (até 60 s, um por endereço): se chegar, renova a
   cópia e, havendo diferença, as telas recarregam (leitura sem cópia espera a rede; escritas nunca têm esse limite).
+  Exceção: na lista de lançamentos e na fatura, uma cópia anterior à última alteração que o servidor recebeu não
+  responde aos 3 s; o app espera o servidor por até 30 s, para não mostrar o dado de antes nem liberar ações sobre
+  ele (falha de rede, manutenção e aparelho sem conexão continuam usando a cópia na hora). Uma leitura que começou
+  antes da alteração não é guardada. Essa marca fica só na memória: reiniciado o app, vale o limite de 3 s.
 - **Aquecimento da cópia:** depois do login, ao voltar ao primeiro plano e ao reconectar (no máximo a cada 15
   min, só com rede, desbloqueado e logado, uma requisição por vez e em ociosidade), o app busca contas
   (inclusive inativas), categorias, saldos, painel, lançamentos (1ª página, 25 itens) e fluxo de caixa do mês

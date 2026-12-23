@@ -12,10 +12,11 @@ const ITEMS: ActionMenuItem[] = [
 
 @Component({
   imports: [ActionMenu],
-  template: `<gef-action-menu label="Ações para Mercado" heading="Mercado" [items]="items()" (selected)="chosen.push($event)" />`,
+  template: `<gef-action-menu label="Ações para Mercado" heading="Mercado" [items]="items()" [unavailable]="unavailable()" (selected)="chosen.push($event)" />`,
 })
 class Host {
   readonly items = signal<ActionMenuItem[]>(ITEMS);
+  readonly unavailable = signal(false);
   readonly chosen: string[] = [];
 }
 
@@ -119,5 +120,39 @@ describe('ActionMenu', () => {
 
     expect(host.chosen).toEqual(['delete']);
     expect(el.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('indisponível, o gatilho segue focável, mas não abre o menu', () => {
+    const { fixture, host, el } = setup(false);
+    const trigger = el.querySelector('button[aria-label="Ações para Mercado"]') as HTMLButtonElement;
+    host.unavailable.set(true);
+    fixture.detectChanges();
+    trigger.click();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    fixture.detectChanges();
+
+    expect(trigger.disabled).toBe(false);
+    expect(el.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it.each([
+    ['desktop', false],
+    ['compacto', true],
+  ])('no %s, o foco já está no gatilho quando a escolha é emitida (quem abrir um painel devolve o foco a ele)', (_name, compact) => {
+    const { fixture, host, el } = setup(compact);
+    const trigger = el.querySelector('button[aria-label="Ações para Mercado"]') as HTMLButtonElement;
+    let focused: Element | null = null;
+    host.chosen.push = (id: string) => {
+      focused = document.activeElement;
+      return Array.prototype.push.call(host.chosen, id);
+    };
+    trigger.click();
+    fixture.detectChanges();
+
+    const item = el.querySelector('[role="menuitem"]') as HTMLButtonElement;
+    item.focus();
+    item.click();
+
+    expect(focused).toBe(trigger);
   });
 });
