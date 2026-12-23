@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { type Observable, type Subscription, TimeoutError, timeout } from 'rxjs';
@@ -76,7 +76,7 @@ export const IMPACT_WAIT_MS = 3_000;
   template: `
     <section class="space-y-4">
       <header class="flex flex-col gap-3 md:grid md:grid-cols-[auto_1fr] md:items-center md:gap-x-4 md:gap-y-3">
-        <h1 class="text-title-lg font-bold">Lançamentos</h1>
+        <h1 #title class="text-title-lg font-bold" tabindex="-1">Lançamentos</h1>
 
         @if (!periodActive() || holderView.hasMultipleHolders()) {
           <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center md:order-3 md:col-span-2">
@@ -266,7 +266,7 @@ export const IMPACT_WAIT_MS = 3_000;
               </div>
             }
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
               <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmPay(p.tx)">Confirmar</button>
             </div>
@@ -379,7 +379,7 @@ export const IMPACT_WAIT_MS = 3_000;
               </fieldset>
             }
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
               <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmEdit(p.tx)">Salvar</button>
             </div>
@@ -391,7 +391,7 @@ export const IMPACT_WAIT_MS = 3_000;
             </p>
             <gef-money-input label="Novo valor" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)" />
             <ng-container *ngTemplateOutlet="panelErrorTpl" />
-            <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div class="gef-sheet-actions flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" class="gef-btn-secondary w-full sm:w-auto" (click)="panel.set(null)">Cancelar</button>
               <button type="button" class="gef-btn-primary sm:w-auto" (click)="confirmAmount(p.tx)">Aplicar</button>
             </div>
@@ -400,23 +400,18 @@ export const IMPACT_WAIT_MS = 3_000;
             <gef-anticipate-panel
               [tx]="p.tx"
               [accountType]="isCard(p.tx) ? 'CREDIT_CARD' : 'STORE_CREDIT'"
-              (anticipated)="onAnticipated()"
+              (anticipated)="onAnticipated(p.tx)"
               (cancelled)="panel.set(null)"
             />
           }
         }
       </ng-template>
-      @if (panel(); as p) {
-        @if (viewport.compact()) {
-          <gef-sheet heading="Ação no lançamento" [open]="true" (closed)="panel.set(null)">
-            <div class="space-y-3"><ng-container *ngTemplateOutlet="panelTpl; context: { $implicit: p }" /></div>
-          </gef-sheet>
-        } @else {
-          <div class="space-y-3 gef-card p-4" role="dialog" aria-label="Ação no lançamento">
-            <ng-container *ngTemplateOutlet="panelTpl; context: { $implicit: p }" />
-          </div>
+      <!-- O sheet fica sempre na tela: só assim ele devolve o foco a quem o abriu quando fecha. -->
+      <gef-sheet heading="Ação no lançamento" [open]="panel() !== null" (closed)="panel.set(null)">
+        @if (panel(); as p) {
+          <div class="space-y-3"><ng-container *ngTemplateOutlet="panelTpl; context: { $implicit: p }" /></div>
         }
-      }
+      </gef-sheet>
       <gef-confirm-dialog
         [open]="!!confirming()"
         [heading]="confirming()?.kind === 'end' ? 'Encerrar lançamento' : 'Excluir lançamento'"
@@ -617,9 +612,11 @@ export const IMPACT_WAIT_MS = 3_000;
       </ng-template>
       <ng-template #actionsTpl let-tx>
         <gef-action-menu
+          [attr.data-tx-id]="tx.id"
           [label]="'Ações para ' + tx.description"
           [heading]="tx.description"
           [items]="menuItemsFor(tx)"
+          [unavailable]="refreshingGroups().has(tx.groupId)"
           (selected)="onMenuAction(tx, $event)"
         />
       </ng-template>
@@ -646,6 +643,9 @@ export class TransactionsPage implements OnInit {
   private readonly offlineWrites = inject(OFFLINE_WRITES);
   private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly freshness = inject(DATA_FRESHNESS);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
   protected readonly pageSize = PAGE_SIZE;
   /** Filtros iniciais vindos da rota (ex.: toque em um lembrete): `month`, `status` e `kind`. */
@@ -728,6 +728,11 @@ export class TransactionsPage implements OnInit {
     () => [this.kind() !== '', this.status() !== '', this.accountId() !== 0, this.categoryId() !== 0, this.selectedTagIds().length > 0, this.periodActive()].filter(Boolean).length,
   );
   protected readonly panel = signal<Panel | null>(null);
+  /**
+   * Grupos alterados por uma ação cuja recarga ainda não chegou: a linha na tela é a antiga, e agir sobre ela
+   * reenviaria dados já substituídos. É por grupo porque descrição, valor e antecipação mudam outras ocorrências.
+   */
+  protected readonly refreshingGroups = signal<ReadonlySet<number>>(new Set());
   /** Ação do painel em andamento: toques repetidos não registram a operação de novo. */
   protected readonly acting = signal(false);
   protected readonly confirming = signal<Confirming | null>(null);
@@ -807,10 +812,11 @@ export class TransactionsPage implements OnInit {
         this.load();
       });
     });
-    // Conflito de edição entre dispositivos: recarrega com a versão mais recente.
+    // Conflito de edição entre dispositivos ou dados alterados (envio das pendências, leitura que chegou depois da
+    // cópia local): atualiza a mesma consulta sem desmontar a lista, para não perder a posição.
     effect(() => {
       if (this.notices.staleVersionCount() > 0 || this.notices.dataChangedCount() > 0) {
-        untracked(() => this.load());
+        untracked(() => this.load({ keepList: true }));
       }
     });
   }
@@ -867,7 +873,12 @@ export class TransactionsPage implements OnInit {
     }
   }
 
-  protected load(): void {
+  /**
+   * `keepList` recarrega sem trocar a lista pelo "carregando", para não perder a rolagem. `focusTx` é o
+   * lançamento cujo menu recebe o foco caso a recarga o tenha derrubado (só vale com `keepList`); sem ele, vale o
+   * lançamento que está com o foco, o que cobre a recarga que substitui outra ainda em andamento.
+   */
+  protected load(options: { keepList?: boolean; focusTx?: number } = {}): void {
     this.loadSub?.unsubscribe();
     this.loadSub = null;
     this.summarySub?.unsubscribe();
@@ -881,7 +892,10 @@ export class TransactionsPage implements OnInit {
       this.tagSummary.set(null);
       return;
     }
-    this.loading.set(true);
+    // Sem lista na tela (erro) não há o que manter: mostra o carregando, e não um falso "vazio".
+    if (!options.keepList || this.loadError()) {
+      this.loading.set(true);
+    }
     this.loadError.set(null);
     const seq = ++this.loadSeq;
     const tagIds = this.selectedTagIds();
@@ -905,19 +919,29 @@ export class TransactionsPage implements OnInit {
           if (seq !== this.loadSeq) {
             return;
           }
+          const focusTx = options.keepList ? (options.focusTx ?? this.focusedTxId()) : undefined;
           this.items.set(result.content);
           this.total.set(result.totalElements);
           this.staleAt.set(this.freshness());
           this.loading.set(false);
+          this.refreshingGroups.set(new Set());
+          if (focusTx !== undefined) {
+            afterNextRender(() => this.restoreFocus(focusTx), { injector: this.injector });
+          }
         },
         error: (e: unknown) => {
           if (seq !== this.loadSeq) {
             return;
           }
+          // Lido antes de a lista dar lugar ao aviso de erro, que leva junto o botão com o foco.
+          const focusTx = options.keepList ? (options.focusTx ?? this.focusedTxId()) : undefined;
           const problem = toProblem(e);
           this.loadError.set(messageFor(problem));
           this.loadOffline.set(isOfflineProblem(problem));
           this.loading.set(false);
+          if (focusTx !== undefined) {
+            afterNextRender(() => this.restoreFocus(focusTx), { injector: this.injector });
+          }
         },
       });
     if (tagIds.length > 0) {
@@ -944,6 +968,28 @@ export class TransactionsPage implements OnInit {
     } else {
       this.tagSummary.set(null);
     }
+  }
+
+  /** Lançamento cujo menu está com o foco, se houver. */
+  private focusedTxId(): number | undefined {
+    const menu = document.activeElement?.closest('[data-tx-id]');
+    return menu && this.host.nativeElement.contains(menu) ? Number(menu.getAttribute('data-tx-id')) : undefined;
+  }
+
+  /** Depois da recarga a linha pode ter mudado de lugar ou saído da lista, e o foco se perde com ela. */
+  private restoreFocus(txId: number): void {
+    if (document.activeElement && document.activeElement !== document.body) {
+      return;
+    }
+    const trigger = this.host.nativeElement.querySelector<HTMLElement>(`[data-tx-id="${txId}"] button`);
+    // Sem rolar: manter a posição da lista vale mais do que seguir o item.
+    (trigger ?? this.title()?.nativeElement)?.focus({ preventScroll: true });
+  }
+
+  /** Recarga depois de uma ação sobre um lançamento: a lista fica na tela. */
+  private reloadAfter(tx: Transaction): void {
+    this.refreshingGroups.update((groups) => new Set(groups).add(tx.groupId));
+    this.load({ keepList: true, focusTx: tx.id });
   }
 
   protected goTo(page: number): void {
@@ -1042,6 +1088,10 @@ export class TransactionsPage implements OnInit {
   }
 
   protected onMenuAction(tx: Transaction, actionId: string): void {
+    // O menu pode ter sido aberto antes de a ação anterior terminar.
+    if (this.refreshingGroups().has(tx.groupId)) {
+      return;
+    }
     switch (actionId) {
       case 'pay':
         this.openPay(tx);
@@ -1104,10 +1154,10 @@ export class TransactionsPage implements OnInit {
     this.panel.set({ kind: 'anticipate', tx });
   }
 
-  protected onAnticipated(): void {
+  protected onAnticipated(tx: Transaction): void {
     this.panel.set(null);
     this.notices.toast('Parcelas antecipadas com sucesso.');
-    this.load();
+    this.reloadAfter(tx);
   }
 
   protected openEdit(tx: Transaction): void {
@@ -1247,6 +1297,7 @@ export class TransactionsPage implements OnInit {
       return;
     }
     this.run(
+      tx,
       this.api.pay(tx.id, this.paymentDate, undefined, paidFrom ?? undefined),
       income ? 'Recebimento registrado.' : 'Pagamento registrado.',
       () => this.unpay(tx, false),
@@ -1254,7 +1305,7 @@ export class TransactionsPage implements OnInit {
   }
 
   protected unpay(tx: Transaction, announce = true): void {
-    this.run(this.api.unpay(tx.id), announce ? (this.isIncome(tx) ? 'Recebimento desfeito.' : 'Pagamento desfeito.') : undefined);
+    this.run(tx, this.api.unpay(tx.id), announce ? (this.isIncome(tx) ? 'Recebimento desfeito.' : 'Pagamento desfeito.') : undefined);
   }
 
   protected confirmEdit(tx: Transaction): void {
@@ -1295,6 +1346,7 @@ export class TransactionsPage implements OnInit {
       splitsPatch = { splits: [] };
     }
     this.run(
+      tx,
       this.api.patch(tx.id, {
         description,
         ...(financial && amount ? { amount } : {}),
@@ -1335,10 +1387,10 @@ export class TransactionsPage implements OnInit {
     const finish = (): void => {
       this.acting.set(false);
       this.panel.set(null);
-      this.load();
     };
     const done = (skipped: number): void => {
       finish();
+      this.reloadAfter(tx);
       if (skipped > 0) {
         this.notices.toast(`Lançamento atualizado. ${keptSplitsNote(skipped)}`, {
           tone: 'warning',
@@ -1360,6 +1412,8 @@ export class TransactionsPage implements OnInit {
           next: () => done(skipped),
           error: (e: unknown) => {
             finish();
+            // Recarga completa: o aviso fica no topo da página e precisa ser visto.
+            this.load();
             // Com divididos de fora, pode ser que nenhuma categoria tenha mudado: não afirmar que mudou.
             const outcome = skipped > 0 ? 'A troca de categoria foi aplicada' : applied;
             const note = skipped > 0 ? ` ${keptSplitsNote(skipped)}` : '';
@@ -1377,7 +1431,7 @@ export class TransactionsPage implements OnInit {
   protected confirmAmount(tx: Transaction): void {
     const amount = this.editAmount();
     if (amount) {
-      this.run(this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber), 'Valor atualizado.');
+      this.run(tx, this.api.changeAmount(tx.groupId, tx.dueDate.slice(0, 7), amount, tx.installmentNumber), 'Valor atualizado.');
     }
   }
 
@@ -1436,6 +1490,7 @@ export class TransactionsPage implements OnInit {
   }
 
   private run(
+    tx: Transaction,
     request: { subscribe: (observer: { next: () => void; error: (e: unknown) => void }) => unknown },
     success?: string,
     undo?: () => void,
@@ -1450,7 +1505,7 @@ export class TransactionsPage implements OnInit {
       next: () => {
         this.acting.set(false);
         this.panel.set(null);
-        this.load();
+        this.reloadAfter(tx);
         if (success) {
           this.notices.toast(success, { undo });
         }

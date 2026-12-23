@@ -168,7 +168,10 @@ test.describe('receitas e despesas', () => {
       await chooseOption(page, dialog, 'Categoria', name);
       await expect(dialog.getByRole('radio', { name: 'Só esta ocorrência' })).toBeChecked();
       await dialog.getByRole('radio', { name: scope }).check();
+      // A lista fica na tela durante a recarga: sem esperar a resposta, o menu seguinte usaria a versão antiga.
+      const reloaded = page.waitForResponse((r) => r.url().includes('/transactions?') && r.request().method() === 'GET');
       await dialog.getByRole('button', { name: 'Salvar' }).click();
+      await reloaded;
       await expect(dialog).toHaveCount(0);
       await expect(row).toBeVisible();
     }

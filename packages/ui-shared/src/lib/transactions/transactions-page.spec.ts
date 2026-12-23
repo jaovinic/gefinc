@@ -1132,6 +1132,336 @@ describe('TransactionsPage', () => {
       expect(dialog.querySelector('form')).not.toBeNull();
     });
   });
+
+  describe('painel das ações sobreposto, foco e posição da lista (#76)', () => {
+    const installment = {
+      ...pending, id: 8, groupId: 108, accountId: 2, description: 'Notebook', recurrenceType: 'INSTALLMENT',
+      installmentNumber: 1, totalInstallments: 3,
+    };
+    const all = [pending, late, fixedIncome, installment];
+
+    const trigger = (el: HTMLElement, description: string) =>
+      el.querySelector<HTMLButtonElement>(`button[aria-label="Ações para ${description}"]`) as HTMLButtonElement;
+    const panelOf = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="dialog"].gef-sheet');
+
+    async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    const actions = [
+      ['Mercado', 'Pagar'],
+      ['Mercado', 'Editar'],
+      ['Salário', 'Alterar valor daqui'],
+      ['Notebook', 'Antecipar parcelas'],
+    ] as const;
+
+    /** A antecipação consulta o grupo ao abrir. */
+    function flushGroup(http: HttpTestingController, action: string) {
+      if (action === 'Antecipar parcelas') {
+        http.expectOne(`${API}/transaction-groups/108`).flush({ id: 108, transactions: [installment] });
+      }
+    }
+
+    it.each(actions)('no desktop, %s / "%s" abre um gef-sheet com o foco dentro', async (description, action) => {
+      const { http, el, fixture } = await setup(all);
+      chooseAction(fixture, el, description, action);
+      flushGroup(http, action);
+      await settle(fixture);
+
+      const dialog = panelOf(el) as HTMLElement;
+      expect(dialog.getAttribute('aria-label')).toBe('Ação no lançamento');
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Fechar');
+    });
+
+    it.each(actions)('Cancelar em %s / "%s" fecha o painel e devolve o foco ao menu do lançamento', async (description, action) => {
+      const { http, el, fixture } = await setup(all);
+      chooseAction(fixture, el, description, action);
+      flushGroup(http, action);
+      await settle(fixture);
+
+      clickButton(el, 'Cancelar');
+      await settle(fixture);
+
+      expect(panelOf(el)).toBeNull();
+      expect(document.activeElement).toBe(trigger(el, description));
+    });
+
+    it.each(['Escape', 'Fechar'])('%s também devolve o foco ao menu do lançamento', async (way) => {
+      const { el, fixture } = await setup(all);
+      chooseAction(fixture, el, 'Mercado', 'Editar');
+      await settle(fixture);
+
+      if (way === 'Escape') {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } else {
+        el.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Fechar"]')?.click();
+      }
+      await settle(fixture);
+
+      expect(panelOf(el)).toBeNull();
+      expect(document.activeElement).toBe(trigger(el, 'Mercado'));
+    });
+
+    async function saveEdit(options: { compact?: boolean } = {}) {
+      const ctx = await setup(all, options);
+      chooseAction(ctx.fixture, ctx.el, 'Mercado', 'Editar');
+      await settle(ctx.fixture);
+      clickButton(ctx.el, 'Salvar');
+      ctx.http.expectOne({ method: 'PATCH', url: `${API}/transactions/1` }).flush({ ...pending, version: 1 });
+      await settle(ctx.fixture);
+      return ctx;
+    }
+
+    it('salvar no desktop mantém a lista na tela durante a recarga e termina com o foco no menu', async () => {
+      const { http, el, fixture } = await saveEdit();
+      expect(el.querySelector('gef-loading')).toBeNull();
+      expect(trigger(el, 'Mercado')).not.toBeNull();
+
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+
+      expect(panelOf(el)).toBeNull();
+      expect(document.activeElement).toBe(trigger(el, 'Mercado'));
+    });
+
+    it('se o lançamento sai da lista depois de salvar, o foco vai para o título da tela', async () => {
+      const { http, el, fixture } = await saveEdit();
+      listRequest(http).flush(page([late]));
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+    });
+
+    it('se o lançamento muda de posição, o foco continua no menu dele', async () => {
+      const { http, el, fixture } = await saveEdit();
+      listRequest(http).flush(page([late, fixedIncome, installment, pending]));
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(trigger(el, 'Mercado'));
+    });
+
+    it('não rouba o foco que já está em outro elemento quando a recarga termina', async () => {
+      const { http, el, fixture } = await saveEdit();
+      const search = el.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement;
+      search.focus();
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(search);
+    });
+
+    it('no celular, salvar também mantém a lista na tela e termina com o foco no menu', async () => {
+      const { http, el, fixture } = await saveEdit({ compact: true });
+      expect(el.querySelector('gef-loading')).toBeNull();
+      expect(trigger(el, 'Mercado')).not.toBeNull();
+
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+
+      expect(panelOf(el)).toBeNull();
+      expect(document.activeElement).toBe(trigger(el, 'Mercado'));
+    });
+
+    it('no celular, se o lançamento sai da lista depois de salvar, o foco vai para o título da tela', async () => {
+      const { http, el, fixture } = await saveEdit({ compact: true });
+      listRequest(http).flush(page([late]));
+      await settle(fixture);
+
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+    });
+
+    it.each([
+      ['desktop', false],
+      ['celular', true],
+    ])('no %s, aviso de dados alterados logo após salvar não desmonta a lista nem perde o foco', async (_name, compact) => {
+      const { http, el, fixture } = await saveEdit({ compact });
+      const first = listRequest(http);
+
+      TestBed.inject(NoticeService).dataChanged();
+      await settle(fixture);
+
+      expect(first.cancelled).toBe(true);
+      expect(el.querySelector('gef-loading')).toBeNull();
+      // A recarga que substituiu a da ação também cuida do foco.
+      listRequest(http).flush(page([late]));
+      await settle(fixture);
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+    });
+
+    it('com a tela de erro, o aviso de dados alterados mostra o carregando (não a lista vazia)', async () => {
+      const { http, el, fixture } = await saveEdit({ compact: true });
+      listRequest(http).flush({}, { status: 500, statusText: 'Erro' });
+      await settle(fixture);
+      expect(el.querySelector('gef-error')).not.toBeNull();
+
+      TestBed.inject(NoticeService).dataChanged();
+      await settle(fixture);
+
+      expect(el.querySelector('gef-loading')).not.toBeNull();
+      expect(el.querySelector('gef-empty')).toBeNull();
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+    });
+
+    it.each([
+      ['desktop', false],
+      ['celular', true],
+    ])('no %s, conflito de versão com o painel aberto recarrega sem desmontar a lista', async (_name, compact) => {
+      const { http, el, fixture } = await setup(all, { compact });
+      chooseAction(fixture, el, 'Mercado', 'Editar');
+      await settle(fixture);
+
+      TestBed.inject(NoticeService).staleVersion();
+      await settle(fixture);
+
+      expect(el.querySelector('gef-loading')).toBeNull();
+      expect(trigger(el, 'Mercado')).not.toBeNull();
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+      expect(panelOf(el)).not.toBeNull();
+    });
+
+    it.each(actions)('no celular, %s / "%s" abre com o foco dentro e Cancelar o devolve ao menu', async (description, action) => {
+      const { http, el, fixture } = await setup(all, { compact: true });
+      chooseAction(fixture, el, description, action);
+      flushGroup(http, action);
+      await settle(fixture);
+      expect(panelOf(el)?.contains(document.activeElement)).toBe(true);
+
+      clickButton(el, 'Cancelar');
+      await settle(fixture);
+
+      expect(panelOf(el)).toBeNull();
+      expect(document.activeElement).toBe(trigger(el, description));
+    });
+
+    it('confirmar a antecipação no desktop mantém a lista e devolve o foco ao menu', async () => {
+      const { http, el, fixture } = await setup(all);
+      chooseAction(fixture, el, 'Notebook', 'Antecipar parcelas');
+      http.expectOne(`${API}/transaction-groups/108`).flush({
+        id: 108,
+        transactions: [{ ...installment, dueDate: '2999-01-15' }],
+      });
+      await settle(fixture);
+      clickButton(el, 'Selecionar todas');
+      await settle(fixture);
+      clickButton(el, 'Confirmar antecipação');
+      http.expectOne({ method: 'POST', url: `${API}/transaction-groups/108/anticipate` }).flush({ id: 108, transactions: [] });
+      await settle(fixture);
+
+      expect(el.querySelector('gef-loading')).toBeNull();
+      listRequest(http).flush(page(all));
+      await settle(fixture);
+      expect(document.activeElement).toBe(trigger(el, 'Notebook'));
+    });
+
+    it('os botões do painel ficam no rodapé fixo (gef-sheet-actions)', async () => {
+      const { http, el, fixture } = await setup(all);
+      for (const [description, action] of actions) {
+        chooseAction(fixture, el, description, action);
+        flushGroup(http, action);
+        await settle(fixture);
+        const footer = panelOf(el)?.querySelector('.gef-sheet-actions') as HTMLElement;
+        expect(footer?.textContent).toContain('Cancelar');
+        clickButton(el, 'Cancelar');
+        await settle(fixture);
+      }
+    });
+
+    describe('enquanto a recarga pós-ação não chega, o lançamento não aceita outra ação', () => {
+      const renamed = { ...pending, description: 'Feira', version: 0 };
+      const menuOf = (el: HTMLElement) => el.querySelector('[role="menu"]');
+
+      it.each([
+        ['desktop', false],
+        ['celular', true],
+      ])('no %s, depois de salvar, "Editar" não abre com o dado antigo', async (_name, compact) => {
+        const { http, el, fixture } = await saveEdit({ compact });
+        const button = trigger(el, 'Mercado');
+
+        // indisponível de forma perceptível, mas ainda focável (o painel devolve o foco a ele)
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        expect(button.disabled).toBe(false);
+        expect(button.classList.contains('opacity-50')).toBe(true);
+        expect(document.activeElement).toBe(button);
+        button.click();
+        await settle(fixture);
+        expect(menuOf(el)).toBeNull();
+        expect(panelOf(el)).toBeNull();
+
+        listRequest(http).flush(page([renamed, late]));
+        await settle(fixture);
+
+        expect(trigger(el, 'Feira').getAttribute('aria-disabled')).toBeNull();
+        chooseAction(fixture, el, 'Feira', 'Editar');
+        await settle(fixture);
+        expect(el.querySelector<HTMLInputElement>('#editDescription')?.value).toBe('Feira');
+      });
+
+      it('menu que já estava aberto quando a ação terminou não abre o formulário', async () => {
+        const { http, el, fixture } = await setup([paid]);
+        chooseAction(fixture, el, 'Cinema', 'Desfazer');
+        const menu = openActions(fixture, el, 'Cinema');
+        http.expectOne({ method: 'POST', url: `${API}/transactions/3/unpay` }).flush({});
+        await settle(fixture);
+
+        Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+          .find((b) => b.textContent?.trim() === 'Editar')
+          ?.click();
+        await settle(fixture);
+
+        expect(panelOf(el)).toBeNull();
+        listRequest(http).flush(page([paid]));
+        await settle(fixture);
+      });
+
+      it('vale para as outras ocorrências do mesmo grupo, e não para as dos demais', async () => {
+        const sibling = { ...pending, id: 12, description: 'Mercado 2' };
+        const { http, el, fixture } = await setup([pending, sibling, late]);
+        chooseAction(fixture, el, 'Mercado', 'Editar');
+        await settle(fixture);
+        clickButton(el, 'Salvar');
+        http.expectOne({ method: 'PATCH', url: `${API}/transactions/1` }).flush({});
+        await settle(fixture);
+
+        expect(trigger(el, 'Mercado 2').getAttribute('aria-disabled')).toBe('true');
+        expect(trigger(el, 'Luz').getAttribute('aria-disabled')).toBeNull();
+        listRequest(http).flush(page([pending, sibling, late]));
+        await settle(fixture);
+        expect(trigger(el, 'Mercado 2').getAttribute('aria-disabled')).toBeNull();
+      });
+
+      it('a recarga que substitui a da ação mantém o bloqueio até chegar dado novo', async () => {
+        const { http, el, fixture } = await saveEdit();
+        const first = listRequest(http);
+        TestBed.inject(NoticeService).dataChanged();
+        await settle(fixture);
+
+        expect(first.cancelled).toBe(true);
+        expect(trigger(el, 'Mercado').getAttribute('aria-disabled')).toBe('true');
+        listRequest(http).flush(page(all));
+        await settle(fixture);
+        expect(trigger(el, 'Mercado').getAttribute('aria-disabled')).toBeNull();
+      });
+
+      it('se a recarga falha, o foco vai para o título e tentar de novo libera o lançamento', async () => {
+        const { http, el, fixture } = await saveEdit();
+        listRequest(http).flush({}, { status: 500, statusText: 'Erro' });
+        await settle(fixture);
+
+        expect(el.querySelector('gef-error')).not.toBeNull();
+        expect(document.activeElement).toBe(el.querySelector('h1'));
+        clickButton(el, 'Tentar novamente');
+        await settle(fixture);
+        listRequest(http).flush(page(all));
+        await settle(fixture);
+        expect(trigger(el, 'Mercado').getAttribute('aria-disabled')).toBeNull();
+      });
+    });
+  });
 });
 
 describe('TransactionsPage - toque duplo', () => {
