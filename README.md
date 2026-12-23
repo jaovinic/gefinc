@@ -276,11 +276,52 @@ npx nx run mobile-app:sync
 # 2. Conferir que o bundle aponta para a API de produção
 npx nx run mobile-app:check-prod-bundle
 
-# 3. Gerar APK instalável (assinatura debug para instalação direta no aparelho)
-cd apps/mobile-app/android && ./gradlew assembleDebug
+# 3. Gerar APK de produção assinado (requer as 4 variáveis de keystore abaixo)
+export ANDROID_KEYSTORE_PATH=/caminho/seguro/gefinc-release.keystore
+export ANDROID_KEYSTORE_PASSWORD='...'
+export ANDROID_KEY_ALIAS='gefinc-release'
+export ANDROID_KEY_PASSWORD='...'
+cd apps/mobile-app/android && ./gradlew assembleRelease -PappVersionCode=1008002 -PappVersionName=1.8.2
 ```
 
-O APK é gerado em `apps/mobile-app/android/app/build/outputs/apk/debug/app-debug.apk`.
+O APK de produção assinado é gerado em `apps/mobile-app/android/app/build/outputs/apk/release/app-release.apk`. Para instalação rápida de desenvolvimento sem keystore de release, ainda é possível usar `./gradlew assembleDebug` (saída em `app/build/outputs/apk/debug/app-debug.apk`).
+
+#### Release automatizado do APK de produção (GitHub Actions)
+
+O workflow [`.github/workflows/release-android.yml`](.github/workflows/release-android.yml) compila, valida (`check-prod-bundle`, `apksigner verify` e verificação de APK não-debuggable) e publica automaticamente uma **GitHub Release** (`--latest`) com `gefinc-<tag>-android.apk` e `SHA256SUMS.txt` sempre que `main` receber alterações que afetem o `mobile-app` ou seus pacotes compartilhados (`packages/`). Consulte o [Guia operacional passo a passo de release do APK Android](docs/release-android-apk.md) para o checklist completo de implantação, validação em `dry_run` e troubleshooting.
+
+- **Somente produção assinada (`assembleRelease`):** o workflow não faz fallback para `assembleDebug`. Se qualquer segredo da keystore estiver ausente, o job falha imediatamente.
+- **Disparo manual (`workflow_dispatch`):** em *Actions > Release Android APK > Run workflow* é possível escolher o incremento SemVer (`patch`/`minor`/`major`), informar uma versão explícita (`version`) ou ativar `dry_run` (gera o APK e salva como artifact por 7 dias sem criar tag/release).
+- **Escape hatch:** inclua `[skip release]` ou `[skip mobile-release]` na mensagem do commit na `main` para pular a geração de release naquele push.
+- **Migração a partir da `v1.8.1` ou anterior:** versões até `v1.8.1` usavam chave `debug`; quem tiver uma delas instalada precisa desinstalar o app uma única vez antes de migrar para a release assinada de produção. Depois disso, todas as atualizações instalam diretamente por cima.
+
+**Configuração única da keystore de produção (4 GitHub Secrets obrigatórios):**
+
+```bash
+# 1. Gerar a keystore definitiva de produção fora do repositório (PKCS12, RSA 4096, validade ~25 anos)
+keytool -genkeypair -v \
+  -storetype PKCS12 \
+  -keystore ~/gefinc-release.keystore \
+  -alias gefinc-release \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000 \
+  -dname "CN=GEFINC, OU=Mobile, O=JVTech, L=Sao Paulo, ST=SP, C=BR"
+
+# 2. Codificar a keystore em Base64 em uma única linha (sem quebras)
+base64 -w 0 ~/gefinc-release.keystore > ~/gefinc-release.keystore.b64
+
+# 3. Cadastrar os 4 segredos no repositório (ou via Settings > Secrets and variables > Actions)
+gh secret set ANDROID_KEYSTORE_BASE64 < ~/gefinc-release.keystore.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS --body "gefinc-release"
+gh secret set ANDROID_KEY_PASSWORD
+
+# 4. Remover o arquivo .b64 temporário após cadastrar os secrets
+rm -f ~/gefinc-release.keystore.b64
+```
+
+> **Backup obrigatório:** nunca versione a keystore nem as senhas no Git. Guarde uma cópia cifrada de `gefinc-release.keystore` e das senhas em um cofre de senhas/backup seguro — se a chave de assinatura for perdida, os usuários não conseguirão atualizar o aplicativo por cima sem desinstalar.
 
 > Para desenvolver o app no aparelho contra a API local, gere o build com `npx nx build mobile-app --configuration=development`, sincronize (`cd apps/mobile-app && npx cap sync android`), exponha a API via `adb reverse tcp:8080 tcp:8080` e depois retorne ao build de produção com `npx nx run mobile-app:sync --skip-nx-cache`. O projeto iOS pode ser aberto no Xcode via `npx nx run mobile-app:open -- ios`.
 
@@ -292,6 +333,7 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 
 - [Deploy Self-Hosted com Docker Compose + Cloudflare Tunnel](docs/deploy-self-hosted-cloudflare-tunnel.md)
 - [Deploy em Oracle Cloud Always Free (ARM A1 Flex)](docs/deploy-oracle-a1-flex.md)
+- [Release Automatizada do APK Android de Produção](docs/release-android-apk.md)
 - [Operação: backups, logs, limites de login, offline e teste de carga](docs/operations.md)
 
 ---

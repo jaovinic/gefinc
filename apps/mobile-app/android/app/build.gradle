@@ -1,5 +1,50 @@
 apply plugin: 'com.android.application'
 
+def resolveAppVersionCode = { ->
+    if (!project.hasProperty('appVersionCode')) {
+        return 1
+    }
+    def raw = project.property('appVersionCode').toString().trim()
+    int parsed
+    try {
+        parsed = Integer.parseInt(raw)
+    } catch (NumberFormatException ignored) {
+        throw new GradleException("Propriedade -PappVersionCode inválida: '${raw}'. Informe um número inteiro positivo.")
+    }
+    if (parsed <= 0) {
+        throw new GradleException("Propriedade -PappVersionCode deve ser maior que zero (recebido: ${parsed}).")
+    }
+    return parsed
+}
+
+def resolveAppVersionName = { ->
+    if (!project.hasProperty('appVersionName')) {
+        return "1.0"
+    }
+    def raw = project.property('appVersionName').toString().trim()
+    if (raw.isEmpty()) {
+        throw new GradleException("Propriedade -PappVersionName não pode ser vazia.")
+    }
+    return raw
+}
+
+def releaseSigningEnvVars = [
+    ANDROID_KEYSTORE_PATH    : System.getenv('ANDROID_KEYSTORE_PATH')?.trim(),
+    ANDROID_KEYSTORE_PASSWORD: System.getenv('ANDROID_KEYSTORE_PASSWORD'),
+    ANDROID_KEY_ALIAS        : System.getenv('ANDROID_KEY_ALIAS')?.trim(),
+    ANDROID_KEY_PASSWORD     : System.getenv('ANDROID_KEY_PASSWORD'),
+]
+def providedReleaseSigningVars = releaseSigningEnvVars.findAll { it.value != null && !it.value.trim().isEmpty() }
+def missingReleaseSigningVars = releaseSigningEnvVars.findAll { it.value == null || it.value.trim().isEmpty() }.keySet()
+
+if (!providedReleaseSigningVars.isEmpty() && !missingReleaseSigningVars.isEmpty()) {
+    throw new GradleException(
+        "Configuração parcial de assinatura Android release. Defina todas as 4 variáveis de ambiente ou nenhuma. Ausentes: ${missingReleaseSigningVars.join(', ')}"
+    )
+}
+
+def hasReleaseSigningConfig = providedReleaseSigningVars.size() == releaseSigningEnvVars.size()
+
 android {
     namespace = "com.jvtech.gefinc"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +52,8 @@ android {
         applicationId "com.jvtech.gefinc"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode resolveAppVersionCode()
+        versionName resolveAppVersionName()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +61,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (hasReleaseSigningConfig) {
+        signingConfigs {
+            release {
+                storeFile file(releaseSigningEnvVars.ANDROID_KEYSTORE_PATH)
+                storePassword releaseSigningEnvVars.ANDROID_KEYSTORE_PASSWORD
+                keyAlias releaseSigningEnvVars.ANDROID_KEY_ALIAS
+                keyPassword releaseSigningEnvVars.ANDROID_KEY_PASSWORD
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigningConfig) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

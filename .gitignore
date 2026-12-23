@@ -14,6 +14,7 @@ target/
 *.jar
 *.war
 !.mvn/wrapper/maven-wrapper.jar
+!apps/mobile-app/android/gradle/wrapper/gradle-wrapper.jar
 
 # Mobile (Capacitor / Ionic)
 apps/mobile-app/android/app/build/
