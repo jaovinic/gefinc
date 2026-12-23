@@ -157,7 +157,7 @@ gefinc/
 │   ├── ui-shared/           # Componentes Angular compartilhados, cliente HTTP, tema e gráficos
 │   └── utils/               # Utilitários puros (parcelas, vencimento de cartão, moeda BRL)
 │
-├── docs/                    # Identidade visual, screenshots, operação e guias de deploy self-hosted
+├── docs/                    # Identidade visual, convenções de interface, screenshots, operação e guias de deploy self-hosted
 ├── specs/                   # Especificações, planos e contratos de domínio (Spec Kit)
 ├── tools/                   # Gerador de assets da marca, build da landing e verificador de bundle de produção
 ├── docker-compose.yml       # PostgreSQL 16 e Mailpit para desenvolvimento local
@@ -176,7 +176,7 @@ gefinc/
 | **Relatórios** | [OpenPDF 3](https://github.com/LibrePDF/OpenPDF) (usado sob MPL 2.0) com as fontes DejaVu Sans embutidas ([licença](apps/api-server/src/main/resources/fonts/LICENSE-DejaVu.txt)) |
 | **Frontend Web** | Angular 22 (Standalone Components, Signals, `@defer`), Tailwind CSS 4, Chart.js |
 | **Mobile** | Ionic 9, Capacitor 8 (Biometria, Secure Storage, Local Notifications, Network, Haptics, Filesystem, Share) |
-| **Landing Page** | HTML/JS estático, Tailwind CSS 4, fontes self-hosted (`@fontsource-variable/plus-jakarta-sans`), CSP com hash SHA-256 gerado no build |
+| **Landing Page** | HTML/JS estático, Tailwind CSS 4, fontes self-hosted (`@fontsource-variable/plus-jakarta-sans`), CSP com hash SHA-256 gerado no build, imagens publicadas com o hash do conteúdo no nome |
 | **Contrato & Qualidade** | OpenAPI 3.1 (`openapi-typescript` + `openapi-request-validator-mockmvc`), Jest, JUnit 5, Testcontainers, Playwright, axe-core, Spotless, k6 |
 
 **Dependências da exportação:** o JDK não gera PDF, e o OpenPDF traz tabelas paginadas com cabeçalho repetido sem a diagramação manual do PDFBox; o `brotli4j` que ele declara (só para fontes WOFF2, com binários nativos) é excluído. No app, a WebView não baixa arquivos: `@capacitor/filesystem` grava o arquivo no cache e `@capacitor/share` abre o compartilhamento do sistema (ambos oficiais do Capacitor).
@@ -236,7 +236,7 @@ npx nx run core-models:generate
 # Validação de ferramentas, landing page e bundle de produção
 npm run brand:test
 npm run tools:test
-npx nx build landing
+npx nx run-many -t lint test build -p landing
 npx nx run mobile-app:check-prod-bundle
 npx nx run web-app:check-prod-bundle
 ```
@@ -256,6 +256,10 @@ O GEFINC segue o design system **Aurora FinTech** ([docs/gefinc_identidade_visua
 npm run brand:generate
 npm run brand:test
 ```
+
+**Antes de criar ou alterar uma tela**, siga as [convenções de interface](docs/convencoes_ui.md): tokens de tema, escala de texto, componentes compartilhados e acessibilidade. O Tailwind CSS 4 é configurado em CSS, em [`theme.css`](packages/ui-shared/src/styles/theme.css) (não há `tailwind.config.js`), e os testes de `ui-shared` recusam cores da paleta padrão do Tailwind e tamanhos de texto fora da escala.
+
+**Para trocar um print**, substitua o arquivo em `apps/landing/public/images/` (site) e a cópia de mesmo nome em `docs/screenshots/` (este README). No site, o build muda a URL da imagem quando o conteúdo muda; não use `?v=`.
 
 ---
 
@@ -339,6 +343,10 @@ O repositório inclui a stack completa de produção em [`docker-compose.selfhos
 ---
 
 ## 📚 Documentação & Modelo de Dados
+
+### Interface
+- [Convenções de interface](docs/convencoes_ui.md)
+- [Identidade visual e design system](docs/gefinc_identidade_visual_design_system.md)
 
 ### Especificações (Spec Kit)
 - [001 — Gestão Financeira Pessoal](specs/001-personal-finance-management/) (`spec.md`, `plan.md`, `data-model.md`, `quickstart.md`)
