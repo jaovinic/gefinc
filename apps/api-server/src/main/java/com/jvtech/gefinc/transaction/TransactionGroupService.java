@@ -119,12 +119,16 @@ public class TransactionGroupService {
 
   /**
    * Grupo com as suas ocorrências. {@code skippedSplits} conta os lançamentos divididos que uma
-   * troca de categoria em lote deixou de fora.
+   * troca de categoria em lote deixou de fora. {@code reassigned} traz as ocorrências cuja
+   * categoria (e {@code version}) a edição do grupo mudou; {@code null} nas demais operações.
    */
   public record GroupView(
-      TransactionGroup group, List<Transaction> transactions, int skippedSplits) {
+      TransactionGroup group,
+      List<Transaction> transactions,
+      int skippedSplits,
+      List<Long> reassigned) {
     public GroupView(TransactionGroup group, List<Transaction> transactions) {
-      this(group, transactions, 0);
+      this(group, transactions, 0, null);
     }
   }
 
@@ -467,6 +471,12 @@ public class TransactionGroupService {
             .toList();
     Set<Long> divided = dividedIds(userId, pending);
     int skipped = skippedSplits(pending, divided, target.getId());
+    // As mesmas linhas que a troca em lote alcança (ver reassignPendingOfGroup).
+    List<Long> reassigned =
+        pending.stream()
+            .filter(tx -> !divided.contains(tx.getId()) && tx.getCategoryId() != target.getId())
+            .map(Transaction::getId)
+            .toList();
     // Se nenhuma pendente vai mudar, o grupo não assume uma categoria que elas não têm.
     boolean keepsGroupCategory =
         group.getRecurrenceType() != RecurrenceType.FIXED
@@ -485,7 +495,8 @@ public class TransactionGroupService {
     }
     transactions.reassignPendingOfGroup(groupId, userId, target.getId());
     events.publishEvent(new FinancialDataChangedEvent(userId));
-    return withSkipped(get(userId, groupId), skipped);
+    GroupView view = get(userId, groupId);
+    return new GroupView(view.group(), view.transactions(), skipped, reassigned);
   }
 
   private Set<Long> dividedIds(long userId, List<Transaction> candidates) {
@@ -504,7 +515,7 @@ public class TransactionGroupService {
   }
 
   private static GroupView withSkipped(GroupView view, int skipped) {
-    return new GroupView(view.group(), view.transactions(), skipped);
+    return new GroupView(view.group(), view.transactions(), skipped, view.reassigned());
   }
 
   /**

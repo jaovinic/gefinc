@@ -6743,6 +6743,8 @@ export interface components {
             transactions: components["schemas"]["Transaction"][];
             /** @description Lançamentos divididos pendentes, alcançados pela operação, que mantiveram a categoria. Presente só na resposta de `PUT /transaction-groups/{groupId}` e de `amount-changes`, quando maior que zero. */
             skippedSplitCount?: number;
+            /** @description Ocorrências que esta edição mudou de categoria e que, por isso, tiveram a `version` incrementada. Presente só na resposta de `PUT /transaction-groups/{groupId}`, mesmo vazia. */
+            reassignedTransactionIds?: number[];
         };
         GroupImpact: {
             paidCount: number;

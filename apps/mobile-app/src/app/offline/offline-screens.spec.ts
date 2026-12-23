@@ -109,6 +109,14 @@ describe('telas de leitura sem conexão (interceptor real + cópia local real)',
   }
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
+  // A primeira abertura paga a partida a frio (compilar as telas, iniciar a criptografia), várias vezes mais lenta que
+  // as seguintes. Feita aqui, ela não disputa o limite do primeiro teste com a máquina carregada (issue #69).
+  beforeAll(async () => {
+    for (const page of [DashboardPage, TransactionsPage]) {
+      (await open<unknown>(page, {})).fixture.destroy();
+    }
+  }, 30_000);
+
   const reference = { '/accounts?includeInactive=true': [], '/categories': [] };
   const dashboardSeed = (month_: unknown) => ({ [`/dashboard?month=${month}`]: month_, '/balances': noBalances, ...reference });
 

@@ -199,7 +199,8 @@ public final class TransactionDtos {
       YearMonth endMonth,
       long version,
       List<TransactionResponse> transactions,
-      Integer skippedSplitCount) {
+      Integer skippedSplitCount,
+      List<Long> reassignedTransactionIds) {
     /** Sem dados do usuário em logs: o valor nunca é impresso (FR-003). */
     @Override
     public String toString() {
