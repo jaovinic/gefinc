@@ -29,6 +29,7 @@ async function seed(request: APIRequestContext): Promise<string> {
       recurrenceType: 'VARIABLE', description, totalAmount: '90.00', accountId: bank.id, categoryId, purchaseDate: due, firstDueDate: due, ...extra,
     });
   };
+  await post('/tags', { name: 'Viagem', colorHex: '#3B82F6' });
   // A lista vai do vencimento mais recente ao mais antigo: os dois alvos, no dia 1º, ficam no fim dela.
   await create(FIXED, 1, { recurrenceType: 'FIXED' });
   await create(INSTALLMENT, 1, { recurrenceType: 'INSTALLMENT', totalInstallments: 3, accountId: store.id });
@@ -82,6 +83,26 @@ test.describe('painel das ações em lista maior que a tela', () => {
         expect(Math.abs((await top(button)) - before)).toBeLessThan(3);
       });
     }
+  });
+
+  test('Escape com a lista de tags aberta fecha só a lista, sem perder o que foi digitado', async ({ page, request }) => {
+    await openList(page, await seed(request));
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    await chooseAction(page, FIXED, 'Editar');
+    await dialog.getByLabel('Descrição').fill('Texto que não pode sumir');
+    const tags = dialog.getByRole('textbox', { name: 'Tags' });
+    const list = dialog.getByRole('listbox', { name: 'Tags' });
+    await tags.click();
+    await expect(list.getByRole('option', { name: 'Viagem' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(tags).toBeFocused();
+    await expect(dialog.getByLabel('Descrição')).toHaveValue('Texto que não pode sumir');
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 
   test('salvar a edição do último lançamento mantém a posição da lista e o foco nele', async ({ page, request }) => {

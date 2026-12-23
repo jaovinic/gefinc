@@ -48,9 +48,9 @@ const MAX_TAGS = 20;
           (focus)="open.set(true)"
           (blur)="onBlur()"
           (keydown.enter)="onEnter($event)"
-          (keydown.escape)="open.set(false)"
+          (keydown.escape)="onEscape($event)"
         />
-        @if (open() && !disabled() && (suggestions().length > 0 || canCreateInline())) {
+        @if (listVisible()) {
           <div
             class="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-gefinc-border bg-gefinc-surface p-1 shadow-lg"
             role="listbox"
@@ -152,6 +152,10 @@ export class TagPicker implements ControlValueAccessor {
     return !this.reference.tags().some((t) => t.name.toLowerCase() === lower);
   });
 
+  protected readonly listVisible = computed(
+    () => this.open() && !this.disabled() && (this.suggestions().length > 0 || this.canCreateInline()),
+  );
+
   private onChange: (value: number[]) => void = () => undefined;
   private onTouched: () => void = () => undefined;
 
@@ -180,6 +184,15 @@ export class TagPicker implements ControlValueAccessor {
   protected onBlur(): void {
     this.onTouched();
     this.open.set(false);
+  }
+
+  /** Com a lista aberta, o Escape é só dela; sem lista, ele sobe e fecha o painel que contém o campo. */
+  protected onEscape(event: Event): void {
+    if (this.listVisible()) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.open.set(false);
+    }
   }
 
   protected onEnter(event: Event): void {
