@@ -130,7 +130,7 @@ A aplicação combina design de alta legibilidade em temas **escuro e claro** (s
 
 ### 🔐 Autenticação, Segurança & Experiência
 - **Cadastro com nome de exibição:** o usuário já informa seu nome na criação de conta (com atualização posterior em *Minha conta* e exibição imediata no cabeçalho).
-- **Sessões seguras:** JWT com *refresh token* em cookie `HttpOnly` no web e armazenamento seguro no mobile, rotação de tokens, gestão de sessões ativas e recuperação de senha por e-mail.
+- **Sessões seguras:** JWT com *refresh token* em cookie `HttpOnly` no web e armazenamento seguro no mobile, rotação de tokens, encerramento das outras sessões ao trocar a senha e recuperação de senha por e-mail.
 - **Tema Escuro, Tema Claro & Liquid Glass:** alternância instantânea de tema e modo translúcido respeitando acessibilidade (WCAG 2 A/AA) e preferências do sistema.
 
 ### 🛡️ Painel Administrativo & Governança (Web)
