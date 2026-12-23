@@ -46,7 +46,7 @@ test.describe('controles próprios: nada de lista, calendário ou seletor de cor
     };
 
     await page.goto('/novo');
-    await expect(page.getByLabel('Categoria')).toBeVisible();
+    await expect(selectTrigger(page, page, 'Categoria')).toBeVisible();
     await check('/novo');
     await page.goto('/lancamentos');
     await page.getByRole('button', { name: 'Novo lançamento' }).first().click();

@@ -1,5 +1,5 @@
 import { APIRequestContext, Page, expect, test } from '@playwright/test';
-import { apiGet, apiPost, chooseAccount, newUser, chooseOption, fillDate } from './support';
+import { apiGet, apiPost, chooseAccount, newUser, chooseOption, fillDate, selectTrigger } from './support';
 
 const API = 'http://localhost:8080/api/v1';
 const PASSWORD = 'senha-forte-123';
@@ -65,7 +65,7 @@ test.describe('novo lançamento rápido: despesa', () => {
 
     await page.getByRole('link', { name: 'Novo lançamento' }).click();
     await expect(page.getByLabel('Conta ou cartão')).toContainText('Itaú');
-    await expect(page.getByLabel('Categoria')).toContainText('Alimentação');
+    await expect(selectTrigger(page, page, 'Categoria')).toContainText('Alimentação');
   });
 
   test('o rodapé não é fixo: o botão Salvar rola junto com o formulário', async ({ page, request }) => {

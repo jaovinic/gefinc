@@ -1,5 +1,5 @@
 import { APIRequestContext, Page, expect, test } from '@playwright/test';
-import { apiGet, apiPost, categoryId, chooseAccount, newUser, openTab, signIn, todayIso, type TestUser } from './support';
+import { apiGet, apiPost, categoryId, chooseAccount, newUser, openTab, signIn, todayIso, selectTrigger, type TestUser } from './support';
 
 async function prepare(request: APIRequestContext) {
   const user = await newUser(request);
@@ -41,7 +41,7 @@ test.describe('receita no celular (novo lançamento unificado)', () => {
     await expect(page.getByLabel('Valor')).toBeFocused(); // o valor volta a ter o foco: o teclado segue aberto
     await page.keyboard.type('500000');
     // só categorias de receita, e a conta nunca lista cartão
-    await expect(page.getByLabel('Categoria')).toContainText('Salário'); // abrir a lista seria um toque a mais: as opções são conferidas no teste unitário
+    await expect(selectTrigger(page, page, 'Categoria')).toContainText('Salário'); // abrir a lista seria um toque a mais: as opções são conferidas no teste unitário
     await page.getByRole('button', { name: 'Salvar' }).click(); // toque 3
 
     await expect(page.getByRole('heading', { name: 'Painel do mês' })).toBeVisible();
@@ -118,7 +118,7 @@ test.describe('receita no celular (novo lançamento unificado)', () => {
     const form = page.locator('gef-group-form');
     await expect(form.locator('legend, label').first()).toContainText('Natureza');
     await form.getByLabel('Receita', { exact: true }).check();
-    await form.getByLabel('Categoria').click();
+    await selectTrigger(page, form, 'Categoria').click();
     await expect(page.getByRole('option', { name: 'Salário' })).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('option')).toHaveCount(0);

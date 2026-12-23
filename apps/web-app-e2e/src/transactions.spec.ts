@@ -27,6 +27,8 @@ async function newTransaction(
     await form.getByLabel('Já paguei, dar baixa hoje').uncheck();
   }
   await form.getByRole('button', { name: 'Salvar' }).click();
+  // O formulário só fecha com a resposta: sem esperar, o próximo cadastro preencheria o que ainda está aberto.
+  await expect(form).toHaveCount(0);
 }
 
 async function chooseAction(page: Page, description: string, action: string) {
