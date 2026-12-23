@@ -472,14 +472,19 @@ class CategoryChangeIT extends IntegrationTestBase {
     patch(txId(group, 3), Map.of("categoryId", leisure, "version", 0)).andExpect(status().isOk());
     List<Long> before = versionsOf(group);
 
-    put(group, "Sofá novo", leisure).andExpect(status().isOk());
+    put(group, "Sofá novo", leisure)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reassignedTransactionIds.length()").value(1))
+        .andExpect(jsonPath("$.reassignedTransactionIds[0]").value((int) txId(group, 4)));
 
     // Só a pendente que trocou de categoria: a paga, a dividida e a que já estava nela não mudam.
     assertThat(versionsOf(group))
         .containsExactly(before.get(0), before.get(1), before.get(2), before.get(3) + 1);
 
     List<Long> after = versionsOf(group);
-    put(group, "Só a descrição", leisure).andExpect(status().isOk());
+    put(group, "Só a descrição", leisure)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reassignedTransactionIds").isEmpty());
     assertThat(versionsOf(group)).isEqualTo(after);
   }
 

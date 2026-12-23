@@ -134,7 +134,10 @@ public class TransactionMapper {
   }
 
   public GroupDetailResponse toDetail(
-      TransactionGroup group, List<Transaction> transactions, int skippedSplits) {
+      TransactionGroup group,
+      List<Transaction> transactions,
+      int skippedSplits,
+      List<Long> reassigned) {
     List<TagResponse> tags = tagService.tagsOfGroup(group.getUserId(), group.getId());
     Set<Long> txIds = transactions.stream().map(Transaction::getId).collect(Collectors.toSet());
     Map<Long, List<SplitResponse>> splitsByTx =
@@ -157,6 +160,7 @@ public class TransactionMapper {
         transactions.stream()
             .map(t -> toResponse(t, group, tags, splitsByTx.get(t.getId()), lookup))
             .toList(),
-        skippedSplits == 0 ? null : skippedSplits);
+        skippedSplits == 0 ? null : skippedSplits,
+        reassigned);
   }
 }

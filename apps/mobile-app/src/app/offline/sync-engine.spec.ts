@@ -347,16 +347,18 @@ describe('SyncEngine (envio das operações pendentes)', () => {
     });
 
     it.each([
-      ['+0 (a ocorrência não mudou de categoria): segue com a version da fila', 3, 3],
-      ['+1 (a edição do grupo trocou a categoria dela): herda a version nova', 4, 4],
-      ['+2 (alteração em outro aparelho no meio): não herda', 5, 3],
-    ])('edição de grupo seguida de edição de uma ocorrência, resposta %s', async (_name, responded, expected) => {
+      ['+0 (a ocorrência não mudou de categoria): segue com a version da fila', 3, [], 3],
+      ['+1 (a edição do grupo trocou a categoria dela): herda a version nova', 4, [9], 4],
+      ['+1 sem a edição do grupo ter mudado a ocorrência (foi outro aparelho): não herda', 4, [], 3],
+      ['+2 (alteração em outro aparelho no meio): não herda', 5, [9], 3],
+      ['+1 de um servidor que não informa as alteradas: não herda', 4, undefined, 3],
+    ])('edição de grupo seguida de edição de uma ocorrência, resposta %s', async (_name, responded, reassigned, expected) => {
       await queue.enqueue(editGroup);
       await queue.enqueue(editTx(9, '25.00', 3));
 
       const done = engine.flush();
       await tick();
-      http.expectOne(`${API}/transaction-groups/4`).flush({ id: 4, version: 3, transactions: [{ id: 9, version: responded }] });
+      http.expectOne(`${API}/transaction-groups/4`).flush({ id: 4, version: 3, transactions: [{ id: 9, version: responded }], reassignedTransactionIds: reassigned });
       await tick();
       const edit = http.expectOne(`${API}/transactions/9`);
       expect(edit.request.body).toEqual({ amount: '25.00', version: expected });

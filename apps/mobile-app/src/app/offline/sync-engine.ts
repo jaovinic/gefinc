@@ -153,16 +153,22 @@ export class SyncEngine {
   /**
    * A resposta traz a `version` nova do registro: as edições seguintes dele a herdam só se for a que guardam +1
    * (ver `followsVersion`); com salto (alteração em outro aparelho), não são reescritas e o servidor as recusa.
-   * Editar o grupo também soma 1 na `version` das ocorrências que mudam de categoria: as que vêm na resposta
-   * passam pela mesma regra, e as que não mudaram ficam como estão.
+   * Editar o grupo também soma 1 na `version` das ocorrências que mudam de categoria, listadas em
+   * `reassignedTransactionIds`: só elas passam pela mesma regra. Nas demais, um +1 veio de outro aparelho; sem a lista,
+   * nenhuma é reescrita.
    */
   private async passVersions(op: PendingOp, response: unknown): Promise<void> {
-    const body = response as { version?: unknown; transactions?: { id: number; version: number }[] } | null;
+    const body = response as {
+      version?: unknown;
+      transactions?: { id: number; version: number }[];
+      reassignedTransactionIds?: number[];
+    } | null;
     if (op.entity && body && typeof body === 'object' && typeof body.version === 'number') {
       await this.queue.rewriteVersion(op.entity, body.version);
     }
     if (op.kind === 'EDIT_GROUP') {
-      for (const item of body?.transactions ?? []) {
+      const reassigned = new Set(body?.reassignedTransactionIds);
+      for (const item of (body?.transactions ?? []).filter((t) => reassigned.has(t.id))) {
         await this.queue.rewriteVersion({ type: 'TRANSACTION', id: item.id }, item.version);
       }
     }
