@@ -987,6 +987,17 @@ describe('theme.css / web.css - CSS só do web fora do pacote do celular (3ª ro
   });
 });
 
+describe('styles.css dos apps - o Tailwind só lê o código do próprio app e o ui-shared', () => {
+  it.each([
+    ['web', webStyles],
+    ['móvel', mobileStyles],
+  ])('app %s: varredura automática desligada e fontes explícitas', (_app, styles) => {
+    expect(styles).toContain("@import 'tailwindcss' source(none);");
+    const sources = [...styles.matchAll(/^@source '([^']+)';/gm)].map((match) => match[1]);
+    expect(sources).toEqual(['./', '../../../packages/ui-shared/src']);
+  });
+});
+
 describe('mobile styles.css - largura simétrica entre a ilha e o CTA flutuante', () => {
   const rule = (selector: string): string => {
     const start = mobileStyles.indexOf(`${selector} {`);

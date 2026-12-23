@@ -1,5 +1,7 @@
-@import 'tailwindcss';
+/* Sem varredura automática: ela lê o repositório inteiro (landing, docs, specs, o outro app) e traz classes que este app não usa. */
+@import 'tailwindcss' source(none);
 @import '../../../packages/ui-shared/src/styles/theme.css';
+@source './';
 @source '../../../packages/ui-shared/src';
 /* Specs e utilitários de teste só citam classes para conferi-las: não geram CSS no pacote final. */
 @source not '../../../packages/ui-shared/src/**/*.spec.ts';
