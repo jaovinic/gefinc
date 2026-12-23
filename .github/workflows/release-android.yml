@@ -260,11 +260,24 @@ jobs:
           java-version: 21
 
       - name: Configurar Android SDK (API 36)
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platforms;android-36
-            build-tools;36.0.0
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager não encontrado em ${SDKMANAGER}."
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          LICENSE_RC=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_RC" -ne 0 ]; then
+            echo "::error::Falha ao aceitar licenças do Android SDK (exit ${LICENSE_RC})."
+            exit "$LICENSE_RC"
+          fi
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
 
