@@ -41,6 +41,8 @@ O símbolo do GEFINC é composto pela fusão de três elementos geométricos int
 
 A paleta foi desenhada priorizando telas OLED móveis (economia de energia e contraste dinâmico) e dashboards densos para a web, evitando a saturação excessiva que causa fadiga visual.
 
+> Os hexadecimais desta seção são os do **tema escuro**, o padrão. O tema claro tem valores próprios (tabela da seção 6.2). No código, use sempre o token (`text-gefinc-primary`), nunca o hexadecimal.
+
 ### 3.1 Cores Primárias (Identidade Central)
 * **Obsidian Deep (Fundo Primário Dark):** `#090D16`
   * Uso: Background da aplicação mobile e web dark mode.
@@ -72,8 +74,8 @@ A paleta foi desenhada priorizando telas OLED móveis (economia de energia e con
 
 Para máxima performance no Angular e Ionic sem custos pesados de download de fontes de terceiros, adota-se uma tipografia moderna, legível e otimizada para números.
 
-### 4.1 Família Primária: **Plus Jakarta Sans** ou **Inter**
-* *Font-Family:* `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;`
+### 4.1 Família Primária: **Plus Jakarta Sans** (variável, empacotada no projeto)
+* *Font-Family:* `'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;`
 * *Por que:* Excelente desenho geométrico moderno e legibilidade excepcional em tamanhos reduzidos (11px–13px em tabelas e listas móveis).
 
 ### 4.2 Configuração Numérica Obrigatória (Tabular Figures)
@@ -91,6 +93,7 @@ Para dashboards financeiros, tabelas e listas de lançamentos, os algarismos dev
 | `display-1` | $32\text{px}$ / $2\text{rem}$ | $38\text{px}$ | 800 (Bold) | Saldo total consolidado no topo |
 | `title-lg` | $24\text{px}$ / $1.5\text{rem}$ | $30\text{px}$ | 700 (Bold) | Títulos de dashboards e faturas |
 | `title-md` | $18\text{px}$ / $1.125\text{rem}$ | $24\text{px}$ | 600 (SemiBold) | Nomes de cartões e grupos de despesas |
+| `title-sm` | $16\text{px}$ / $1\text{rem}$ | $24\text{px}$ | 600–700 | Subtítulos e valores em cartões |
 | `body-base` | $14\text{px}$ / $0.875\text{rem}$ | $20\text{px}$ | 400 (Regular) | Linhas de extrato, descrições de lojas |
 | `caption` | $12\text{px}$ / $0.75\text{rem}$ | $16\text{px}$ | 500 (Medium) | Dia de fechamento, parcelas `4/10` |
 | `micro` | $10\text{px}$ / $0.625\text{rem}$ | $12\text{px}$ | 700 (Bold/Caps) | Badges de status (`PAGO`, `PEND`) |
@@ -109,6 +112,9 @@ Inspirado na planilha pessoal onde cada cartão possui sua identidade (Nubank, M
   * Restante: trilha em `#1E293B`
 
 ### 5.2 Badges de Status (Pílulas de Identificação)
+
+> Os valores `rgba` abaixo mostram a intenção no tema escuro. No código, use os tokens com opacidade (ex.: `border-gefinc-warning/25`, `bg-gefinc-warning/10` e `text-gefinc-warning`), sempre com ícone e texto.
+
 * **Pendente (`Pend`):** Fundo `rgba(245, 158, 11, 0.12)`, texto `#F59E0B`, borda `rgba(245, 158, 11, 0.25)`.
 * **Liquidado/Concluído (`Qtd` / `Pago`):** Fundo `rgba(0, 229, 153, 0.12)`, texto `#00E599`, borda `rgba(0, 229, 153, 0.25)`.
 * **A Vencer Imediato:** Fundo `rgba(244, 63, 94, 0.12)`, texto `#F43F5E`, borda `rgba(244, 63, 94, 0.25)`.
@@ -118,39 +124,59 @@ Inspirado na planilha pessoal onde cada cartão possui sua identidade (Nubank, M
 
 ---
 
-## 6. Configuração de Cores para Tailwind CSS (`tailwind.config.js`)
+## 6. Tailwind CSS no Projeto
 
-Para uso imediato no pacote compartilhado `packages/ui-shared` do seu monorepo Nx:
+O projeto usa **Tailwind CSS 4**, configurado em CSS. A fonte da verdade é `packages/ui-shared/src/styles/theme.css`; se esta seção divergir dele, vale o `theme.css`.
 
-```javascript
-/** @type {import('tailwindcss').Config} */
-module.exports = {
-  darkMode: 'class',
-  content: [
-    './apps/**/*.{html,ts}',
-    './packages/**/*.{html,ts}'
-  ],
-  theme: {
-    extend: {
-      colors: {
-        gefinc: {
-          bg: '#090D16',
-          surface: '#131B2E',
-          border: '#1E293B',
-          muted: '#94A3B8',
-          text: '#F8FAFC',
-          primary: '#00E599',
-          secondary: '#00B4D8',
-          accent: '#7C3AED',
-          danger: '#F43F5E',
-          warning: '#F59E0B',
-        }
-      },
-      fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-      }
-    },
-  },
-  plugins: [],
-};
+**Não existe `tailwind.config.js`, e ele não deve ser criado.** Também não se usam `darkMode`, `content` nem variantes `dark:`.
+
+### 6.1 Onde fica cada coisa
+
+| O quê | Onde |
+| :--- | :--- |
+| Tokens (cores, fonte, escala de texto) | Bloco `@theme` do `theme.css` |
+| Tema claro | Bloco `html[data-theme='light']` do `theme.css` |
+| Efeito de vidro | Variáveis `--glass-*` do `theme.css` |
+| Classes de componentes `gef-*` | `@layer components` do `theme.css` |
+| Estilos só do web | `packages/ui-shared/src/styles/web.css` |
+| Estilos só do app móvel | `apps/mobile-app/src/styles.css` |
+| Arquivos em que o Tailwind procura classes | `@source` no `src/styles.css` de cada app |
+
+### 6.2 Cores
+
+Cada token `--color-gefinc-<nome>` gera os utilitários `bg-gefinc-<nome>`, `text-gefinc-<nome>` e `border-gefinc-<nome>`.
+
+| Token | Tema escuro | Tema claro |
+| :--- | :--- | :--- |
+| `bg` | `#090d16` | `#f3f6fb` |
+| `surface` | `#131b2e` | `#ffffff` |
+| `border` | `#1e293b` | `#d5dce8` |
+| `muted` | `#94a3b8` | `#475569` |
+| `text` | `#f8fafc` | `#0b1220` |
+| `primary` | `#00e599` | `#04694b` |
+| `secondary` | `#00b4d8` | `#0e7490` |
+| `accent` | `#7c3aed` | `#6d28d9` |
+| `danger` | `#f43f5e` | `#be123c` |
+| `warning` | `#f59e0b` | `#92400e` |
+| `focus` | `#94a3b8` | `#475569` |
+| `on-accent` | `#090d16` | igual |
+| `primary-fill` | `#00e599` | igual |
+| `danger-fill` | `#f43f5e` | igual |
+| `danger-soft` | `#fda4af` | `#9f1239` |
+| `scrim` | `rgb(0 0 0 / 0.72)` | `rgb(15 23 42 / 0.55)` |
+| `field-border` | `#64748b` | igual |
+| `chart-border` | `#131b2e` | `#ffffff` |
+
+### 6.3 Troca de tema
+
+O `ThemeService` define `data-theme` no `<html>`, e o CSS troca o valor das variáveis. A mesma classe serve aos dois temas:
+
+```html
+<p class="text-body-base text-gefinc-muted">Vence amanhã</p>
 ```
+
+> No web e no app, a varredura automática fica desligada (`source(none)`): o Tailwind só lê o código do próprio app e o `ui-shared`. Um teste em `theme.spec.ts` garante isso.
+
+### 6.4 Token ou classe nova
+
+Só quando nada existente servir. Entra no `theme.css`, com valor para os dois temas, contraste AA e teste no `theme.spec.ts`. As regras de uso e os componentes prontos estão em [`convencoes_ui.md`](convencoes_ui.md).
