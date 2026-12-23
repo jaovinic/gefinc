@@ -424,7 +424,7 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
                         <span class="truncate font-medium">{{ goal.name }}</span>
                         @if (goal.paceStatus; as pace) {
                           <span
-                            class="shrink-0 text-[11px] font-semibold"
+                            class="shrink-0 font-semibold"
                             [class.text-gefinc-primary]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
                             [class.text-gefinc-warning]="pace === 'BEHIND'"
                             [class.text-gefinc-danger]="pace === 'OVERDUE'"

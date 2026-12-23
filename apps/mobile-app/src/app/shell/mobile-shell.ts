@@ -52,7 +52,7 @@ const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/
           >
             <gef-icon name="bell" [size]="20" />
             @if (notices.unreadAlertsCount(); as count) {
-              <span class="absolute right-0 top-0 rounded-full bg-gefinc-danger px-1 text-[11px] font-bold text-white" data-testid="alerts-badge">
+              <span class="absolute right-0 top-0 inline-flex min-w-4 items-center justify-center rounded-full bg-gefinc-danger-fill px-1 text-micro font-bold leading-4 text-gefinc-on-accent" data-testid="alerts-badge">
                 {{ count }}
               </span>
             }

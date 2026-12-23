@@ -987,6 +987,27 @@ describe('theme.css / web.css - CSS só do web fora do pacote do celular (3ª ro
   });
 });
 
+describe('templates - só tokens de cor e a escala de texto do projeto', () => {
+  const root = join(__dirname, '../../../..');
+  const sources = ['packages/ui-shared/src', 'apps/web-app/src', 'apps/mobile-app/src'];
+  const palette =
+    'white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}';
+  const RULES: readonly (readonly [string, RegExp])[] = [
+    ['cor da paleta padrão do Tailwind', new RegExp(`\\b(?:text|bg|border|ring|fill|stroke|from|via|to)-(?:${palette})\\b`)],
+    ['tamanho de texto fora da escala', /\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b|\btext-\[[\d.]+(?:px|rem|em)\]/],
+  ];
+
+  it.each(RULES)('nenhum template usa %s', (_rule, pattern) => {
+    const offenders = sources.flatMap((dir) =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter((file) => /\.(ts|html)$/.test(file) && !file.endsWith('.spec.ts'))
+        .filter((file) => pattern.test(readFileSync(join(root, dir, file), 'utf8')))
+        .map((file) => `${dir}/${file}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('styles.css dos apps - o Tailwind só lê o código do próprio app e o ui-shared', () => {
   it.each([
     ['web', webStyles],

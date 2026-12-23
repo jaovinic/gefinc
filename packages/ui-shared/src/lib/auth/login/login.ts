@@ -17,7 +17,7 @@ import { PasswordField } from '../../password-field/password-field';
       @if (maintenanceMessage(); as maintMsg) {
         <div class="gef-alert-warning mb-4" role="alert" data-testid="maintenance-banner">
           <p class="font-medium">Sistema em manutenção</p>
-          <p class="mt-1 text-sm">{{ maintMsg }}</p>
+          <p class="mt-1">{{ maintMsg }}</p>
         </div>
       }
       @if (cancellationNotice(); as notice) {
@@ -42,10 +42,10 @@ import { PasswordField } from '../../password-field/password-field';
             <div class="space-y-1">
               <p>A exclusão desta conta está agendada para {{ date }}.</p>
               @if (reasonMessage(); as reason) {
-                <p class="text-sm font-medium">{{ reason }}</p>
+                <p class="font-medium">{{ reason }}</p>
               }
               @if (supportHint(); as hint) {
-                <p class="text-sm">{{ hint }}</p>
+                <p>{{ hint }}</p>
               }
               @if (canCancel()) {
                 <p class="mt-1">Se quiser manter a conta e seus dados, cancele a exclusão.</p>

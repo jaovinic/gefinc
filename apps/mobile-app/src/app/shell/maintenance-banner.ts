@@ -14,7 +14,7 @@ import { Icon, SystemApi } from '@gefinc/ui-shared';
     @if (maintenance()) {
       <div
         data-testid="maintenance-banner"
-        class="flex items-start gap-2 border-b border-gefinc-border bg-amber-500/10 px-4 py-2 text-caption text-amber-500"
+        class="flex items-start gap-2 border-b border-gefinc-border bg-gefinc-warning/10 px-4 py-2 text-caption text-gefinc-warning"
         role="status"
       >
         <gef-icon name="alert-triangle" [size]="16" class="mt-0.5 shrink-0" />

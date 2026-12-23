@@ -150,7 +150,7 @@ function writeCollapsed(collapsed: boolean): void {
               <gef-icon name="bell" [size]="20" />
               @if (alerts.unreadCount(); as count) {
                 <span
-                  class="absolute right-1.5 top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-gefinc-danger px-1 text-[10px] font-bold leading-4 text-white"
+                  class="absolute right-1.5 top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-gefinc-danger-fill px-1 text-micro font-bold leading-4 text-gefinc-on-accent"
                   data-testid="alerts-badge"
                 >
                   {{ count > 99 ? '99+' : count }}

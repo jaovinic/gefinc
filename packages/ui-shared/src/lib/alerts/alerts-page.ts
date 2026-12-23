@@ -34,8 +34,8 @@ type AlertFilter = 'all' | 'unread';
             role="tab"
             [attr.aria-selected]="filter() === 'all'"
             class="rounded-md px-3 py-1.5 text-caption font-medium transition-colors"
-            [class.bg-gefinc-primary]="filter() === 'all'"
-            [class.text-white]="filter() === 'all'"
+            [class.bg-gefinc-primary-fill]="filter() === 'all'"
+            [class.text-gefinc-on-accent]="filter() === 'all'"
             [class.text-gefinc-muted]="filter() !== 'all'"
             (click)="setFilter('all')"
           >
@@ -46,14 +46,14 @@ type AlertFilter = 'all' | 'unread';
             role="tab"
             [attr.aria-selected]="filter() === 'unread'"
             class="rounded-md px-3 py-1.5 text-caption font-medium transition-colors"
-            [class.bg-gefinc-primary]="filter() === 'unread'"
-            [class.text-white]="filter() === 'unread'"
+            [class.bg-gefinc-primary-fill]="filter() === 'unread'"
+            [class.text-gefinc-on-accent]="filter() === 'unread'"
             [class.text-gefinc-muted]="filter() !== 'unread'"
             (click)="setFilter('unread')"
           >
             Não lidos
             @if (store.unreadCount() > 0) {
-              <span class="ml-1 rounded-full bg-gefinc-danger px-1.5 py-0.5 text-[11px] font-bold text-white">
+              <span class="ml-1 rounded-full bg-gefinc-danger-fill px-1.5 py-0.5 text-micro font-bold text-gefinc-on-accent">
                 {{ store.unreadCount() }}
               </span>
             }
