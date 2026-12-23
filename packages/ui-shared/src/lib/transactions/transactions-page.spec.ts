@@ -98,6 +98,18 @@ describe('TransactionsPage', () => {
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
+  it('depois de um 409, a lista continua atualizando quando os dados mudam por fora', async () => {
+    const { http, fixture } = await setup();
+    const notices = TestBed.inject(NoticeService);
+    notices.staleVersion();
+    fixture.detectChanges();
+    listRequest(http).flush(page([pending]));
+
+    notices.dataChanged();
+    fixture.detectChanges();
+    listRequest(http).flush(page([pending]));
+  });
+
   it('cada lançamento mostra o ícone e o nome da conta ou do cartão', async () => {
     const { el, http } = await setup([pending, { ...pending, id: 9, groupId: 109, description: 'Fone', accountId: 2 }]);
     const badges = Array.from(el.querySelectorAll('tbody gef-account-badge'));

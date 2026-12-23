@@ -21,6 +21,7 @@ import { ExportButton } from '../export/export-button';
 import type { ExportContext } from '../export/export-sheet';
 import { Icon } from '../icons/icon';
 import { DateField } from '../date-field/date-field';
+import { focusIfLost } from '../layout/focus';
 import { ConfirmDialog } from '../layout/confirm-dialog';
 import { Sheet } from '../layout/sheet';
 import { MoneyInput } from '../money-input/money-input';
@@ -815,7 +816,10 @@ export class TransactionsPage implements OnInit {
     // Conflito de edição entre dispositivos ou dados alterados (envio das pendências, leitura que chegou depois da
     // cópia local): atualiza a mesma consulta sem desmontar a lista, para não perder a posição.
     effect(() => {
-      if (this.notices.staleVersionCount() > 0 || this.notices.dataChangedCount() > 0) {
+      // Os dois sinais são lidos sempre: com o `||` direto, depois de um 409 o efeito deixaria de ouvir o segundo.
+      const stale = this.notices.staleVersionCount();
+      const changed = this.notices.dataChangedCount();
+      if (stale > 0 || changed > 0) {
         untracked(() => this.load({ keepList: true }));
       }
     });
@@ -978,12 +982,9 @@ export class TransactionsPage implements OnInit {
 
   /** Depois da recarga a linha pode ter mudado de lugar ou saído da lista, e o foco se perde com ela. */
   private restoreFocus(txId: number): void {
-    if (document.activeElement && document.activeElement !== document.body) {
-      return;
-    }
     const trigger = this.host.nativeElement.querySelector<HTMLElement>(`[data-tx-id="${txId}"] button`);
     // Sem rolar: manter a posição da lista vale mais do que seguir o item.
-    (trigger ?? this.title()?.nativeElement)?.focus({ preventScroll: true });
+    focusIfLost(trigger ?? this.title()?.nativeElement);
   }
 
   /** Recarga depois de uma ação sobre um lançamento: a lista fica na tela. */

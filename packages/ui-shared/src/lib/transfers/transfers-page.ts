@@ -225,7 +225,10 @@ export class TransfersPage implements OnInit {
     });
     // Conflito de edição entre dispositivos ou dados renovados em segundo plano: recarrega a lista.
     effect(() => {
-      if (this.notices.staleVersionCount() > 0 || this.notices.dataChangedCount() > 0) {
+      // Os dois sinais são lidos sempre: com o `||` direto, depois de um 409 o efeito deixaria de ouvir o segundo.
+      const stale = this.notices.staleVersionCount();
+      const changed = this.notices.dataChangedCount();
+      if (stale > 0 || changed > 0) {
         untracked(() => this.load());
       }
     });

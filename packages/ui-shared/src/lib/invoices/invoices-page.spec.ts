@@ -66,6 +66,18 @@ describe('InvoicesPage', () => {
     jest.useRealTimers();
   });
 
+  it('depois de um 409, a fatura continua atualizando quando os dados mudam por fora', async () => {
+    const { http, fixture } = await setup();
+    const notices = TestBed.inject(NoticeService);
+    notices.staleVersion();
+    fixture.detectChanges();
+    reload(http);
+
+    notices.dataChanged();
+    fixture.detectChanges();
+    reload(http);
+  });
+
   it('sem cartão cadastrado orienta a cadastrar um', async () => {
     const ctx = configureHttpTesting();
     const fixture = TestBed.createComponent(InvoicesPage);
@@ -239,6 +251,259 @@ describe('InvoicesPage', () => {
     http.expectOne({ method: 'DELETE', url: `${API}/invoice-payments/5` }).flush({}, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
     expect(el.querySelector('[data-testid="confirm-error"]')?.textContent).toContain('erro inesperado');
+  });
+
+  describe('painel de pagamento', () => {
+    const invoiceUrl = (m = month) => `${API}/accounts/2/invoices/${m}`;
+    const invoiceRequest = (http: HttpTestingController, m = month) => http.expectOne((r) => r.method === 'GET' && r.url === invoiceUrl(m));
+    const button = (el: HTMLElement, label: string) =>
+      Array.from(el.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label) as HTMLButtonElement;
+    const sheet = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="dialog"].gef-sheet');
+
+    async function openPanel(label = 'Pagar parte', inv: object = invoice(), compact = false) {
+      const ctx = await setup(inv, compact);
+      const trigger = button(ctx.el, label);
+      trigger.focus();
+      trigger.click();
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      return { ...ctx, trigger };
+    }
+
+    /** Quita pelo painel e responde o POST: as releituras ficam pendentes. */
+    async function settleInvoice() {
+      const ctx = await openPanel('Quitar fatura');
+      button(ctx.el, 'Confirmar').click();
+      ctx.http.expectOne({ method: 'POST', url: `${invoiceUrl()}/payments/settle` }).flush(invoice({ remaining: '0.00' }));
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      return ctx;
+    }
+
+    for (const compact of [false, true]) {
+      it(`é o gef-sheet ${compact ? 'no celular' : 'no desktop'}, com o rodapé de ações`, async () => {
+        const { el } = await openPanel('Pagar parte', invoice(), compact);
+
+        expect(sheet(el)?.getAttribute('aria-label')).toBe('Pagamento da fatura');
+        const actions = Array.from(sheet(el)?.querySelectorAll('.gef-sheet-actions button') ?? []).map((b) => b.textContent?.trim());
+        expect(actions).toEqual(['Cancelar', 'Confirmar']);
+        expect(sheet(el)?.contains(document.activeElement)).toBe(true);
+      });
+    }
+
+    const closers: [string, (el: HTMLElement) => void][] = [
+      ['Cancelar', (el) => button(el, 'Cancelar').click()],
+      ['Fechar', (el) => button(el, 'Fechar').click()],
+      ['Escape', () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+    ];
+    for (const [name, close] of closers) {
+      it(`${name} fecha o painel e devolve o foco a quem o abriu`, async () => {
+        const { el, fixture, trigger } = await openPanel();
+
+        close(el);
+        fixture.detectChanges();
+
+        expect(sheet(el)).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+      });
+    }
+
+    it('com o pagamento em andamento, não fecha', async () => {
+      const { http, el, fixture } = await openPanel('Quitar fatura');
+      button(el, 'Confirmar').click();
+      fixture.detectChanges();
+
+      expect(button(el, 'Cancelar').disabled).toBe(true);
+      button(el, 'Fechar').click();
+      fixture.detectChanges();
+      expect(sheet(el)).not.toBeNull();
+
+      http.expectOne({ method: 'POST', url: `${invoiceUrl()}/payments/settle` }).flush(invoice({ remaining: '0.00' }));
+      fixture.detectChanges();
+      expect(sheet(el)).toBeNull();
+      reload(http, invoice({ remaining: '0.00' }));
+    });
+
+    it('depois de salvar, a fatura continua na tela e as ações ficam bloqueadas até a releitura', async () => {
+      const inv = invoice({ remaining: '700.00', payments: [{ id: 5, amount: '300.00', paidAt: `${month}-10` }] });
+      const { http, el, fixture } = await openPanel('Pagar parte', inv);
+      type(el, '[role="dialog"] gef-money-input input', '10000');
+      button(el, 'Confirmar').click();
+      http.expectOne({ method: 'POST', url: `${invoiceUrl()}/payments` }).flush(inv);
+      fixture.detectChanges();
+
+      expect(el.textContent).not.toContain('Carregando fatura');
+      expect(el.textContent).toContain('Notebook');
+      const blocked = ['Pagar parte', 'Quitar fatura', `Desfazer pagamento de 10/${month.slice(5)}/${month.slice(0, 4)}`];
+      for (const label of blocked) {
+        expect(button(el, label).getAttribute('aria-disabled')).toBe('true');
+        expect(button(el, label).classList).toContain('opacity-50');
+        expect(button(el, label).disabled).toBe(false);
+        button(el, label).click();
+      }
+      fixture.detectChanges();
+      expect(el.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
+
+      reload(http, inv);
+      fixture.detectChanges();
+      for (const label of blocked) {
+        expect(button(el, label).getAttribute('aria-disabled')).toBeNull();
+      }
+    });
+
+    it('fatura quitada tira os botões e leva o foco ao título', async () => {
+      const { http, el, fixture } = await settleInvoice();
+
+      reload(http, invoice({ remaining: '0.00' }));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(button(el, 'Quitar fatura')).toBeUndefined();
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+    });
+
+    it('a recarga por dados alterados não fecha o painel nem apaga o que foi digitado', async () => {
+      const { http, el, fixture } = await openPanel();
+      type(el, '[role="dialog"] gef-money-input input', '12345');
+      fixture.detectChanges();
+
+      TestBed.inject(NoticeService).dataChanged();
+      fixture.detectChanges();
+      expect(el.textContent).not.toContain('Carregando fatura');
+      reload(http, invoice({ remaining: '500.00' }));
+      fixture.detectChanges();
+
+      expect(sheet(el)?.textContent).toContain('R$ 500,00');
+      expect((sheet(el)?.querySelector('gef-money-input input') as HTMLInputElement).value).toContain('123,45');
+    });
+
+    it('trocar o mês fecha o painel e carrega com "Carregando"', async () => {
+      const { http, el, fixture } = await openPanel();
+
+      button(el, 'Próximo mês').click();
+      fixture.detectChanges();
+
+      expect(sheet(el)).toBeNull();
+      expect(el.textContent).toContain('Carregando fatura');
+      http.expectOne((r) => r.method === 'GET' && r.url.startsWith(`${API}/accounts/2/invoices/`)).flush(invoice());
+      http.expectOne((r) => r.url === `${API}/invoices/projection`).flush(projection);
+    });
+
+    it('uma releitura mais nova cancela a anterior', async () => {
+      const { http, fixture } = await setup();
+      const notices = TestBed.inject(NoticeService);
+      notices.staleVersion();
+      fixture.detectChanges();
+      const old = invoiceRequest(http);
+      const oldProjection = http.expectOne((r) => r.url === `${API}/invoices/projection`);
+
+      notices.dataChanged();
+      fixture.detectChanges();
+
+      expect(old.cancelled).toBe(true);
+      expect(oldProjection.cancelled).toBe(true);
+      reload(http);
+    });
+
+    it('falha na releitura mostra o erro, e "Tentar novamente" libera as ações', async () => {
+      const { http, el, fixture } = await settleInvoice();
+      invoiceRequest(http).flush({}, { status: 500, statusText: 'Server Error' });
+      http.expectOne((r) => r.url === `${API}/invoices/projection`).flush(projection);
+      http.match((r) => r.url === `${API}/accounts`).forEach((r) =>
+        r.flush([{ id: 2, name: 'Nubank', type: 'CREDIT_CARD', closingDay: 10, dueDay: 17, active: true, version: 0 }]),
+      );
+      http.match((r) => r.url === `${API}/categories`).forEach((r) => r.flush(CATEGORIES));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(el.querySelector('gef-error')).not.toBeNull();
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+      clickButton(el, 'Tentar novamente');
+      reload(http);
+      fixture.detectChanges();
+
+      expect(button(el, 'Quitar fatura').getAttribute('aria-disabled')).toBeNull();
+    });
+
+    describe('com o "Desfazer" do aviso', () => {
+      const partial = invoice({ remaining: '700.00', payments: [{ id: 5, amount: '300.00', paidAt: `${month}-10` }] });
+      const undoUrl = `${API}/invoice-payments/5`;
+      const settleUrl = `${invoiceUrl()}/payments/settle`;
+
+      /** Paga uma parte (o aviso passa a oferecer "Desfazer"), espera a releitura e abre "Quitar fatura". */
+      async function payThenOpenSettle() {
+        const ctx = await openPanel();
+        type(ctx.el, '[role="dialog"] gef-money-input input', '30000');
+        button(ctx.el, 'Confirmar').click();
+        ctx.http.expectOne({ method: 'POST', url: `${invoiceUrl()}/payments` }).flush(partial);
+        reload(ctx.http, partial);
+        ctx.fixture.detectChanges();
+        const notices = TestBed.inject(NoticeService);
+        const [toast] = notices.toasts();
+        button(ctx.el, 'Quitar fatura').click();
+        ctx.fixture.detectChanges();
+        return { ...ctx, undo: () => notices.runUndo(toast.id) };
+      }
+
+      it('fecha o painel no clique, sem deixar quitar com o DELETE em voo', async () => {
+        const { http, el, fixture, undo } = await payThenOpenSettle();
+        const confirm = button(el, 'Confirmar');
+
+        undo();
+        confirm.click();
+        fixture.detectChanges();
+
+        http.expectNone({ method: 'POST', url: settleUrl });
+        expect(sheet(el)).toBeNull();
+        // Uma recarga de fundo que responde antes do DELETE não libera as ações.
+        TestBed.inject(NoticeService).dataChanged();
+        fixture.detectChanges();
+        reload(http, partial);
+        fixture.detectChanges();
+        expect(button(el, 'Quitar fatura').getAttribute('aria-disabled')).toBe('true');
+        button(el, 'Quitar fatura').click();
+        fixture.detectChanges();
+        expect(sheet(el)).toBeNull();
+
+        http.expectOne({ method: 'DELETE', url: undoUrl }).flush(invoice());
+        fixture.detectChanges();
+        expect(sheet(el)).toBeNull();
+        http.expectNone({ method: 'POST', url: settleUrl });
+        reload(http);
+        fixture.detectChanges();
+        expect(button(el, 'Quitar fatura').getAttribute('aria-disabled')).toBeNull();
+      });
+
+      it('falha ao desfazer mostra o erro e libera as ações', async () => {
+        const { http, el, fixture, undo } = await payThenOpenSettle();
+
+        undo();
+        http.expectOne({ method: 'DELETE', url: undoUrl }).flush({}, { status: 500, statusText: 'Server Error' });
+        fixture.detectChanges();
+
+        expect(el.querySelector('[role="alert"]')?.textContent).toContain('erro inesperado');
+        expect(button(el, 'Quitar fatura').getAttribute('aria-disabled')).toBeNull();
+        button(el, 'Quitar fatura').click();
+        fixture.detectChanges();
+        expect(sheet(el)).not.toBeNull();
+      });
+
+      it('com um pagamento já enviado, o painel fica para mostrar o erro e não reenvia antes da releitura', async () => {
+        const { http, el, fixture, undo } = await payThenOpenSettle();
+        button(el, 'Confirmar').click();
+        const post = http.expectOne({ method: 'POST', url: settleUrl });
+
+        undo();
+        http.expectOne({ method: 'DELETE', url: undoUrl }).flush(invoice());
+        post.flush({ code: 'INVOICE_BALANCE_VIOLATION', detail: 'Saldo da fatura mudou.' }, { status: 409, statusText: 'Conflict' });
+        fixture.detectChanges();
+
+        expect(sheet(el)?.querySelector('[role="alert"]')?.textContent).toContain('Saldo da fatura mudou.');
+        button(el, 'Confirmar').click();
+        http.expectNone({ method: 'POST', url: settleUrl });
+        reload(http);
+      });
+    });
   });
 
   describe('no celular (layout compacto)', () => {
