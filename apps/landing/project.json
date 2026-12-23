@@ -14,13 +14,25 @@
       "inputs": [
         "production",
         "{workspaceRoot}/packages/ui-shared/src/styles/theme.css",
-        "{workspaceRoot}/tools/landing/build.mjs"
+        "{workspaceRoot}/tools/landing/build.mjs",
+        "{workspaceRoot}/tools/landing/images.mjs"
       ],
       "outputs": [
         "{workspaceRoot}/dist/apps/landing"
       ],
       "options": {
         "command": "node tools/landing/build.mjs"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/tools/landing/**/*"
+      ],
+      "options": {
+        "command": "node --test tools/landing/images.test.mjs"
       }
     },
     "serve": {

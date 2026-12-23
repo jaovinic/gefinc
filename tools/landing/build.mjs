@@ -4,6 +4,7 @@
  *
  * - Compila e minifica `apps/landing/src/styles.css` com Tailwind CSS 4 + `packages/ui-shared/src/styles/theme.css`.
  * - Copia `index.html`, `main.js`, assets de `apps/landing/public/` e fontes de `@fontsource-variable/plus-jakarta-sans`.
+ * - Publica as imagens com o hash do conteúdo no nome (`images.mjs`): imagem trocada, URL nova.
  * - Calcula o hash SHA-256 do script inline anti-flash do `<head>` e injeta na diretiva CSP de `_headers`.
  */
 import tailwindcss from '@tailwindcss/postcss';
@@ -12,6 +13,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
+import { fingerprintImages } from './images.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const srcDir = join(root, 'apps/landing/src');
@@ -53,8 +55,8 @@ async function build() {
   });
   writeFileSync(join(outDir, 'styles.css'), cssResult.css, 'utf8');
 
-  // 4. Copia HTML e JS vanilla
-  const html = readFileSync(join(srcDir, 'index.html'), 'utf8');
+  // 4. Copia HTML (com as imagens renomeadas pelo hash do conteúdo) e JS vanilla
+  const html = fingerprintImages(readFileSync(join(srcDir, 'index.html'), 'utf8'), join(outDir, 'images'));
   writeFileSync(join(outDir, 'index.html'), html, 'utf8');
   cpSync(join(srcDir, 'main.js'), join(outDir, 'main.js'));
 

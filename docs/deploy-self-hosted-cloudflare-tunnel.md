@@ -916,7 +916,7 @@ A landing page institucional (`apps/landing`) é um site estático leve (HTML se
 5. Clique em **Save and Deploy**.
 
 > [!NOTE]
-> O script `tools/landing/build.mjs` compila e minifica o CSS, copia fontes (`@fontsource-variable/plus-jakarta-sans`), imagens, `robots.txt`, `sitemap.xml` e injeta automaticamente o hash SHA-256 do script inline anti-flash na diretiva `Content-Security-Policy` do arquivo `dist/apps/landing/_headers`. Como a landing é uma página estática pura, **não** utiliza `_redirects` de SPA nem se comunica com a API.
+> O script `tools/landing/build.mjs` compila e minifica o CSS, copia fontes (`@fontsource-variable/plus-jakarta-sans`), imagens, `robots.txt`, `sitemap.xml` e injeta automaticamente o hash SHA-256 do script inline anti-flash na diretiva `Content-Security-Policy` do arquivo `dist/apps/landing/_headers`. As imagens de `apps/landing/public/images/` são publicadas com o hash do conteúdo no nome: para trocar uma, basta substituir o arquivo, sem `?v=` no `index.html`. Como a landing é uma página estática pura, **não** utiliza `_redirects` de SPA nem se comunica com a API.
 
 ### 13.2. Associação de Domínios Personalizados
 
