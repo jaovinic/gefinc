@@ -39,12 +39,20 @@ function stripViewParam(win: ViewWindow): void {
 export function applyViewPreference(doc: Pick<Document, 'cookie'> = document, win: ViewWindow = window): void {
   const view = new URL(win.location.href).searchParams.get('view');
   if (view === COOKIE_VALUE) {
-    doc.cookie = `${COOKIE_NAME}=${COOKIE_VALUE}; ${cookieAttributes(win, COOKIE_MAX_AGE_SECONDS)}`;
+    setDesktopViewPreference(doc, win);
     stripViewParam(win);
   } else if (view === 'mobile') {
     clearDesktopViewPreference(doc, win);
     stripViewParam(win);
   }
+}
+
+/**
+ * Grava o cookie `gefinc_view=desktop` (30 dias). O app móvel o grava já no clique em "Versão Desktop", para a
+ * borda não redirecionar de volta o que o web-app pede depois da primeira página.
+ */
+export function setDesktopViewPreference(doc: Pick<Document, 'cookie'> = document, win: ViewWindow = window): void {
+  doc.cookie = `${COOKIE_NAME}=${COOKIE_VALUE}; ${cookieAttributes(win, COOKIE_MAX_AGE_SECONDS)}`;
 }
 
 /** Indica se a preferência explícita pela versão desktop (`gefinc_view=desktop`) está ativa nos cookies. */

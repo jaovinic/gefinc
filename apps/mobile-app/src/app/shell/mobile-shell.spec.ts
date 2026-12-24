@@ -284,6 +284,21 @@ describe('shell do app móvel', () => {
     expect(logout.run).toHaveBeenCalledTimes(1);
   });
 
+  it('tocar em Versão Desktop grava o cookie gefinc_view=desktop antes de sair da tela', async () => {
+    jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false);
+    const { el } = await open('/mais');
+    const link = morePage(el).querySelector('[data-testid="desktop-version-link"]') as HTMLAnchorElement;
+    // O jsdom não navega para outra origem: o teste só observa o clique.
+    link.addEventListener('click', (event) => event.preventDefault());
+    expect(document.cookie).not.toContain('gefinc_view=desktop');
+
+    link.click();
+
+    expect(document.cookie).toContain('gefinc_view=desktop');
+    expect(link.getAttribute('href')).toBe('http://localhost:4200/?view=desktop');
+    document.cookie = 'gefinc_view=; Path=/; Max-Age=0';
+  });
+
   it('no app nativo (Capacitor) o link Versão Desktop não aparece na tela Mais', async () => {
     jest.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
     const { el } = await open('/mais');

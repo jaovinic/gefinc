@@ -55,8 +55,57 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      /* Enquanto o Angular não inicia, a tela nunca fica em branco: se um script do app falhar ou o início demorar,
+         aparece a orientação. Demora não é erro: a mensagem de falha só aparece
+         com o erro de um script. Ao iniciar, o Angular substitui o conteúdo de gef-root e nada daqui continua valendo.
+         Scripts de outra origem (analytics bloqueado, por exemplo) não contam: o app abre sem eles. */
+      (function () {
+        function show(id, visible) {
+          var element = document.getElementById(id);
+          if (element) {
+            element.hidden = !visible;
+          }
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event.target;
+            if (target && target.tagName === 'SCRIPT' && target.src.indexOf(location.origin + '/') === 0) {
+              show('gef-boot-loading', false);
+              show('gef-boot-slow', false);
+              show('gef-boot-failed', true);
+              show('gef-boot-fallback', true);
+            }
+          },
+          true,
+        );
+        window.setTimeout(function () {
+          show('gef-boot-fallback', true);
+        }, 15000);
+      })();
+    </script>
   </head>
   <body>
-    <gef-root></gef-root>
+    <gef-root>
+      <div id="gef-boot-loading" role="status" aria-live="polite">
+        <div class="flex items-center justify-center gap-3 p-6 text-gefinc-muted" aria-hidden="true">
+          <span class="h-5 w-5 animate-spin rounded-full border-2 border-gefinc-border border-t-gefinc-primary"></span>
+        </div>
+        <span class="block pb-6 text-center text-body-base text-gefinc-muted">Carregando…</span>
+      </div>
+      <div id="gef-boot-fallback" hidden>
+        <div class="flex flex-col items-center gap-3 p-8 text-center">
+          <p id="gef-boot-slow" class="text-body-base text-gefinc-muted" role="status">
+            Está demorando mais que o normal.
+          </p>
+          <p id="gef-boot-failed" class="text-body-base text-gefinc-danger" role="alert" hidden>
+            Não foi possível abrir o GEFINC.
+          </p>
+          <button type="button" class="gef-btn-primary gef-btn-inline" onclick="location.reload()">Recarregar</button>
+          <a class="gef-btn-secondary gef-btn-inline" href="https://m.gefinc.tech">Abrir versão para celular</a>
+        </div>
+      </div>
+    </gef-root>
   </body>
 </html>
