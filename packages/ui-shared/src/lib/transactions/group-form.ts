@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import type { CategoryType, RecurrenceFrequency, RecurrenceType, TransactionGroupInput } from '@gefinc/core-models';
 import { ReferenceData, TransactionsApi, messageFor, toProblem } from '../api';
@@ -14,6 +14,7 @@ import { Select, type SelectOption } from '../select/select';
 import { SplitEditor, type SplitDraftRow, createDefaultSplitRows, validateSplitRows } from './split-editor';
 import { TagPicker } from '../tags/tag-picker';
 import { incomeDateHint } from './income-hint';
+import { serverTodayIso } from '../goals/server-today';
 import { KindSwitch } from './kind-switch';
 import { formatBRL, invoiceDueDate, isValidMoney, isoToBR, monthLabelBR, multiplyMoney, recurrenceDueDate, scheduleInstallments, todayIso } from '@gefinc/utils';
 import { type AmountMode, belowMinimumPerInstallment, effectiveTotal, installmentSummary } from './installment-amount';
@@ -220,7 +221,7 @@ const FREQUENCY_LABELS: Record<RecurrenceFrequency, string> = {
       @if (canPayNow()) {
         <div>
           <label class="gef-switch-row">
-            <input id="payNow" type="checkbox" role="switch" class="gef-switch" aria-describedby="payNow-hint" [checked]="payNow()" (change)="onPayNow($event)" />
+            <input #payNowToggle id="payNow" type="checkbox" role="switch" class="gef-switch" aria-describedby="payNow-hint" [checked]="payNow()" (change)="onPayNow($event)" />
             <span>Já paguei, dar baixa hoje</span>
           </label>
           <p id="payNow-hint" class="mt-1 text-caption text-gefinc-muted" aria-live="polite" data-testid="pay-now-hint">
@@ -369,6 +370,8 @@ export class GroupForm implements OnInit {
   private readonly firstDueDate = signal(todayIso());
   /** Escolha do usuário em "dar baixa hoje" (ligada por padrão); só vale enquanto `canPayNow()` for verdadeiro. */
   protected readonly payNow = signal(true);
+  /** A chave como está na tela: só se envia a baixa que foi de fato oferecida. */
+  private readonly payNowToggle = viewChild<ElementRef<HTMLInputElement>>('payNowToggle');
 
   /**
    * O vencimento só aparece em despesa fora do cartão (no cartão vem da fatura; na receita, da data do recebimento).
@@ -604,6 +607,7 @@ export class GroupForm implements OnInit {
   /**
    * "Dar baixa hoje" só para despesa avulsa em conta bancária ou dinheiro com vencimento hoje; o servidor valida de
    * novo. Método (e não `computed`) para reavaliar o "hoje" se a tela ficar aberta na virada do dia.
+   * O servidor recusa vencimento futuro no fuso dele: aparelho com o dia adiantado não oferece a baixa.
    */
   protected canPayNow(): boolean {
     const type = this.selectedAccount()?.type;
@@ -611,7 +615,8 @@ export class GroupForm implements OnInit {
       this.kind() === 'EXPENSE' &&
       this.recurrence() === 'VARIABLE' &&
       (type === 'CHECKING' || type === 'CASH') &&
-      this.firstDueDate() === todayIso()
+      this.firstDueDate() === todayIso() &&
+      this.firstDueDate() <= serverTodayIso()
     );
   }
 
@@ -717,7 +722,8 @@ export class GroupForm implements OnInit {
       categoryId: resolvedCategoryId,
       purchaseDate: value.purchaseDate,
       ...(card ? {} : { firstDueDate: income ? value.purchaseDate : value.firstDueDate }),
-      ...(this.canPayNow() && this.payNow() ? { payNow: true } : {}),
+      // `canPayNow()` de novo porque o dia do aparelho pode ter virado depois da última renderização.
+      ...(this.payNowToggle() && this.canPayNow() && this.payNow() ? { payNow: true } : {}),
       ...(notes ? { notes } : {}),
       ...(tagIds.length > 0 ? { tagIds } : {}),
       ...(splitsPayload ? { splits: splitsPayload } : {}),

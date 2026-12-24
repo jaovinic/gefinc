@@ -1,0 +1,28 @@
+{
+  "$schema": "../../node_modules/@angular/service-worker/config/schema.json",
+  "index": "/index.html",
+  "assetGroups": [
+    {
+      "name": "app",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/index.html",
+          "/*.js",
+          "/*.css",
+          "/media/**",
+          "/favicon*",
+          "/apple-touch-icon.png",
+          "/icon-*.png",
+          "/manifest.webmanifest",
+          "!/gefinc-sw.js",
+          "!/ngsw-worker.js",
+          "!/safety-worker.js",
+          "!/worker-basic.min.js"
+        ]
+      }
+    }
+  ],
+  "navigationRequestStrategy": "performance"
+}

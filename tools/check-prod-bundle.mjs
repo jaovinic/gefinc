@@ -2,13 +2,16 @@
 // Verifica o bundle de produção: a URL pública da API deve estar presente e nenhum endereço local pode vazar.
 // Uso: node tools/check-prod-bundle.mjs --dist <dir> (--env <environment.prod.ts> | --expect <url>) [--forbid <texto>]
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const API_URL_IN_ENV = /apiUrl:\s*['"`]([^'"`]+)['"`]/;
 const LOCAL_MARKERS = ['localhost', '10.0.2.2', '127.0.0.1'];
 const RELATIVE_API = /(["'`])\/api\/v1/;
 const ABSOLUTE_API = /https?:\/\/[^"'`\s\\]+\/api\/v1/g;
+// O worker do Angular cita `localhost` no próprio código (detecta o ambiente local). Só o arquivo idêntico ao do
+// pacote escapa da busca por endereço local: qualquer alteração nele volta a ser verificada.
+const ANGULAR_WORKER = new URL('../node_modules/@angular/service-worker/ngsw-worker.js', import.meta.url);
 
 function usage(message) {
   console.error(`Erro de uso: ${message}`);
@@ -70,6 +73,13 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+let angularWorker = null;
+try {
+  angularWorker = readFileSync(ANGULAR_WORKER, 'utf8');
+} catch {
+  // sem o pacote não há exceção: o arquivo é verificado como os demais
+}
+
 const failures = [];
 const count = (text, needle) => text.split(needle).length - 1;
 let expectedFound = 0;
@@ -78,7 +88,8 @@ for (const file of files) {
   const text = readFileSync(file, 'utf8');
   expectedFound += count(text, expected);
 
-  for (const marker of LOCAL_MARKERS) {
+  const vendor = basename(file) === 'ngsw-worker.js' && text === angularWorker;
+  for (const marker of vendor ? [] : LOCAL_MARKERS) {
     const n = count(text, marker);
     if (n > 0) failures.push(`FAIL endereço-local(${marker}): ${file} (${n} ocorrências)`);
   }

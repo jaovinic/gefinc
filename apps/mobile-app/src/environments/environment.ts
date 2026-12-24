@@ -6,4 +6,6 @@
 export const environment = {
   apiUrl: 'http://localhost:8080/api/v1',
   desktopUrl: 'http://localhost:4200',
+  /** O PWA guarda os próprios arquivos para abrir sem rede (só tem efeito no build otimizado). */
+  serviceWorker: true,
 };

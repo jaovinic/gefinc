@@ -137,3 +137,29 @@ feature 001 apenas por referência; aqui valem os desta pasta.
 - **Decisão**: ao sair da conta, ao ter a sessão revogada ou ao excluir a conta, cache, fila,
   preferências e avisos agendados são apagados (FR-033); a fila com itens não enviados exige
   confirmação antes. Nada disso entra em logs (FR-003 da feature 001).
+
+## D12. Abertura do PWA sem internet (adendo de 2026-12-23, #75)
+
+- **Decisão**: `@angular/service-worker`, só no build web, com um grupo de arquivos em `prefetch`
+  (tudo, inclusive telas sob demanda) e sem `dataGroups`. Registro apenas no navegador.
+- **Alternativas**: worker escrito à mão (precache, versionamento e limpeza próprios) e Workbox
+  (terceiros equivalente), ambas rejeitadas.
+
+## D13. Filtro na frente do worker do Angular
+
+- **Achado** (lido em `ngsw-worker.js` 22.2.3 e reproduzido em teste): o worker intercepta também o que
+  não guarda e, quando o `fetch` falha, devolve um `504` inventado. O app reconhece a falta de conexão
+  pelo status 0, então deixaria de usar a cópia e a fila com o aparelho conectado e sem servidor.
+- **Decisão**: registrar `gefinc-sw.js`, que impede o worker do Angular de ver requisições de outra
+  origem e de `/api/` (`stopImmediatePropagation`) e depois faz `importScripts('./ngsw-worker.js')`.
+- **Consequência**: se a API passar a ser servida na mesma origem, o caminho dela precisa continuar
+  sob `/api/`.
+
+## D14. Navegação, atualização e desativação
+
+- **Navegação**: `navigationRequestStrategy: performance` (cópia primeiro). A regra "Para computador"
+  da borda deixa de valer para quem já tem o worker.
+- **Atualização**: faixa com o botão "Atualizar"; sem recarga automática. Versão irrecuperável recarrega
+  uma única vez por aba.
+- **Desativação**: `tools/pwa/kill-sw.js` publicado no lugar de `gefinc-sw.js`. Voltar a uma publicação
+  sem worker não desliga nada: o `_redirects` devolve HTML na URL do worker e o antigo continua.

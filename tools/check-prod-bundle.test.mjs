@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -111,4 +111,17 @@ test('erros de uso retornam 2', () => {
   assert.equal(run('--dist', tmpdir(), '--env', '/nao/existe.ts').status, 2);
   assert.equal(run('--dist', tmpdir(), '--env', 'a', '--expect', URL_OK).status, 2);
   assert.equal(run('--desconhecida').status, 2);
+});
+
+const ANGULAR_WORKER = readFileSync(new URL('../node_modules/@angular/service-worker/ngsw-worker.js', import.meta.url), 'utf8');
+
+test('o worker do Angular, copiado sem alteração, pode citar localhost', () => {
+  const result = check({ 'main.js': `"${URL_OK}"`, 'ngsw-worker.js': ANGULAR_WORKER });
+  assert.equal(result.status, 0, result.stdout);
+});
+
+test('falha se o ngsw-worker.js nao for o original do Angular', () => {
+  const result = check({ 'main.js': `"${URL_OK}"`, 'ngsw-worker.js': `${ANGULAR_WORKER}\nfetch('http://localhost:8080');` });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /FAIL endereço-local\(localhost\)/);
 });

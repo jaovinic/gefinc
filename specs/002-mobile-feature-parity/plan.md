@@ -110,3 +110,31 @@ backend ganha dois pacotes pequenos; nada existente muda de contrato além dos c
 | Plugin `@capacitor-community/privacy-screen` | Oculta a miniatura em apps recentes (`FLAG_SECURE`/cobertura), exigido pelo SC-012 | Overlay em JavaScript tem corrida com o sistema que tira a miniatura |
 | Cifra do cache com WebCrypto + chave no armazenamento seguro | Dados financeiros no aparelho precisam de proteção (Princípio III) | SQLCipher exigiria plugin nativo e manutenção nas duas plataformas |
 | Mover telas do web para `ui-shared` | Princípio I e SC-002 (uma implementação, valores idênticos) | Duplicar páginas no mobile diverge com o tempo e dobra os testes |
+
+## Adendo (2026-12-23): abrir o PWA sem internet (#75)
+
+**Summary**: o build web do `mobile-app` passa a registrar um service worker que guarda os arquivos do
+aplicativo (User Story 10, FR-042 a FR-047). Decisões em [research.md](./research.md), D12 a D14. Sem
+mudança em API, contrato, banco ou `android/`.
+
+**Constitution Check**: I, tudo fica em `apps/mobile-app` (e um script em `tools/`); II, nenhum cálculo;
+III, nenhuma resposta da API é guardada pelo worker, e sair da conta continua apagando a cópia cifrada;
+IV, E2E com o build otimizado e unitários escritos antes; V, sem esquema; VI, faixa em pt-BR com as
+classes existentes; VII, justificativa abaixo.
+
+**Source Code**:
+
+```text
+apps/mobile-app/ngsw-config.json        # arquivos guardados
+apps/mobile-app/public/gefinc-sw.js     # filtro na frente do ngsw-worker.js
+apps/mobile-app/src/app/pwa/            # registro, versões e faixa "Nova versão disponível."
+apps/mobile-app-e2e/src-pwa/            # E2E com o build otimizado (playwright.pwa.config.mts)
+tools/pwa/kill-sw.js                    # desativação, fora do build
+```
+
+### Complexity Tracking
+
+| Violação / adição | Por que é necessária | Alternativa mais simples rejeitada porque |
+|---|---|---|
+| Dependência nova: `@angular/service-worker`, pacote oficial do Angular, na mesma versão do framework | Abrir e recarregar o PWA sem internet. Gera no build a lista de arquivos com hash, troca de versão atômica (nunca mistura bundles de publicações diferentes) e expõe `SwUpdate`. Uso restrito a arquivos estáticos, sem `dataGroups`, só no build web e nunca no APK | Service worker escrito à mão exigiria script próprio de manifesto de precache, versionamento e limpeza de caches (mais código crítico); Workbox é um terceiro equivalente, contra a preferência por recursos do Angular |
+| `check-prod-bundle` aceita `localhost` no `ngsw-worker.js` idêntico ao do pacote | O worker do Angular cita `localhost` no próprio código | Ignorar o arquivo por nome deixaria passar uma cópia alterada |
