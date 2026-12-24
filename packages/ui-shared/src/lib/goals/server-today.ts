@@ -1,4 +1,4 @@
-/** Fuso em que o servidor conta os dias do aporte automático. */
+/** Fuso em que o servidor conta os dias (aporte automático, baixa na criação). */
 const FORMAT = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Sao_Paulo',
   year: 'numeric',

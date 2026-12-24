@@ -2,6 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 import { nxE2EPreset } from '@nx/playwright/preset';
 import { getReadyUrl, workspaceRoot } from '@nx/devkit';
 
+// O servidor conta os dias neste fuso. Navegador (`timezoneId`) e Node (`todayIso()` dos specs) usam o mesmo, para o
+// "hoje" não mudar numa máquina em UTC. O E2E do PWA não fixa o fuso de propósito.
+const timeZone = 'America/Sao_Paulo';
+process.env['TZ'] = timeZone;
+
 const isCI = !!process.env['CI'];
 // For CI, you may want to set BASE_URL to the deployed application.
 // getReadyUrl moves the address to the port the dev server task reported.
@@ -32,6 +37,7 @@ export default defineConfig({
     trace: 'on-first-retry',
     // A suíte assume o tema escuro (padrão do app sem preferência); os testes do tema claro mudam por teste.
     colorScheme: 'dark',
+    timezoneId: timeZone,
   },
   webServer: [
     {

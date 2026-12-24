@@ -45,6 +45,7 @@ export * from './lib/password-field/password-hints';
 export * from './lib/budgets/budget-status';
 export * from './lib/budgets/budget-hint';
 export * from './lib/goals/goal-pace';
+export * from './lib/goals/server-today';
 export * from './lib/tags/tag-chip';
 export * from './lib/tags/tag-picker';
 export * from './lib/tags/tags-manager';

@@ -24,6 +24,21 @@ import { NewEntryPage } from './new-entry.page';
 
 const dayIso = (offset: number) => todayIso(new Date(Date.now() + offset * 86_400_000));
 
+// Só o relógio é fixo (temporizadores e Intl seguem reais: os testes espionam o formatador do dia do servidor). Ao meio-dia UTC o dia do aparelho, no fuso de quem roda o
+// teste, é o mesmo do servidor (America/Sao_Paulo); entre 00:00 e 03:00 UTC eles diferem e a baixa não é oferecida.
+beforeEach(() => {
+  jest.useFakeTimers({
+    now: new Date('2026-12-23T12:00:00Z'),
+    doNotFake: [
+      'cancelAnimationFrame', 'cancelIdleCallback', 'clearImmediate', 'clearInterval', 'clearTimeout', 'hrtime', 'nextTick',
+      'Intl', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'requestIdleCallback', 'setImmediate', 'setInterval', 'setTimeout',
+    ],
+  });
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 describe('NewEntryPage (despesa e receita na mesma tela)', () => {
   async function setup(query: Record<string, string> = {}, extra: Provider[] = []) {
     const ctx = configureMobileTesting([
@@ -324,6 +339,53 @@ describe('NewEntryPage (despesa e receita na mesma tela)', () => {
       setDay(el, fixture, 0);
       expect(toggle(el)).not.toBeNull();
       expect(toggle(el)?.checked).toBe(false);
+    });
+
+    it('aparelho com o dia adiantado em relação ao servidor não oferece a baixa nem envia payNow', async () => {
+      // o servidor conta os dias em America/Sao_Paulo e recusa (422) a baixa de um vencimento futuro para ele
+      const serverDay = jest.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').mockReturnValue([
+        { type: 'year', value: '2000' },
+        { type: 'month', value: '01' },
+        { type: 'day', value: '01' },
+      ]);
+      try {
+        const { el, http, fixture } = await setup();
+        expect(toggle(el)).toBeNull();
+        expect(el.querySelector('[data-testid="date-hint"]')?.textContent?.trim()).toBe('Vence na data');
+
+        type(el, 'gef-money-input input', '2550');
+        submit(el);
+        const post = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+        expect(post.request.body).not.toHaveProperty('payNow');
+        post.flush({ id: 2 }, { status: 201, statusText: 'Created' });
+        await fixture.whenStable();
+      } finally {
+        serverDay.mockRestore();
+      }
+    });
+
+    it('dia do servidor que vira depois da renderização não envia a baixa que a tela não ofereceu', async () => {
+      const serverDay = jest.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').mockReturnValue([
+        { type: 'year', value: '2000' },
+        { type: 'month', value: '01' },
+        { type: 'day', value: '01' },
+      ]);
+      try {
+        const { el, http, fixture } = await setup();
+        type(el, 'gef-money-input input', '2550');
+        fixture.detectChanges();
+        expect(toggle(el)).toBeNull();
+
+        // o dia vira em São Paulo com a tela aberta, antes do Salvar
+        serverDay.mockRestore();
+        submit(el);
+        const post = http.expectOne({ method: 'POST', url: `${API}/transaction-groups` });
+        expect(post.request.body).not.toHaveProperty('payNow');
+        post.flush({ id: 2 }, { status: 201, statusText: 'Created' });
+        await fixture.whenStable();
+      } finally {
+        serverDay.mockRestore();
+      }
     });
 
     it('cartão e receita não têm a chave nem enviam payNow', async () => {

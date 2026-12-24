@@ -33,6 +33,7 @@ import {
   incomeDateHint,
   messageFor,
   reconcileAccount,
+  serverTodayIso,
   toProblem,
   validateSplitRows,
 } from '@gefinc/ui-shared';
@@ -324,10 +325,13 @@ export class NewEntryPage implements OnInit, OnDestroy {
   protected readonly showInstallments = computed(() => !this.isIncome() && (this.isCard() || this.isStoreCredit()));
   protected readonly installments = computed(() => (this.showInstallments() ? this.count() : 1));
   protected readonly parcelado = computed(() => this.installments() >= 2);
-  /** "Dar baixa hoje" só para despesa à vista em conta bancária ou dinheiro com data de hoje; o servidor valida de novo. */
+  /**
+   * "Dar baixa hoje" só para despesa à vista em conta bancária ou dinheiro com data de hoje; o servidor valida de
+   * novo e recusa vencimento futuro no fuso dele, por isso aparelho com o dia adiantado não oferece a baixa.
+   */
   protected readonly canPayNow = computed(() => {
     const account = this.selectedAccount();
-    return !this.isIncome() && !!account && holdsBalance(account) && this.installments() === 1 && this.date() === this.today;
+    return !this.isIncome() && !!account && holdsBalance(account) && this.installments() === 1 && this.date() === this.today && this.date() <= serverTodayIso();
   });
   protected readonly moneyLabel = computed(() => {
     if (!this.parcelado()) {
@@ -642,8 +646,8 @@ export class NewEntryPage implements OnInit, OnDestroy {
       splitsPayload = check.inputs;
     }
     const category = this.reference.categories().find((c) => c.id === resolvedCategoryId);
-    // O "hoje" é recalculado aqui: a tela pode ter ficado aberta na virada do dia.
-    const payNow = this.payNow() && !income && !!account && holdsBalance(account) && !installment && value.date === todayIso();
+    // Só vai o que a tela ofereceu (`canPayNow`); o "hoje" do aparelho é recalculado porque a tela pode ter ficado aberta na virada do dia.
+    const payNow = this.canPayNow() && this.payNow() && value.date === todayIso();
     const notes = value.notes.trim();
     const tagIds = value.tagIds;
     const input: TransactionGroupInput = {
