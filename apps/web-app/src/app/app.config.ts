@@ -3,10 +3,9 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import localePt from '@angular/common/locales/pt';
 import { ApplicationConfig, LOCALE_ID, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
-import { authInterceptor, provideGlass, provideTheme } from '@gefinc/ui-shared';
+import { applyViewPreference, authInterceptor, provideGlass, provideTheme } from '@gefinc/ui-shared';
 import { appRoutes } from './app.routes';
 import { provideSession } from './core/session.providers';
-import { applyViewPreference } from './core/view-preference';
 
 registerLocaleData(localePt);
 

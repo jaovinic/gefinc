@@ -598,7 +598,7 @@ Fazer isso na **Borda da Cloudflare (CDN Edge)** via **Redirect Rules** garante 
    - **Rule name:** `Redirecionar Celular para m.gefinc.tech`
    - Em **When incoming requests match...**, selecione **Custom filter expression** e clique em **Edit expression**:
      ```text
-     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone") and not (http.request.uri.query contains "view=desktop" or http.cookie contains "gefinc_view=desktop" or http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"})
+     http.host eq "app.gefinc.tech" and (lower(http.user_agent) contains "mobile" or lower(http.user_agent) contains "android" or lower(http.user_agent) contains "iphone") and not (http.request.uri.query contains "view=desktop" or http.cookie contains "gefinc_view=desktop" or http.request.uri.path contains "." or http.request.uri.path eq "/google3c65df6779d5595f")
      ```
    - Em **Then... (URL Redirect)**:
      - **Type:** `Dynamic`
@@ -609,6 +609,12 @@ Fazer isso na **Borda da Cloudflare (CDN Edge)** via **Redirect Rules** garante 
      - **Status code:** `302` (*Temporary Redirect*).
      - Marque a caixa **Preserve query string**.
 5. Clique em **Deploy**.
+
+> [!IMPORTANT]
+> A regra só pode redirecionar páginas, nunca arquivos:
+>
+> - `http.request.uri.path contains "."` libera JavaScript, CSS, imagens, fontes, manifesto, `robots.txt`, `sitemap.xml` e o arquivo de verificação do Google. A exceção `view=desktop` vale só para o endereço da página: sem esta, os arquivos que ela pede em seguida recebem `302` para `m.gefinc.tech`, que devolve HTML no lugar deles, e a tela fica em branco.
+> - `/google3c65df6779d5595f` (sem `.html`) precisa de exceção própria porque o Cloudflare Pages responde `308` retirando o `.html` do arquivo de verificação do Google.
 
 ### 8.2. Regra 2: Desktop / "Site para Computador" para app.gefinc.tech
 
@@ -636,7 +642,7 @@ Quando o usuário toca em "Para computador" no Chrome ou Safari, o navegador nã
 - **Acesso normal no celular:** O usuário acessa `app.gefinc.tech` -> Regra 1 ativa -> redireciona para `m.gefinc.tech`. Em `m.gefinc.tech`, o User-Agent é mobile, logo a Regra 2 **não** ativa (o usuário navega normalmente).
 - **Ativação de "Site para computador":** No menu do navegador mobile, o usuário ativa "Para computador". O navegador recarrega `m.gefinc.tech` com User-Agent de computador -> Regra 2 ativa -> redireciona para `app.gefinc.tech`. Em `app.gefinc.tech`, a Regra 1 **não** ativa porque o User-Agent agora é de desktop.
 - **Desativação de "Site para computador":** Se o usuário desmarcar a opção, o navegador recarrega `app.gefinc.tech` com User-Agent mobile -> Regra 1 ativa -> volta suavemente para `m.gefinc.tech`.
-- **Alternador explícito "Versão Desktop" (`view=desktop`):** No navegador do celular (nunca no APK nativo), o menu "Mais" de `m.gefinc.tech` exibe o link **"Versão Desktop"** apontando para `https://app.gefinc.tech/?view=desktop`. A Regra 1 ignora a requisição por causa de `view=desktop`; ao carregar, o web-app grava o cookie `gefinc_view=desktop` (30 dias, `Domain=.gefinc.tech`, `SameSite=Lax`, `Secure`) e remove o parâmetro da URL. Nas visitas seguintes em `app.gefinc.tech`, a Regra 1 continua liberando o acesso enquanto o cookie existir. Para voltar, basta tocar em **"Versão mobile"** no rodapé do menu lateral do web-app, que expira o cookie e redireciona para `https://m.gefinc.tech`.
+- **Alternador explícito "Versão Desktop" (`view=desktop`):** No navegador do celular (nunca no APK nativo), o menu "Mais" de `m.gefinc.tech` exibe o link **"Versão Desktop"** apontando para `https://app.gefinc.tech/?view=desktop`. Já no clique, o app móvel grava o cookie `gefinc_view=desktop` (30 dias, `Domain=.gefinc.tech`, `SameSite=Lax`, `Secure`). A Regra 1 ignora a requisição por causa de `view=desktop` e do cookie, e ignora os arquivos porque o caminho tem ponto; ao carregar, o web-app regrava o cookie e remove o parâmetro da URL. Nas visitas seguintes em `app.gefinc.tech`, a Regra 1 continua liberando o acesso enquanto o cookie existir. Para voltar, basta tocar em **"Versão mobile"** no rodapé do menu lateral do web-app, que expira o cookie e redireciona para `https://m.gefinc.tech`.
 
 ---
 
@@ -896,6 +902,22 @@ Execute este checklist prático para assegurar que todo o ecossistema está oper
 - [ ] **3. Validação do Web App Mobile e Redirecionamento Automático:**
   - Em um smartphone (ou usando o modo de emulação móvel do DevTools do Chrome/Firefox), acesse `https://app.gefinc.tech`.
   - **Critério de sucesso:** O navegador deve receber status `302` e ser imediatamente redirecionado para `https://m.gefinc.tech`, exibindo a interface móvel otimizada.
+  - Confira pela linha de comando que só as páginas são redirecionadas:
+
+    ```bash
+    UA="Mozilla/5.0 (Linux; Android 14) Mobile"
+    # Página no celular: 302 para m.gefinc.tech
+    curl -sI -A "$UA" https://app.gefinc.tech/
+    # Versão Desktop, por parâmetro ou por cookie: 200
+    curl -sI -A "$UA" "https://app.gefinc.tech/?view=desktop"
+    curl -sI -A "$UA" -b "gefinc_view=desktop" https://app.gefinc.tech/
+    # Arquivos, mesmo sem parâmetro nem cookie: 200, com content-type de JavaScript (não text/html)
+    MAIN=$(curl -s "https://app.gefinc.tech/?view=desktop" | grep -o 'main-[^"]*\.js')
+    curl -sI -A "$UA" "https://app.gefinc.tech/$MAIN"
+    # Verificação do Google sem .html: 200
+    curl -sI -A "$UA" https://app.gefinc.tech/google3c65df6779d5595f
+    ```
+  - No navegador do celular, abra **Mais > Versão Desktop** em `https://m.gefinc.tech` e confirme que a interface desktop aparece.
   - No celular, teste o login e a navegação entre abas em `https://m.gefinc.tech` e recarregue a página em uma rota interna (ex: `/carteira`) para validar o fallback SPA (`_redirects`).
 - [ ] **4. Validação do App Mobile Nativo no Smartphone (APK):**
   - Abra o aplicativo instalado via APK.
@@ -1001,7 +1023,7 @@ curl -I "https://www.gefinc.tech/?utm_source=test"
 Os três frontends (`apps/landing`, `apps/web-app` e `apps/mobile-app`) incluem em `public/` o arquivo de verificação HTML (`google3c65df6779d5595f.html`), `robots.txt` e `sitemap.xml` (todos servidos com `Cache-Control: no-cache` em `_headers`).
 
 > [!IMPORTANT]
-> Atualize as duas **Redirect Rules** da Seção 8 na Cloudflare para incluir a exceção `http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"}`. Sem essa exceção, o verificador e o leitor de sitemap do Google (que usa User-Agent desktop ou mobile dependendo do robô) recebem `302` entre `app.gefinc.tech` e `m.gefinc.tech` e falham na verificação/leitura.
+> As duas **Redirect Rules** da Seção 8 precisam liberar esses arquivos: a Regra 1 pelas exceções de caminho com ponto e `/google3c65df6779d5595f` (8.1), e a Regra 2 por `http.request.uri.path in {"/robots.txt" "/sitemap.xml" "/google3c65df6779d5595f.html"}`. Sem isso, o verificador e o leitor de sitemap do Google (que usa User-Agent desktop ou mobile dependendo do robô) recebem `302` entre `app.gefinc.tech` e `m.gefinc.tech` e falham na verificação/leitura.
 
 Após o deploy dos três projetos no Cloudflare Pages:
 

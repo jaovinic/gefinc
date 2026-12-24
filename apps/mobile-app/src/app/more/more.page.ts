@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
-import { Icon, NAV_ITEMS } from '@gefinc/ui-shared';
+import { Icon, NAV_ITEMS, setDesktopViewPreference } from '@gefinc/ui-shared';
 import { environment } from '../../environments/environment';
 import { LogoutAction } from '../core/logout';
 
@@ -25,7 +25,7 @@ import { LogoutAction } from '../core/logout';
           </a>
         }
         @if (isWeb) {
-          <a class="gef-more-item gap-3" [href]="desktopUrl" data-testid="desktop-version-link">
+          <a class="gef-more-item gap-3" [href]="desktopUrl" data-testid="desktop-version-link" (click)="rememberDesktop()">
             <span class="gef-account-tile text-gefinc-primary"><gef-icon name="monitor" [size]="18" /></span>
             <span class="flex-1">Versão Desktop</span>
             <gef-icon name="chevron-right" class="text-gefinc-muted" [size]="18" />
@@ -48,4 +48,8 @@ export class MorePage {
   /** Só no navegador web: o app nativo (Android/iOS) nunca exibe troca para versão desktop. */
   protected readonly isWeb = !Capacitor.isNativePlatform();
   protected readonly desktopUrl = `${environment.desktopUrl}/?view=desktop`;
+
+  protected rememberDesktop(): void {
+    setDesktopViewPreference();
+  }
 }

@@ -4,7 +4,9 @@ import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/rou
 import {
   AccountChip,
   AlertsStore,
+  clearDesktopViewPreference,
   CurrentUser,
+  hasDesktopViewPreference,
   Icon,
   Logo,
   NAV_ITEMS,
@@ -15,7 +17,6 @@ import {
   type NavItem,
 } from '@gefinc/ui-shared';
 import { ADMIN_NAV_ITEMS, ADMIN_NAV_LABEL, type AdminNavItem } from '../admin/admin-nav';
-import { clearDesktopViewPreference, hasDesktopViewPreference } from '../core/view-preference';
 import { environment } from '../../environments/environment';
 
 const COLLAPSED_KEY = 'gefinc.ui.sidebar-collapsed';

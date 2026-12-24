@@ -2,6 +2,7 @@ import {
   applyViewPreference,
   clearDesktopViewPreference,
   hasDesktopViewPreference,
+  setDesktopViewPreference,
   type ViewWindow,
 } from './view-preference';
 
@@ -93,5 +94,26 @@ describe('view-preference', () => {
     expect(doc.written).toEqual([
       'gefinc_view=; Path=/; Max-Age=0; SameSite=Lax; Domain=.gefinc.tech; Secure',
     ]);
+  });
+
+  it('setDesktopViewPreference em m.gefinc.tech grava o cookie com Domain e Secure, sem mexer no histórico', () => {
+    const doc = mockDoc();
+    const { win, replaceState } = mockWin('https://m.gefinc.tech/mais');
+
+    setDesktopViewPreference(doc, win);
+
+    expect(doc.written).toEqual([
+      'gefinc_view=desktop; Path=/; Max-Age=2592000; SameSite=Lax; Domain=.gefinc.tech; Secure',
+    ]);
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it('setDesktopViewPreference em localhost HTTP não define Domain nem Secure', () => {
+    const doc = mockDoc();
+    const { win } = mockWin('http://localhost:8100/mais');
+
+    setDesktopViewPreference(doc, win);
+
+    expect(doc.written).toEqual(['gefinc_view=desktop; Path=/; Max-Age=2592000; SameSite=Lax']);
   });
 });
