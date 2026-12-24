@@ -14,6 +14,20 @@ async function violations(page: Page) {
   return result.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
+/**
+ * Exige que o axe tenha conseguido medir o contraste de `selector`: sobre fundo translúcido ou gradiente ele pode
+ * responder "inconclusivo", que não aparece em `violations` e daria um verde falso.
+ */
+async function contrastProblems(page: Page, selector: string) {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  const result = await new AxeBuilder({ page }).include(selector).withRules(['color-contrast']).analyze();
+  const problems = [...result.violations, ...result.incomplete].map((v) => `${v.id}: ${v.nodes[0]?.failureSummary ?? selector}`);
+  if (problems.length === 0 && !result.passes.some((rule) => rule.id === 'color-contrast')) {
+    problems.push(`color-contrast não avaliado em ${selector}`);
+  }
+  return problems;
+}
+
 async function boxOf(page: Page, testId: string) {
   const box = await page.getByTestId(testId).boundingBox();
   if (!box) {
@@ -373,7 +387,8 @@ test.describe('tema claro e escuro (web)', () => {
     }
   });
 
-  test('saldo projetado negativo e orçamento estourado passam no axe nos dois temas', async ({ page, request }) => {
+  test('saldo projetado negativo e orçamento estourado passam no axe nos dois temas, também com contraste alto', async ({ page, request }) => {
+    test.slow();
     const email = uniqueEmail();
     await register(page, email);
     const headers = { Authorization: `Bearer ${await apiLogin(request, email)}` };
@@ -392,18 +407,42 @@ test.describe('tema claro e escuro (web)', () => {
     expect(budget.ok(), `orçamento: ${budget.status()}`).toBe(true);
 
     const problems: string[] = [];
+    // Com contraste alto o vidro vira superfície opaca: é o fundo mais exigente para o texto de perigo.
     for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      for (const [path, marker] of [
-        ['/cashflow', page.getByTestId('cashflow-lowest-monthly')],
-        ['/budgets', page.locator('[data-status="EXCEEDED"]').first()],
-        ['/', page.locator('[data-status="EXCEEDED"]').first()],
-      ] as const) {
-        await page.goto(path);
-        await expect(marker).toBeVisible();
-        await expect(page.getByText(/Carregando/)).toHaveCount(0);
-        expect(await theme(page)).toBe(scheme);
-        for (const v of await violations(page)) problems.push(`${scheme} ${path}: ${v}`);
+      for (const contrast of ['no-preference', 'more'] as const) {
+        const mode = `${scheme} contraste=${contrast}`;
+        await page.setViewportSize({ width: 1280, height: 720 });
+        await page.emulateMedia({ colorScheme: scheme, contrast });
+        for (const [path, marker] of [
+          ['/cashflow', page.getByTestId('cashflow-lowest-monthly')],
+          ['/budgets', page.locator('[data-status="EXCEEDED"]').first()],
+          ['/', page.locator('[data-status="EXCEEDED"]').first()],
+        ] as const) {
+          await page.goto(path);
+          await expect(marker).toBeVisible();
+          if (path === '/cashflow') {
+            await expect(marker).toContainText('saldo negativo');
+          }
+          await expect(page.getByText(/Carregando/)).toHaveCount(0);
+          expect(await theme(page)).toBe(scheme);
+          for (const v of await violations(page)) problems.push(`${mode} ${path}: ${v}`);
+        }
+
+        await page.goto('/transactions');
+        await page.getByRole('button', { name: 'Novo lançamento' }).first().click();
+        const form = page.locator('gef-group-form');
+        await chooseOption(page, form, 'Categoria', 'Alimentação');
+        await expect(form.getByTestId('budget-hint')).toHaveAttribute('data-status', 'EXCEEDED');
+        for (const v of await violations(page)) problems.push(`${mode} lançamento: ${v}`);
+        for (const v of await contrastProblems(page, '[data-testid="budget-hint"]')) problems.push(`${mode} aviso de orçamento: ${v}`);
+
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.goto('/cashflow');
+        const card = page.getByTestId('cashflow-card').filter({ hasText: 'Negativo' }).first();
+        await expect(card.getByText('Negativo', { exact: true })).toBeVisible();
+        for (const v of await violations(page)) problems.push(`${mode} 360px /cashflow: ${v}`);
+        const pill = '[data-testid="cashflow-card"] span.rounded-full.text-gefinc-danger';
+        for (const v of await contrastProblems(page, pill)) problems.push(`${mode} pílula Negativo: ${v}`);
       }
     }
     expect(problems).toEqual([]);
