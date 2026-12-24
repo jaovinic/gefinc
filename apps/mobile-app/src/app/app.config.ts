@@ -13,6 +13,7 @@ import { offlineInterceptor } from './offline/offline.interceptor';
 import { provideOffline } from './offline/offline.providers';
 import { provideReminders } from './reminders/reminders.providers';
 import { provideSession } from './core/session.providers';
+import { providePwa } from './pwa/pwa.providers';
 
 registerLocaleData(localePt);
 
@@ -46,5 +47,6 @@ export const appConfig: ApplicationConfig = {
     provideLock(),
     provideBackNavigation(),
     provideReminders(),
+    providePwa(),
   ],
 };

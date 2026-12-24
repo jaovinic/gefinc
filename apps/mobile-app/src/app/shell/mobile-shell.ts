@@ -6,6 +6,7 @@ import { AccountChip, Icon, Logo, NoticeService, Sheet } from '@gefinc/ui-shared
 import { filter, map } from 'rxjs';
 import { LogoutAction } from '../core/logout';
 import { OfflineBanner } from '../offline/offline-banner';
+import { UpdateBanner } from '../pwa/update-banner';
 import { MaintenanceBanner } from './maintenance-banner';
 
 interface Tab {
@@ -38,7 +39,7 @@ const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/
  */
 @Component({
   selector: 'gef-mobile-shell',
-  imports: [AccountChip, Icon, Logo, MaintenanceBanner, OfflineBanner, RouterOutlet, RouterLink, RouterLinkActive, Sheet],
+  imports: [AccountChip, Icon, Logo, MaintenanceBanner, OfflineBanner, RouterOutlet, RouterLink, RouterLinkActive, Sheet, UpdateBanner],
   template: `
     <div class="gef-shell">
       <header class="gef-app-header">
@@ -62,6 +63,7 @@ const MORE_PATHS = ['/mais', '/contas', '/fluxo-de-caixa', '/transferencias', '/
       </header>
       <gef-offline-banner />
       <gef-maintenance-banner />
+      <gef-update-banner />
       <main class="gef-shell-main gef-page"><router-outlet /></main>
       <nav
         class="gef-tabbar"

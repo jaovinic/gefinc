@@ -58,3 +58,50 @@ jobs:
 
       # O Docker já está disponível no runner; o Testcontainers sobe o PostgreSQL 16 dos testes de integração.
       - run: npx nx affected -t lint test build check-prod-bundle
+
+  # E2E do PWA com o build de produção: abrir sem rede, atualizar de versão e desativar o service worker.
+  e2e-pwa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Valores descartáveis, só para a API deste job; nunca segredos reais.
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/gefinc
+      DB_USER: gefinc
+      DB_PASSWORD: gefinc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Cache Maven Wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('apps/api-server/.mvn/wrapper/maven-wrapper.properties') }}
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Segredos descartáveis da API
+        run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "PSEUDONYM_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      # A configuração do Playwright sobe o banco (docker compose) e a API.
+      - run: npx nx run mobile-app-e2e:e2e-pwa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-pwa
+          path: dist/.playwright/apps/mobile-app-e2e/pwa-test-output

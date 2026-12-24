@@ -196,6 +196,22 @@ description: "Lista de tarefas da feature Paridade de funcionalidades nos aplica
 
 ---
 
+## Phase 13: User Story 10 - Abrir o PWA sem internet (Priority: P10) — adendo de 2026-12-23 (#75)
+
+**Purpose**: Service worker dos arquivos do aplicativo, aviso de versão nova e desativação
+
+- [X] T086 [US10] [Teste] Criar `apps/mobile-app-e2e/src-pwa/offline-boot.spec.ts`, `static-server.ts` e `apps/mobile-app-e2e/playwright.pwa.config.mts` com a configuração `pwa-e2e` do build; ver falhar
+- [X] T087 [P] [US10] [Teste] Escrever `apps/mobile-app/src/app/pwa/*.spec.ts` (quando registrar, aviso, atualização, versão irrecuperável, faixa); ver falhar
+- [X] T088 [US10] Instalar `@angular/service-worker`; criar `apps/mobile-app/ngsw-config.json` e `public/gefinc-sw.js`; ligar `serviceWorker` no build de produção
+- [X] T089 [US10] Implementar `apps/mobile-app/src/app/pwa/` e ligar em `app.config.ts` e na casca do app
+- [X] T090 [P] [US10] Revalidar os arquivos do worker em `apps/mobile-app/public/_headers`
+- [X] T091 [P] [US10] Criar `tools/pwa/kill-sw.js` e ajustar `tools/check-prod-bundle.mjs` (com teste) para o worker do Angular
+- [X] T092 [P] [US10] Acrescentar o job do E2E do PWA em `.github/workflows/ci.yml` (validado só na CI do PR)
+- [X] T093 [P] [US10] Documentar em `docs/deploy-self-hosted-cloudflare-tunnel.md` e `README.md`
+- [ ] T094 [US10] Depois da publicação: conferir os cabeçalhos com `curl -I`, que a Cloudflare não altera HTML nem bundles e abrir pelo ícone instalado sem rede em um aparelho
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

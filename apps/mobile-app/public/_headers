@@ -28,6 +28,23 @@
 /index.html
   Cache-Control: no-cache
 
+# Service worker do PWA: sempre revalidado, para uma publicação nova (ou a desativação) valer na próxima visita.
+# Sem isto o `importScripts` poderia vir do cache HTTP.
+/gefinc-sw.js
+  Cache-Control: no-cache
+
+/ngsw-worker.js
+  Cache-Control: no-cache
+
+/ngsw.json
+  Cache-Control: no-cache
+
+/safety-worker.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Cache-Control: no-cache
+
 /
   Cache-Control: no-cache
 

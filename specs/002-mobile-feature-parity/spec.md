@@ -183,6 +183,24 @@ A pessoa recebe lembretes no aparelho para contas que vencem em breve ou estão 
 
 ---
 
+### User Story 10 - Abrir o app no navegador sem internet (Priority: P10) — adendo de 2026-12-23 (#75)
+
+A pessoa que usa o GEFINC pelo navegador do celular ou pelo ícone instalado (PWA) abre ou recarrega o aplicativo sem conexão e continua de onde parou.
+
+**Why this priority**: A User Story 7 já mantém dados e fila no aparelho, mas no navegador o próprio aplicativo ainda precisava do servidor para carregar. No aplicativo instalado pela loja ou por APK isso não acontece.
+
+**Independent Test**: Entrar no PWA com conexão, desligar a conexão, recarregar e abrir uma aba nova: o painel aparece com os dados da última sincronização. Lançar uma despesa, recarregar, religar a conexão e conferir que ela chega uma única vez.
+
+**Acceptance Scenarios**:
+
+1. **Given** um acesso anterior com conexão, **When** o usuário recarrega ou abre o PWA sem conexão, **Then** o aplicativo abre, inclusive as telas ainda não visitadas, e mostra os dados da última sincronização com a data deles.
+2. **Given** um lançamento feito sem conexão, **When** o usuário recarrega, **Then** ele continua pendente e é enviado uma única vez ao reconectar.
+3. **Given** o aparelho conectado mas sem alcançar o servidor, **When** o usuário usa o aplicativo, **Then** ele se comporta como sem conexão (cópia local e fila).
+4. **Given** uma versão nova publicada, **When** o PWA a termina de baixar, **Then** aparece o aviso "Nova versão disponível." com o botão "Atualizar", e nada é recarregado sem o toque do usuário.
+5. **Given** o usuário saiu da conta, **When** recarrega sem conexão, **Then** vê a tela de entrada, sem dados.
+
+---
+
 ### Edge Cases
 
 - Falta de internet na primeira abertura, sem nenhum dado sincronizado: o aplicativo mostra o estado vazio com a opção de tentar de novo, sem tela em branco.
@@ -270,6 +288,15 @@ A pessoa recebe lembretes no aparelho para contas que vencem em breve ou estão 
 - **FR-040**: Os lembretes MUST deixar de ser exibidos para itens pagos, excluídos ou reagendados, e MUST ser atualizados quando os dados mudarem no aplicativo ou na sincronização, enviando no máximo um aviso de atraso por dia.
 - **FR-041**: O texto dos lembretes MUST mostrar apenas quantidade e tipo de itens, sem valores, nomes de contas ou descrições; ao tocar, o aplicativo MUST abrir a lista dos itens correspondentes.
 
+**Abertura sem internet no navegador (adendo de 2026-12-23, #75)**
+
+- **FR-042**: Depois de um acesso com conexão, o PWA MUST abrir e recarregar sem conexão, inclusive as telas ainda não visitadas.
+- **FR-043**: O aplicativo MUST guardar para uso sem conexão apenas os próprios arquivos (programa, estilos, fontes e ícones); respostas do servidor MUST NOT ser guardadas fora da cópia local cifrada (FR-028).
+- **FR-044**: Falha de conexão com o servidor MUST continuar sendo reconhecida como falta de conexão, mesmo com o aparelho se declarando conectado.
+- **FR-045**: Uma versão publicada MUST chegar ao PWA já instalado: o aplicativo avisa, o usuário escolhe quando atualizar, e a fila de envio MUST ser preservada. O botão fica indisponível durante o envio das pendências.
+- **FR-046**: MUST existir um procedimento documentado e testado para desativar a abertura sem conexão em produção, sem apagar sessão, cópia local nem fila.
+- **FR-047**: O aplicativo instalado (APK e iOS) MUST NOT usar esse mecanismo, pois os arquivos já vão dentro dele.
+
 ### Key Entities
 
 Esta feature não cria entidades novas; ela expõe no celular as entidades da feature 001:
@@ -303,6 +330,9 @@ Esta feature não cria entidades novas; ela expõe no celular as entidades da fe
   > **Revogado em parte (TASK-UI-LIQUID-GLASS-PENDENCIAS):** a cláusula "inclusive na visão de aplicativos recentes" deixa de valer, por decisão do usuário; a visão de apps recentes deixa de ser ocultada.
 - **SC-013**: Em pelo menos 95% dos testes, o lembrete aparece no horário escolhido (margem de 15 minutos, por limitação dos alarmes do sistema operacional), e em 100% dos testes não aparece lembrete de item já pago.
 
+- **SC-014**: Em 100% dos testes com o build de produção, o PWA recarrega e abre sem conexão depois de um primeiro acesso completo.
+- **SC-015**: Em 100% dos testes, nenhuma resposta do servidor aparece no armazenamento de arquivos do navegador.
+
 ## Assumptions
 
 - A API e as regras de negócio já existentes são reaproveitadas; esta feature não muda o cálculo de parcelas, faturas, painel nem as regras de segurança. Ajustes de API só ocorrem se alguma função do web não estiver disponível para o celular.
@@ -317,3 +347,5 @@ Esta feature não cria entidades novas; ela expõe no celular as entidades da fe
 - A identidade visual do documento `docs/gefinc_identidade_visual_design_system.md` (escura por padrão) continua válida para o aplicativo.
 - A versão web continua sendo a referência para tabelas e análises extensas; no celular as mesmas informações são apresentadas em listas, cartões e gráficos adaptados à tela pequena, sem perder dados.
 - A reutilização de interface e lógica entre web e mobile segue o que a constituição do projeto determina.
+- **PWA sem conexão (#75)**: vale depois de um primeiro acesso completo com conexão. O navegador pode descartar os arquivos guardados (falta de espaço ou limpeza pelo usuário); nesse caso o acesso seguinte volta a exigir conexão. O bloqueio por biometria não existe no navegador: quem estiver com o aparelho desbloqueado vê, sem conexão, os dados já sincronizados.
+- **PWA e "Para computador" (#75)**: como o aplicativo passa a abrir pela cópia guardada, a opção "Para computador" do navegador deixa de levar à versão para computador em quem já acessou o PWA; o link "Versão Desktop" do menu Mais continua valendo.

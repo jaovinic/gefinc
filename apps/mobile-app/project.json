@@ -50,7 +50,25 @@
               "maximumError": "8kb"
             }
           ],
-          "outputHashing": "all"
+          "outputHashing": "all",
+          "serviceWorker": "apps/mobile-app/ngsw-config.json"
+        },
+        "pwa-e2e": {
+          "outputPath": "dist/apps/mobile-app-pwa",
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "800kb",
+              "maximumError": "1mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all",
+          "serviceWorker": "apps/mobile-app/ngsw-config.json"
         },
         "development": {
           "optimization": false,

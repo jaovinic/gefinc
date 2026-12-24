@@ -267,6 +267,7 @@ npm run brand:test
 
 O app móvel oferece **paridade funcional com o Web** (incluindo orçamentos, metas, simulador de compras, alertas inteligentes e compartilhamento de relatórios CSV/PDF) em uma experiência mobile-first com barra de abas:
 - **Modo Offline-First:** consulta os últimos dados sincronizados em cache cifrado e enfileira lançamentos e pagamentos offline, sincronizando automaticamente ao reconectar sem duplicação.
+- **PWA sem internet:** depois de um acesso com conexão, `m.gefinc.tech` abre e recarrega sem rede. Uma publicação nova é avisada na tela, com o botão *Atualizar*. Para testar: `npx nx run mobile-app-e2e:e2e-pwa` (no Windows, suba a API antes).
 - **Bloqueio por biometria** (opcional), **lembretes locais de vencimento** em *Configurações* (acessível pelo menu *Mais*) e **compartilhamento nativo** de relatórios exportados.
 
 ### Gerar APK Android (Produção)

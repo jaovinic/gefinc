@@ -545,6 +545,40 @@ Os arquivos de infraestrutura web em `apps/mobile-app/public/` são automaticame
 
 No Cloudflare Pages, acesse a aba **Custom domains** do projeto `gefinc-mobile` e associe o subdomínio: `m.gefinc.tech`.
 
+### 7.4. Abertura sem internet (service worker)
+
+O build de produção do `mobile-app` inclui um service worker que guarda os arquivos do aplicativo (HTML, JavaScript, CSS, fontes e ícones). Depois de um acesso com conexão, o PWA abre e recarrega sem rede. O registro é `gefinc-sw.js`, um filtro na frente do `ngsw-worker.js` do Angular que deixa a API e as outras origens fora do worker: sem ele, uma falha de rede viraria um `504` e o app deixaria de usar a cópia local e a fila. Respostas da API não são guardadas pelo worker. O APK não registra service worker.
+
+**Depois de publicar**, confira:
+
+```bash
+curl -I https://m.gefinc.tech/gefinc-sw.js
+curl -I https://m.gefinc.tech/ngsw.json
+curl -I https://m.gefinc.tech/
+# Os três com Cache-Control: no-cache. Veja também se a borda injetou algum Content-Security-Policy.
+```
+
+A Cloudflare **não pode alterar o HTML nem os bundles** de `m.gefinc.tech`: o `ngsw.json` leva o hash de cada arquivo, e um arquivo modificado na borda impede a instalação da versão. Mantenha desligados para esse host o Web Analytics automático (injeta script), o Rocket Loader e a ofuscação de e-mail.
+
+**Comportamentos a conhecer:**
+
+- O aplicativo abre pela cópia guardada. Por isso a Regra 2 da Seção 8 ("Para computador") **deixa de redirecionar quem já tem o worker**; o link "Versão Desktop" do menu Mais continua funcionando.
+- O navegador não tem o bloqueio por biometria: quem estiver com o aparelho desbloqueado vê, sem rede, os dados já sincronizados. Sair da conta apaga a cópia.
+- Uma versão nova é baixada em segundo plano e aplicada quando a pessoa toca em "Atualizar" (ou numa abertura posterior).
+
+### 7.5. Desativar o service worker (emergência)
+
+**Não** use o rollback do Cloudflare Pages para uma versão anterior ao worker: o `_redirects` devolve `index.html` na URL do worker e o worker antigo continua ativo nos aparelhos. O caminho é publicar o worker de desativação:
+
+1. Copie `tools/pwa/kill-sw.js` sobre `apps/mobile-app/public/gefinc-sw.js`.
+2. Em `apps/mobile-app/src/environments/environment.prod.ts`, ponha `serviceWorker: false`.
+3. Publique e **mantenha assim por meses**: cada aparelho só se desativa quando voltar a acessar.
+
+Ele remove o registro e os caches de arquivos, não recarrega as abas abertas à força e não toca em `localStorage` nem IndexedDB (sessão, cópia local e fila continuam).
+
+> [!NOTE]
+> Ao publicar o worker de desativação, o job de CI `e2e-pwa` deve falhar, e isso é **esperado**: os testes aguardam o worker assumir a página e guardar os arquivos (`waitForPrecache`), o que nunca se completa com o worker de desativação. Essa falha não significa que a correção de emergência deu errado.
+
 ---
 
 ## 8. Redirecionamento Automático Bidirecional (Cloudflare Redirect Rules)
@@ -618,6 +652,10 @@ Edite o arquivo `apps/mobile-app/src/environments/environment.prod.ts`:
 export const environment = {
   // Aponte para a URL pública do Cloudflare Tunnel com o context-path /api/v1
   apiUrl: 'https://api.gefinc.tech/api/v1',
+  // Endereço da versão desktop, usado pelo link "Versão Desktop" do menu Mais
+  desktopUrl: 'https://app.gefinc.tech',
+  /** Desligar só junto da publicação do worker de desativação (`tools/pwa/kill-sw.js`). */
+  serviceWorker: true,
 };
 ```
 
