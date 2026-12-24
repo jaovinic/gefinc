@@ -117,7 +117,7 @@ Inspirado na planilha pessoal onde cada cartão possui sua identidade (Nubank, M
 
 * **Pendente (`Pend`):** Fundo `rgba(245, 158, 11, 0.12)`, texto `#F59E0B`, borda `rgba(245, 158, 11, 0.25)`.
 * **Liquidado/Concluído (`Qtd` / `Pago`):** Fundo `rgba(0, 229, 153, 0.12)`, texto `#00E599`, borda `rgba(0, 229, 153, 0.25)`.
-* **A Vencer Imediato:** Fundo `rgba(244, 63, 94, 0.12)`, texto `#F43F5E`, borda `rgba(244, 63, 94, 0.25)`.
+* **A Vencer Imediato:** Fundo `rgba(245, 83, 111, 0.12)`, texto `#F5536F`, borda `rgba(245, 83, 111, 0.25)`.
 
 ### 5.3 Microinterações e Feedback Tátil (Mobile Haptics)
 * No app Ionic móvel, ao confirmar o pagamento de uma parcela ou lançamento de despesa, disparar microvibração háptica rápida (`Haptics.impact({ style: ImpactStyle.Light })`) e uma animação suave de transição de cor do badge para verde.
@@ -156,7 +156,7 @@ Cada token `--color-gefinc-<nome>` gera os utilitários `bg-gefinc-<nome>`, `tex
 | `primary` | `#00e599` | `#04694b` |
 | `secondary` | `#00b4d8` | `#0e7490` |
 | `accent` | `#7c3aed` | `#6d28d9` |
-| `danger` | `#f43f5e` | `#be123c` |
+| `danger` | `#f5536f` | `#be123c` |
 | `warning` | `#f59e0b` | `#92400e` |
 | `focus` | `#94a3b8` | `#475569` |
 | `on-accent` | `#090d16` | igual |

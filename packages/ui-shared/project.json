@@ -9,5 +9,15 @@
     "type:lib"
   ],
   "// targets": "to see all targets run: nx show project ui-shared --web",
-  "targets": {}
+  "targets": {
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/apps/**/*.{ts,html,css,cjs,mjs,js}",
+        "{workspaceRoot}/packages/**/*.{ts,html,css,cjs,mjs,js}",
+        "{workspaceRoot}/tools/**/*.{ts,html,css,cjs,mjs,js}"
+      ]
+    }
+  }
 }

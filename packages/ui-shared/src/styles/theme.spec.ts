@@ -1,6 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+// Este spec e o native-date-guard leem apps/, packages/ e tools/: por isso o test.inputs do
+// project.json do ui-shared lista essas pastas (a lista substitui a do nx.json), senão o cache do Nx
+// esconderia uma regressão.
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8');
 /** Estilos só do web (menu lateral, barra do topo, tabelas do painel): fora do pacote do app móvel. */
 const webCss = readFileSync(join(__dirname, 'web.css'), 'utf8');
@@ -53,12 +56,28 @@ describe('theme.css - foco neutro nos campos de digitação', () => {
 describe('theme.css - tokens "-soft" são cor de texto, nunca de fundo', () => {
   const root = join(__dirname, '../../../..');
   const sources = ['packages/ui-shared/src', 'apps/web-app/src', 'apps/mobile-app/src', 'apps/landing/src'];
+  /** Utilitário de fundo (inclusive em `@apply`) ou a variável `-soft` num `background` escrito à mão. */
+  const softBackground = /bg-gefinc-[a-z-]+-soft|background(-color)?:\s*var\(--color-gefinc-[a-z-]+-soft/;
 
-  it('nenhum template usa bg-gefinc-*-soft', () => {
+  it('o detector reconhece o fundo "-soft" e deixa passar a cor de texto', () => {
+    for (const sample of [
+      'class="bg-gefinc-danger-soft"',
+      '@apply bg-gefinc-danger-soft;',
+      'background: var(--color-gefinc-danger-soft);',
+      'background-color:var(--color-gefinc-danger-soft, red);',
+    ]) {
+      expect(softBackground.test(sample)).toBe(true);
+    }
+    for (const allowed of ['text-gefinc-danger-soft', 'color: var(--color-gefinc-danger-soft);', '--color-gefinc-danger-soft: #fda4af;', 'bg-gefinc-danger/10']) {
+      expect(softBackground.test(allowed)).toBe(false);
+    }
+  });
+
+  it('nenhum template ou estilo usa token "-soft" como fundo', () => {
     const offenders = sources.flatMap((dir) =>
       (readdirSync(join(root, dir), { recursive: true }) as string[])
-        .filter((file) => /\.(ts|html)$/.test(file) && !file.endsWith('.spec.ts'))
-        .filter((file) => /bg-gefinc-[a-z-]+-soft/.test(readFileSync(join(root, dir, file), 'utf8')))
+        .filter((file) => /\.(ts|html|css)$/.test(file) && !file.endsWith('.spec.ts'))
+        .filter((file) => softBackground.test(readFileSync(join(root, dir, file), 'utf8')))
         .map((file) => `${dir}/${file}`),
     );
     expect(offenders).toEqual([]);
@@ -237,17 +256,20 @@ describe('theme.css - contraste WCAG AA (4,5:1) nos dois temas', () => {
     it('texto de marca sobre o tom translúcido da própria cor (alertas, pílulas, aba ativa)', () => {
       for (const [name, alpha] of [['primary', 0.15], ['primary', 0.1], ['danger', 0.1], ['warning', 0.1]] as const) {
         const fg = value(scope, `--color-gefinc-${name}`);
-        const tint = over([fg[0], fg[1], fg[2], alpha], glass);
-        const ratio = contrast(fg, tint);
-        if (ratio < 4.5) {
-          throw new Error(`${name} a ${alpha}: ${ratio.toFixed(2)}`);
+        // A superfície opaca é o fundo nos modos sem transparência, com contraste alto ou sem suporte a desfoque.
+        for (const [base, background] of [['vidro', glass], ['superfície', surface]] as const) {
+          const tint = over([fg[0], fg[1], fg[2], alpha], background);
+          const ratio = contrast(fg, tint);
+          if (ratio < 4.5) {
+            throw new Error(`${name} a ${alpha} no ${base}: ${ratio.toFixed(2)}`);
+          }
         }
       }
     });
 
-    it('cartões, selos e linhas negativas: texto legível sobre o perigo a 10% no fundo e no vidro', () => {
+    it('cartões, selos e linhas negativas: texto legível sobre o perigo a 10% no fundo, na superfície e no vidro', () => {
       const danger = value(scope, '--color-gefinc-danger');
-      for (const [base, background] of [['fundo', bg], ['vidro', glass]] as const) {
+      for (const [base, background] of [['fundo', bg], ['superfície', surface], ['vidro', glass]] as const) {
         const tint = over([danger[0], danger[1], danger[2], 0.1], background);
         for (const name of ['text', 'muted', 'primary', 'danger']) {
           const ratio = contrast(value(scope, `--color-gefinc-${name}`), tint);
@@ -281,7 +303,9 @@ describe('theme.css - contraste WCAG AA (4,5:1) nos dois temas', () => {
     it('o texto de perigo suave é legível sobre o tom de perigo', () => {
       const soft = value(scope, '--color-gefinc-danger-soft');
       const danger = value(scope, '--color-gefinc-danger');
-      expect(contrast(soft, over([danger[0], danger[1], danger[2], 0.1], glass))).toBeGreaterThanOrEqual(4.5);
+      for (const background of [glass, surface]) {
+        expect(contrast(soft, over([danger[0], danger[1], danger[2], 0.1], background))).toBeGreaterThanOrEqual(4.5);
+      }
     });
   });
 });
@@ -745,7 +769,8 @@ describe('theme.css - painel (.gef-sheet) opaco e véu forte, sem texto da pági
     it('texto de marca sobre o tom translúcido da própria cor dentro do painel passa em 4,5:1', () => {
       for (const [name, alpha] of [['primary', 0.1], ['danger', 0.1], ['warning', 0.1]] as const) {
         const fg = themeColor(scope, `--color-gefinc-${name}`);
-        for (const sheet of sheets) {
+        // `surface` é o painel opaco dos fallbacks do sistema e do modo sólido.
+        for (const sheet of [...sheets, surface]) {
           expect(contrast(fg, over([fg[0], fg[1], fg[2], alpha], sheet))).toBeGreaterThanOrEqual(4.5);
         }
       }
