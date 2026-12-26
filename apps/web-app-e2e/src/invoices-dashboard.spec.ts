@@ -1,5 +1,42 @@
-import { expect, test } from '@playwright/test';
+import { Locator, Page, expect, test } from '@playwright/test';
 import { createAccount, register, todayIso, uniqueEmail, chooseAccount, chooseOption, fillDate } from './support';
+
+/** Metas injetadas na resposta do painel: a API recusa prazo passado, então "Prazo vencido" não dá para semear (#79). */
+const LONG_NAME = 'Viagem da família inteira para o litoral do Nordeste em 2027';
+const goal = { icon: 'shield', colorHex: null, targetAmount: '100000.00', currentAmount: '100000.00', progressPercent: 100, targetDate: '2026-01-31' };
+const goalsSummary = {
+  activeCount: 2,
+  totalTarget: '200000.00',
+  totalSaved: '200000.00',
+  overallProgressPercent: 100,
+  topGoals: [
+    { ...goal, id: 1, name: 'Reserva', paceStatus: 'OVERDUE' },
+    { ...goal, id: 2, name: LONG_NAME, paceStatus: 'ON_TRACK' },
+  ],
+};
+
+async function injectGoals(page: Page) {
+  await page.route(/\/api\/v1\/dashboard(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), goalsSummary } });
+  });
+}
+
+/** Mede a linha do nome: se cortou, a folga entre o nome e o espaço que sobra na linha; e se os valores quebraram. */
+const measureGoal = (row: Locator) =>
+  row.evaluate((li) => {
+    const [head, detail] = Array.from(li.children) as HTMLElement[];
+    const [icon, name, percent] = Array.from(head.children) as HTMLElement[];
+    const values = detail.lastElementChild as HTMLElement;
+    const width = (el: Element) => el.getBoundingClientRect().width;
+    const gaps = 2 * parseFloat(getComputedStyle(head).columnGap);
+    return {
+      truncated: name.scrollWidth > name.clientWidth,
+      unused: Math.abs(width(head) - width(icon) - width(percent) - gaps - width(name)),
+      valuesOneLine: values.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(values).lineHeight),
+      pageScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
 
 test('fatura do cartão com pagamento parcial e conferência dos totais do painel', async ({ page }) => {
   const today = todayIso();
@@ -64,4 +101,25 @@ test('fatura do cartão com pagamento parcial e conferência dos totais do paine
   await expect(page.getByTestId('card-share-row')).toHaveCount(1); // barras por cartão (HTML)
   await expect(page.getByLabel('Legenda do gráfico por cartão')).toContainText('Nubank');
   await expect(page.getByLabel('Legenda do gráfico por categoria')).toContainText('Alimentação');
+});
+
+test('cartão Metas identifica a meta no desktop e na janela estreita (#79)', async ({ page }, testInfo) => {
+  await injectGoals(page);
+  await register(page, uniqueEmail());
+  const card = page.getByTestId('dashboard-goals');
+  const short = card.locator('[data-dashboard-goal="1"]');
+
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(short).toContainText('Prazo vencido');
+    expect(await measureGoal(short)).toMatchObject({ truncated: false, valuesOneLine: true, pageScroll: 0 });
+    const long = await measureGoal(card.locator('[data-dashboard-goal="2"]'));
+    expect(long).toMatchObject({ truncated: width === 360, valuesOneLine: true, pageScroll: 0 });
+    expect(long.unused).toBeLessThan(1);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await card.screenshot({ path: testInfo.outputPath(`web-${width}-${colorScheme}.png`) });
+    }
+  }
 });

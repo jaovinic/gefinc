@@ -413,31 +413,32 @@ const CARD_COLORS = ['#00b4d8', '#7c3aed', '#00e599', '#f59e0b', '#f43f5e'];
               <ul class="space-y-2.5">
                 @for (goal of gs.topGoals; track goal.id) {
                   <li class="space-y-1" [attr.data-dashboard-goal]="goal.id">
-                    <div class="flex items-center justify-between gap-2 text-caption">
-                      <span class="flex min-w-0 items-center gap-2">
-                        <gef-icon
-                          [name]="goal.icon"
-                          [size]="14"
-                          [style.color]="goal.colorHex ?? null"
-                          [class.text-gefinc-primary]="!goal.colorHex"
-                        />
-                        <span class="truncate font-medium">{{ goal.name }}</span>
-                        @if (goal.paceStatus; as pace) {
-                          <span
-                            class="shrink-0 font-semibold"
-                            [class.text-gefinc-primary]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
-                            [class.text-gefinc-warning]="pace === 'BEHIND'"
-                            [class.text-gefinc-danger]="pace === 'OVERDUE'"
-                          >
-                            · {{ goalPace(pace) }}
-                          </span>
-                        }
+                    <div class="flex items-center gap-2 text-caption">
+                      <gef-icon
+                        class="shrink-0"
+                        [name]="goal.icon"
+                        [size]="14"
+                        [style.color]="goal.colorHex ?? null"
+                        [class.text-gefinc-primary]="!goal.colorHex"
+                      />
+                      <span class="min-w-0 flex-1 truncate font-medium">{{ goal.name }}</span>
+                      <span class="shrink-0 financial-value font-semibold text-gefinc-primary">
+                        {{ goalPercent(goal.progressPercent) }}
                       </span>
-                      <span class="shrink-0 financial-value">
-                        {{ money(goal.currentAmount) }} / {{ money(goal.targetAmount) }}
-                        <span class="ml-1 font-semibold text-gefinc-primary">
-                          ({{ goalPercent(goal.progressPercent) }})
+                    </div>
+                    <div class="flex flex-wrap items-baseline gap-x-2 text-caption">
+                      @if (goal.paceStatus; as pace) {
+                        <span
+                          class="font-semibold"
+                          [class.text-gefinc-primary]="pace === 'AHEAD' || pace === 'ON_TRACK' || pace === 'COMPLETED'"
+                          [class.text-gefinc-warning]="pace === 'BEHIND'"
+                          [class.text-gefinc-danger]="pace === 'OVERDUE'"
+                        >
+                          {{ goalPace(pace) }}
                         </span>
+                      }
+                      <span class="ml-auto whitespace-nowrap financial-value">
+                        {{ money(goal.currentAmount) }} / {{ money(goal.targetAmount) }}
                       </span>
                     </div>
                     <div class="h-1.5 w-full overflow-hidden rounded-full bg-gefinc-border/60" aria-hidden="true">

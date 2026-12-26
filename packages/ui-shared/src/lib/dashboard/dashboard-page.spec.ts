@@ -663,6 +663,49 @@ describe('DashboardPage', () => {
     expect(card?.querySelector('a[href="/goals"]')).not.toBeNull();
   });
 
+  it('cada meta usa duas linhas: nome com o percentual; ritmo e valores embaixo (#79)', async () => {
+    const goal = {
+      id: 7,
+      name: 'Reserva',
+      icon: 'shield' as const,
+      targetAmount: '100000.00',
+      currentAmount: '125000.00',
+      progressPercent: 125,
+      targetDate: '2026-01-31',
+      paceStatus: 'OVERDUE' as const,
+    };
+    const { el } = await setup({
+      ...full,
+      goalsSummary: {
+        activeCount: 2,
+        totalTarget: '200000.00',
+        totalSaved: '175000.00',
+        overallProgressPercent: 87,
+        // a segunda não tem prazo, logo não tem ritmo
+        topGoals: [goal, { ...goal, id: 8, currentAmount: '50000.00', progressPercent: 50, targetDate: null, paceStatus: null }],
+      },
+    });
+    const lines = (id: number) => Array.from(el.querySelector(`[data-dashboard-goal="${id}"]`)?.children ?? []) as HTMLElement[];
+    const text = (node: Element) => (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+    const [head, detail] = lines(7);
+    const name = Array.from(head.children).find((c) => text(c) === 'Reserva') as HTMLElement;
+    for (const css of ['min-w-0', 'flex-1', 'truncate']) {
+      expect(name.classList).toContain(css);
+    }
+    expect(text(head)).toBe('Reserva 125%');
+    expect(head.lastElementChild?.classList).toContain('shrink-0');
+    expect(detail.classList).toContain('flex-wrap');
+    expect(text(detail)).toBe('Prazo vencido R$ 125.000,00 / R$ 100.000,00');
+    expect(detail.firstElementChild?.classList).toContain('text-gefinc-danger');
+    expect(detail.lastElementChild?.classList).toContain('whitespace-nowrap');
+    expect(detail.lastElementChild?.classList).toContain('ml-auto');
+
+    const [, withoutPace] = lines(8);
+    expect(text(withoutPace)).toBe('R$ 50.000,00 / R$ 100.000,00');
+    expect(withoutPace.children).toHaveLength(1);
+  });
+
   it('não quebra nem exibe card de metas quando goalsSummary está ausente (cache offline antigo)', async () => {
     const { el } = await setup(full);
     expect(el.querySelector('[data-testid="dashboard-goals"]')).toBeNull();
