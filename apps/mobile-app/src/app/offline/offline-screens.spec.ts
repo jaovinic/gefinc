@@ -12,12 +12,12 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Type, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { API_BASE_URL, CLIENT_KIND, DashboardPage, MemoryTokenStore, TokenStore, authInterceptor } from '@gefinc/ui-shared';
+import { API_BASE_URL, CLIENT_KIND, DashboardPage, MemoryTokenStore, TokenStore } from '@gefinc/ui-shared';
 import { TransactionsPage } from '@gefinc/ui-shared/pages';
 import { currentMonth } from '@gefinc/utils';
 import { CACHE_BACKEND, CACHE_KEY_STORAGE, CacheStore, MemoryCacheBackend } from './cache-store';
 import { NetworkStatus } from './network-status';
-import { offlineInterceptor } from './offline.interceptor';
+import { MOBILE_INTERCEPTORS } from '../http-interceptors';
 import { DATA_FRESHNESS_PROVIDER } from './offline.providers';
 import { PendingQueue } from './pending-queue';
 import { UserScope } from './user-scope';
@@ -70,7 +70,7 @@ describe('telas de leitura sem conexão (interceptor real + cópia local real)',
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        provideHttpClient(withInterceptors([authInterceptor, offlineInterceptor])),
+        provideHttpClient(withInterceptors(MOBILE_INTERCEPTORS)),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: API },
         { provide: CLIENT_KIND, useValue: 'mobile' },

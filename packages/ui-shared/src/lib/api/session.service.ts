@@ -1,6 +1,6 @@
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable, Injector, computed, inject, signal } from '@angular/core';
-import type { Credentials, TokenResponse } from '@gefinc/core-models';
+import { ADMIN_ERROR_CODES, Credentials, TokenResponse } from '@gefinc/core-models';
 import { Observable, catchError, finalize, firstValueFrom, map, of, shareReplay, tap } from 'rxjs';
 import { API_BASE_URL, CLIENT_KIND, LOGIN_REDIRECT, SESSION_ENDED, SessionEndReason } from './api.tokens';
 import { SkippedContributionAlert } from './skipped-contribution-alert';
@@ -8,6 +8,17 @@ import { CurrentUser } from './current-user';
 import { DraftService } from './draft.service';
 import { ReferenceData } from './reference-data';
 import { TokenStore } from './token-store';
+
+/**
+ * O servidor recusou a sessão (401, ou 403 de conta suspensa). Falta de rede, 429, 5xx e outros erros
+ * não dizem nada sobre a sessão, que por isso é mantida.
+ */
+export function isSessionRefused(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    (error.status === 401 || (error.status === 403 && error.error?.code === ADMIN_ERROR_CODES.accountSuspended))
+  );
+}
 
 @Injectable({ providedIn: 'root' })
 export class SessionService {
@@ -25,6 +36,9 @@ export class SessionService {
 
   readonly authenticated = signal(false);
 
+  /** Falha que impediu verificar a sessão na abertura; `null` quando há sessão ou o servidor a recusou. */
+  readonly restoreError = signal<unknown>(null);
+
   /**
    * O perfil carregado indica administrador. É só conveniência de interface (mostrar o menu do
    * painel): a barreira de acesso é sempre do servidor, que lê o papel do banco a cada requisição.
@@ -39,12 +53,14 @@ export class SessionService {
     }
     if (this.store.accessToken() !== null) {
       this.authenticated.set(true);
+      this.restoreError.set(null);
       return;
     }
     try {
       await firstValueFrom(this.refresh());
-    } catch {
+    } catch (error) {
       this.authenticated.set(false);
+      this.restoreError.set(isSessionRefused(error) ? null : error);
     }
   }
 
@@ -111,6 +127,7 @@ export class SessionService {
   private accept(tokens: TokenResponse): void {
     void this.store.save({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
     this.authenticated.set(true);
+    this.restoreError.set(null);
   }
 
   private clearLocal(reason: SessionEndReason): void {
@@ -130,6 +147,7 @@ export class SessionService {
     this.resetSessionAlerts();
     void this.store.clear();
     this.authenticated.set(false);
+    this.restoreError.set(null);
   }
 
   /** O aviso do painel vale uma vez por sessão, e o de quem saiu não pode ficar na tela. */

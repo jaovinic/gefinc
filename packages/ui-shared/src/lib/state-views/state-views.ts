@@ -83,12 +83,22 @@ export class EmptyView {
         <span class="gef-state-icon text-gefinc-danger"><gef-icon name="alert" [size]="28" /></span>
         <p class="text-body-base text-gefinc-danger">{{ message() }}</p>
       }
-      <button type="button" class="gef-btn-secondary" (click)="retry.emit()">Tentar novamente</button>
+      <button
+        type="button"
+        class="gef-btn-secondary aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        [attr.aria-busy]="retrying() || null"
+        [attr.aria-disabled]="retrying() || null"
+        (click)="retrying() || retry.emit()"
+      >
+        {{ retrying() ? 'Tentando…' : 'Tentar novamente' }}
+      </button>
     </div>
   `,
 })
 export class ErrorView {
   readonly message = input('Não foi possível carregar os dados.');
   readonly variant = input<'error' | 'offline'>('error');
+  /** Nova tentativa em andamento. Sem `disabled`, para o botão não perder o foco. */
+  readonly retrying = input(false);
   readonly retry = output<void>();
 }

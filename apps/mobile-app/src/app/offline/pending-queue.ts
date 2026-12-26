@@ -66,7 +66,8 @@ function normalize(op: PendingOp): PendingOp {
   };
 }
 
-const keyFor = (user: string) => `gefinc.pending-ops.${user}`;
+const QUEUE_PREFIX = 'gefinc.pending-ops.';
+const keyFor = (user: string) => `${QUEUE_PREFIX}${user}`;
 
 /**
  * Fila durável (Capacitor Preferences, cifrada) das operações feitas sem conexão. Cada usuário tem a
@@ -76,6 +77,9 @@ const keyFor = (user: string) => `gefinc.pending-ops.${user}`;
 export class PendingQueue {
   private readonly crypto = inject(CacheCrypto);
   private readonly scope = inject(UserScope);
+
+  /** Fim da fila de gravações: cada uma só começa depois da anterior. */
+  private lastWrite: Promise<unknown> = Promise.resolve();
 
   readonly ops = signal<PendingOp[]>([]);
   /** Operações ainda não enviadas (pendentes ou enviando). */
@@ -90,17 +94,34 @@ export class PendingQueue {
       return;
     }
     const { value } = await Preferences.get({ key: keyFor(user) });
-    if (!value) {
-      this.ops.set([]);
-      return;
+    let list: PendingOp[] = [];
+    if (value) {
+      try {
+        list = (JSON.parse(await this.crypto.decrypt(value)) as PendingOp[]).map(normalize);
+      } catch {
+        // Chave perdida: a fila não pode ser lida.
+      }
     }
-    try {
-      const list = JSON.parse(await this.crypto.decrypt(value)) as PendingOp[];
-      this.ops.set(list.map(normalize));
-    } catch {
-      // Chave perdida: a fila não pode ser lida.
-      this.ops.set([]);
+    // Se o usuário mudou durante a leitura, o resultado é de outra sessão e não pode aparecer nesta.
+    if (this.scope.id() === user) {
+      this.ops.set(list);
     }
+  }
+
+  /** Resta alguma fila que a chave ainda abre? Vazia ou ilegível não conta (e não é apagada). */
+  async hasStored(): Promise<boolean> {
+    const { keys } = await Preferences.keys();
+    for (const key of keys.filter((k) => k.startsWith(QUEUE_PREFIX))) {
+      const { value } = await Preferences.get({ key });
+      try {
+        if (value && (JSON.parse(await this.crypto.decrypt(value)) as unknown[]).length > 0) {
+          return true;
+        }
+      } catch {
+        /* ilegível: já estava perdida */
+      }
+    }
+    return false;
   }
 
   /**
@@ -211,11 +232,11 @@ export class PendingQueue {
     return next;
   }
 
-  async discardAll(): Promise<void> {
+  /** `user`: informe quando os tokens podem já ter sido apagados até aqui (fim de sessão). */
+  async discardAll(user = this.scope.id()): Promise<void> {
     this.ops.set([]);
-    const user = this.scope.id();
     if (user) {
-      await Preferences.remove({ key: keyFor(user) });
+      await this.inOrder(() => Preferences.remove({ key: keyFor(user) }));
     }
   }
 
@@ -225,14 +246,25 @@ export class PendingQueue {
   }
 
   private async persist(): Promise<void> {
+    // Usuário e lista são lidos já: a sessão pode terminar antes de chegar a vez desta gravação.
     const user = this.scope.id();
     if (!user) {
       return;
     }
-    if (this.ops().length === 0) {
-      await Preferences.remove({ key: keyFor(user) });
-      return;
-    }
-    await Preferences.set({ key: keyFor(user), value: await this.crypto.encrypt(JSON.stringify(this.ops())) });
+    const ops = this.ops();
+    await this.inOrder(async () => {
+      if (ops.length === 0) {
+        await Preferences.remove({ key: keyFor(user) });
+        return;
+      }
+      await Preferences.set({ key: keyFor(user), value: await this.crypto.encrypt(JSON.stringify(ops)) });
+    });
+  }
+
+  /** Sem isso, uma gravação ainda cifrando terminaria depois do `discardAll` e recriaria a fila descartada. */
+  private inOrder(write: () => Promise<void>): Promise<void> {
+    const run = this.lastWrite.then(write);
+    this.lastWrite = run.catch(() => undefined);
+    return run;
   }
 }

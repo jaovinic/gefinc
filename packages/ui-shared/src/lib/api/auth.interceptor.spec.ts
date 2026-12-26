@@ -216,4 +216,83 @@ describe('authInterceptor', () => {
     expect(redirect).not.toHaveBeenCalled();
     expect(session.authenticated()).toBe(true);
   });
+
+  const FALHAS_TEMPORARIAS = [0, 429, 500, 502, 503, 504];
+
+  /** Dispara um GET que recebe 401 e responde a renovação com a falha indicada. */
+  function falhaNaRenovacao(status: number, body: Record<string, unknown> = {}) {
+    const store = new FakeMobileStore();
+    const ctx = setup('mobile', store);
+    ctx.session.authenticated.set(true);
+    const result: { status?: number; url?: string | null } = {};
+
+    ctx.http.get(`${BASE}/accounts`).subscribe({
+      error: (e) => {
+        result.status = e.status;
+        result.url = e.url;
+      },
+    });
+    ctx.ctrl.expectOne(`${BASE}/accounts`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    const refresh = ctx.ctrl.expectOne(`${BASE}/auth/refresh`);
+    if (status === 0) {
+      refresh.error(new ProgressEvent('error'), { status: 0 });
+    } else {
+      refresh.flush(body, { status, statusText: 'Erro' });
+    }
+    return { ...ctx, store, result };
+  }
+
+  it.each(FALHAS_TEMPORARIAS)('renovação com status %i: mantém a sessão e entrega o erro da renovação', (status) => {
+    const { session, redirect, store, result } = falhaNaRenovacao(status);
+
+    expect(result.status).toBe(status);
+    expect(result.url).toBe(`${BASE}/auth/refresh`);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(session.authenticated()).toBe(true);
+    expect(store.access).toBe('acesso-1');
+    expect(store.refresh).toBe('refresh-1');
+  });
+
+  it.each([400, 403, 408])('renovação com status %i sem recusa: mantém a sessão e entrega o 401 original', (status) => {
+    const { session, redirect, store, result } = falhaNaRenovacao(status);
+
+    expect(result.status).toBe(401);
+    expect(result.url).toBe(`${BASE}/accounts`);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(session.authenticated()).toBe(true);
+    expect(store.refresh).toBe('refresh-1');
+  });
+
+  it.each([
+    [401, {}],
+    [403, { code: 'ACCOUNT_SUSPENDED' }],
+  ])('renovação recusada com status %i: encerra a sessão', (status, body) => {
+    const { session, redirect, store, result } = falhaNaRenovacao(status, body);
+
+    expect(result.status).toBe(401);
+    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(session.authenticated()).toBe(false);
+    expect(store.access).toBeNull();
+    expect(store.refresh).toBeNull();
+  });
+
+  it('401 simultâneos sem rede na renovação falham juntos, sem encerrar; o pedido seguinte renova de novo', () => {
+    const { http, ctrl, session, redirect } = setup('mobile', new FakeMobileStore());
+    session.authenticated.set(true);
+    const falhas: number[] = [];
+
+    http.get(`${BASE}/accounts`).subscribe({ error: (e) => falhas.push(e.status) });
+    http.get(`${BASE}/categories`).subscribe({ error: (e) => falhas.push(e.status) });
+    ctrl.expectOne(`${BASE}/accounts`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    ctrl.expectOne(`${BASE}/categories`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    ctrl.expectOne(`${BASE}/auth/refresh`).error(new ProgressEvent('error'), { status: 0 });
+
+    expect(falhas).toEqual([0, 0]);
+    expect(redirect).not.toHaveBeenCalled();
+
+    http.get(`${BASE}/accounts`).subscribe();
+    ctrl.expectOne(`${BASE}/accounts`).flush({}, { status: 401, statusText: 'Unauthorized' });
+    ctrl.expectOne(`${BASE}/auth/refresh`).flush({ accessToken: 'acesso-2', expiresIn: 900 });
+    ctrl.expectOne(`${BASE}/accounts`).flush([]);
+  });
 });

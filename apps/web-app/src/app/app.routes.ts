@@ -6,6 +6,7 @@ import {
   Login,
   Register,
   ResetPassword,
+  SessionCheck,
   DashboardPage,
   authGuard,
 } from '@gefinc/ui-shared';
@@ -36,6 +37,8 @@ export const appRoutes: Route[] = [
     title: 'Política de Privacidade — GEFINC',
     loadComponent: () => import('@gefinc/ui-shared/pages').then((m) => m.PrivacyNoticePage),
   },
+  // Mostrada pelo `authGuard` quando a sessão não pôde ser verificada; vai no pacote inicial (abre sem rede).
+  { path: 'session-check', title: 'Verificar sessão — GEFINC', component: SessionCheck },
   {
     path: '',
     title: 'GEFINC',

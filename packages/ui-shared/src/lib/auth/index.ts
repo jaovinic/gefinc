@@ -9,3 +9,4 @@ export * from './profile/profile-page';
 export * from './avatar/avatar';
 export * from './account-chip/account-chip';
 export * from './privacy/privacy-notice';
+export * from './session-check/session-check';

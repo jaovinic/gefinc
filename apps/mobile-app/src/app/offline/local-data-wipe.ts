@@ -11,7 +11,8 @@ import { UserScope } from './user-scope';
  * Limpeza dos dados locais quando a sessão termina (FR-033).
  *
  * - Sair ou excluir a conta: apaga a cópia local, a fila de operações, as preferências do aparelho, os
- *   lembretes agendados e a chave de cifra.
+ *   lembretes agendados e a chave de cifra. A chave é única no aparelho: ela só sai quando nenhuma fila
+ *   (de outro usuário, cuja sessão expirou) depende dela.
  * - Em qualquer caso: apaga os arquivos exportados (CSV e PDF) que ficaram no cache do app.
  * - Sessão perdida (expirada ou revogada): apaga só a cópia local, que se refaz sozinha. A fila e a
  *   chave ficam, para o mesmo usuário continuar de onde parou ao entrar de novo; os dados dela só são
@@ -27,17 +28,17 @@ export class LocalDataWipe {
   private readonly reminders = inject(RemindersService);
 
   async onSessionEnded(reason: SessionEndReason): Promise<void> {
+    // Lido antes de qualquer espera: os tokens, de onde vem o usuário, são apagados logo depois desta chamada.
+    const user = this.scope.id();
     await this.clearExports();
     if (reason === 'expired') {
-      const user = this.scope.id();
       if (user) {
         await this.cache.clearUser(user);
       }
       return;
     }
-    const user = this.scope.id();
     await this.cache.clearAll();
-    await this.queue.discardAll();
+    await this.queue.discardAll(user);
     if (user) {
       await this.prefs.clear(user);
     }
@@ -47,7 +48,9 @@ export class LocalDataWipe {
       /* armazenamento indisponível */
     }
     await this.reminders.cancelAll();
-    await this.crypto.reset();
+    if (!(await this.queue.hasStored())) {
+      await this.crypto.reset();
+    }
   }
 
   private async clearExports(): Promise<void> {

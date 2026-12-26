@@ -1,10 +1,10 @@
 import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { ADMIN_ERROR_CODES, ERROR_CODES } from '@gefinc/core-models';
+import { ERROR_CODES } from '@gefinc/core-models';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL, CLIENT_KIND } from './api.tokens';
 import { NoticeService } from './notice.service';
-import { SessionService } from './session.service';
+import { SessionService, isSessionRefused } from './session.service';
 import { TokenStore } from './token-store';
 
 /**
@@ -58,18 +58,18 @@ function retryAfterRefresh(
   session: SessionService,
 ) {
   return session.refresh().pipe(
-    // Só a falha da renovação encerra a sessão; erros da nova tentativa seguem para o chamador.
-    // 503 MAINTENANCE durante renovação NÃO encerra a sessão nem expira o token.
+    // Só a recusa da sessão a encerra; erros da nova tentativa seguem para o chamador.
     catchError((refreshError: unknown) => {
-      if (
-        refreshError instanceof HttpErrorResponse &&
-        refreshError.status === 503 &&
-        (refreshError.error?.code === ADMIN_ERROR_CODES.maintenance || refreshError.error?.code === 'MAINTENANCE')
-      ) {
-        return throwError(() => refreshError);
+      if (isSessionRefused(refreshError)) {
+        session.expire();
+        return throwError(() => original);
       }
-      session.expire();
-      return throwError(() => original);
+      // Sem resposta, 429 e 5xx seguem como estão: o offline do mobile usa a cópia ou a fila, e o
+      // Retry-After é preservado. Os demais viram o 401, para a fila não rejeitar uma operação válida.
+      const temporary =
+        refreshError instanceof HttpErrorResponse &&
+        (refreshError.status === 0 || refreshError.status === 429 || refreshError.status >= 500);
+      return throwError(() => (temporary ? refreshError : original));
     }),
     switchMap(() => next(prepare(req))),
   );

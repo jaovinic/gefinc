@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
 import { authGuard } from '@gefinc/ui-shared';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './auth/auth-pages';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, SessionCheckPage } from './auth/auth-pages';
 import { HomePage } from './home/home.page';
 import { MobileShell } from './shell/mobile-shell';
 
@@ -18,6 +18,8 @@ export const appRoutes: Route[] = [
   { path: 'forgot-password', title: 'Recuperar senha — GEFINC', component: ForgotPasswordPage },
   { path: 'reset-password', title: 'Redefinir senha — GEFINC', component: ResetPasswordPage },
   { path: 'privacidade', title: 'Política de Privacidade — GEFINC', loadComponent: () => import('./auth/privacy.page').then((m) => m.PrivacyPage) },
+  // Mostrada pelo `authGuard` quando a sessão não pôde ser verificada; vai no pacote inicial (abre sem rede).
+  { path: 'session-check', title: 'Verificar sessão — GEFINC', component: SessionCheckPage },
   { path: 'novo', title: 'Novo lançamento — GEFINC', loadComponent: () => import('./new-entry/new-entry.page').then((m) => m.NewEntryPage), canActivate: [authGuard] },
   // Endereços antigos (atalhos e lembretes já gravados) levam ao novo lançamento na natureza certa.
   { path: 'quick-expense', redirectTo: () => inject(Router).parseUrl('/novo?tipo=despesa') },

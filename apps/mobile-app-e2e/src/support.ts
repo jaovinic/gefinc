@@ -54,6 +54,18 @@ export async function openTab(page: Page, label: string) {
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: label }).click();
 }
 
+/** O access token "vence" (401 nas leituras) e a renovação responde como indicado; o resto segue para as rotas já armadas. */
+export async function expireToken(page: Page, refresh: 'sem rede' | 'recusada') {
+  await page.route(`${APP_API}/**`, (route) => {
+    const request = route.request();
+    const unauthorized = { status: 401, json: {}, headers: { 'access-control-allow-origin': '*' } };
+    if (request.url().endsWith('/auth/refresh') && request.method() === 'POST') {
+      return refresh === 'sem rede' ? route.abort() : route.fulfill(unauthorized);
+    }
+    return request.method() === 'GET' && !request.url().includes('/system/') ? route.fulfill(unauthorized) : route.fallback();
+  });
+}
+
 /** Espera as animações de entrada (painéis sobem e aparecem) terminarem, para medir tamanhos e contraste no estado final. */
 export async function settle(page: Page) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
