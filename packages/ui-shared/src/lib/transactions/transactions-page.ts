@@ -408,7 +408,7 @@ export const IMPACT_WAIT_MS = 3_000;
         }
       </ng-template>
       <!-- O sheet fica sempre na tela: só assim ele devolve o foco a quem o abriu quando fecha. -->
-      <gef-sheet heading="Ação no lançamento" [open]="panel() !== null" (closed)="panel.set(null)">
+      <gef-sheet heading="Ação no lançamento" [open]="panel() !== null" [initialFocus]="panelFocus()" (closed)="panel.set(null)">
         @if (panel(); as p) {
           <div class="space-y-3"><ng-container *ngTemplateOutlet="panelTpl; context: { $implicit: p }" /></div>
         }
@@ -1216,6 +1216,18 @@ export class TransactionsPage implements OnInit {
 
   protected amountOnlyThis(tx: Transaction): boolean {
     return tx.recurrenceType !== 'VARIABLE' && this.amountChanged(tx) && !this.amountReachesNext(tx);
+  }
+
+  /**
+   * Campo que recebe o foco ao abrir o painel, só no desktop: em tela compacta ou com ponteiro grosso (celular deitado,
+   * tablet) o foco fica no "Fechar", para o teclado não abrir sozinho. A antecipação carrega depois de aberta.
+   */
+  protected panelFocus(): string | null {
+    const kind = this.panel()?.kind;
+    if (!kind || this.viewport.compact() || window.matchMedia?.('(pointer: coarse)').matches) {
+      return null;
+    }
+    return { edit: '#editDescription', amount: 'gef-money-input input', pay: '#paymentDate', anticipate: null }[kind];
   }
 
   /** Um único diálogo para valor e categoria, em fixo ou parcelado. */
