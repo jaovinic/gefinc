@@ -72,7 +72,9 @@ Security e SQL em DEBUG. Por isso:
   /transaction-groups`, `POST /transactions/{id}/pay` e `/unpay`, `PATCH /transactions/{id}`, `PUT` e `DELETE
   /transaction-groups/{id}` (o `?confirm=true` não faz parte da identidade) e `POST /transaction-groups/{id}/amount-changes`
   e `/end` (estas duas o app ainda não enfileira), além de `POST /transfers` e `PUT`/`DELETE /transfers/{id}`
-  (transferências entre contas exigem conexão: o app não as enfileira, mas reenvia a mesma chave). As chaves ficam na tabela `idempotency_keys` por **7 dias** (job
+  (transferências entre contas exigem conexão: o app não as enfileira, mas reenvia a mesma chave) e `POST
+  /accounts/{id}/invoices/{mês}/payments` e `.../payments/settle` (pagamento de fatura, que também exige conexão).
+  As chaves ficam na tabela `idempotency_keys` por **7 dias** (job
   diário às 3h30) e valem por usuário. Reprocesso de uma chave devolve a resposta original com `Idempotent-Replayed:
   true` (inclusive o `204` da exclusão e o `200` de uma edição, sem `409 STALE_VERSION` nem `404` falsos); a mesma
   chave com outro verbo, caminho ou corpo é `422 IDEMPOTENCY_KEY_REUSED`; reserva sem conclusão há mais de 2
@@ -120,6 +122,12 @@ Security e SQL em DEBUG. Por isso:
   uma escrita é enfileirada por falha de rede com o aparelho ainda "conectado". Cada tentativa tem limite de 30 s: se a
   rede "conectada" não responder, a tentativa é abortada, a operação volta a pendente e o envio é repetido com espera
   de 2 s dobrando até 60 s (a chave de idempotência impede duplicata). Erros 4xx definitivos ficam como recusadas.
+- **502 e 504 em escritas:** o proxy pode responder isso depois de o servidor ter aplicado. Operação enfileirável
+  vai para a fila com a mesma chave (como numa queda de rede); nas demais, a cópia local passa a ser tratada como
+  anterior à escrita. O 500 e o 503 genérico continuam como erro.
+- **Pagamento de fatura (web e app):** sem resposta, com 5xx, 401, 429 ou chave em processamento, um novo
+  "Confirmar" igual reenvia a mesma chave, e a tela avisa quando o servidor já tinha registrado. A chave fica só em
+  memória: recarregar a página, fechar o app ou sair da conta a descarta (a fatura relida mostra o pagamento).
 - **Mensagens das telas:** *Sem conexão* (ícone de wifi cortado, "Tentar novamente") = sem rede e sem cópia
   daquela tela (`OFFLINE_NO_DATA`). *Sem lançamentos/Nenhuma conta... na última sincronização (dd/MM HH:mm)* =
   a cópia local estava vazia naquele momento; pode haver dados novos em outro aparelho, que só chegam ao

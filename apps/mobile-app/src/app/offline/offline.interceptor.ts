@@ -95,6 +95,9 @@ const isMaintenance = (e: unknown): boolean =>
   e instanceof HttpErrorResponse && e.status === 503 && (e.error as { code?: string } | null)?.code === ADMIN_ERROR_CODES.maintenance;
 
 const isNetworkError = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 0;
+/** Escrita sem resposta confiável: rede caída ou 502/504 do proxy, que podem vir depois de o servidor aplicar. */
+const mayHaveApplied = (error: unknown): boolean =>
+  error instanceof HttpErrorResponse && (error.status === 0 || error.status === 502 || error.status === 504);
 
 function queryOf(req: HttpRequest<unknown>): OverlayQuery {
   const params = new URLSearchParams(req.urlWithParams.split('?')[1] ?? '');
@@ -163,7 +166,7 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
       tap({
         next: (event) => event instanceof HttpResponse && state.serverWrote(),
         // Resposta perdida: o servidor pode ter aplicado.
-        error: (error: unknown) => isNetworkError(error) && state.serverWrote(),
+        error: (error: unknown) => mayHaveApplied(error) && state.serverWrote(),
       }),
     );
   }
@@ -192,7 +195,7 @@ export const offlineInterceptor: HttpInterceptorFn = (req, next) => {
       }
     }),
     catchError((error: unknown) => {
-      if (isNetworkError(error)) {
+      if (mayHaveApplied(error)) {
         return enqueueAndNotify(true);
       }
       // Só o 503 com o código de manutenção vai para a fila; um 503 genérico (proxy, por exemplo) segue como erro.

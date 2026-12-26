@@ -296,6 +296,30 @@ describe('SyncEngine (envio das operações pendentes)', () => {
     expect(queue.ops()).toEqual([]);
   });
 
+  it.each([502, 504])('%s deixa a operação pendente para tentar de novo', async (status) => {
+    jest.useFakeTimers();
+    await queue.enqueue(create('A'));
+
+    const done = engine.flush();
+    await jest.advanceTimersByTimeAsync(0);
+    http.expectOne(`${API}/transaction-groups`).flush('', { status, statusText: 'Bad Gateway' });
+
+    expect((await done).stopped).toBe('retry');
+    expect(queue.ops()[0].state).toBe('PENDING');
+    jest.clearAllTimers();
+  });
+
+  it('resposta repetida (Idempotent-Replayed) é sucesso: a operação sai da fila', async () => {
+    await queue.enqueue(pay(9));
+
+    const done = engine.flush();
+    await tick();
+    http.expectOne(`${API}/transactions/9/pay`).flush({ id: 9 }, { headers: { 'Idempotent-Replayed': 'true' } });
+
+    expect(await done).toEqual({ sent: 1, rejected: 0, stopped: null });
+    expect(queue.ops()).toEqual([]);
+  });
+
   it('não envia nada sem conexão e não roda duas vezes ao mesmo tempo', async () => {
     await queue.enqueue(create('A'));
     online.set(false);

@@ -435,6 +435,16 @@ describe('offlineInterceptor', () => {
       expect(queue.enqueue).toHaveBeenCalledWith(expect.objectContaining({ id: key, kind: 'PAY' }));
     });
 
+    it.each([502, 504])('%s no meio do envio enfileira com a MESMA chave, como na rede caída', async (status) => {
+      const queued = new Promise((resolve) => http.post(`${API}/transactions/8/pay`, { paymentDate: '2026-11-10' }, { observe: 'response' }).subscribe(resolve));
+      const request = backend.expectOne(`${API}/transactions/8/pay`);
+      const key = request.request.headers.get('Idempotency-Key');
+      request.flush('', { status, statusText: 'Bad Gateway' });
+
+      expect(await queued).toMatchObject({ status: 202 });
+      expect(queue.enqueue).toHaveBeenCalledWith(expect.objectContaining({ id: key, kind: 'PAY', attempted: true }));
+    });
+
     it('avisa que houve alteração (para reagendar os lembretes) quando a operação é enviada ou enfileirada', async () => {
       const before = state.mutationCount();
       http.post(`${API}/transactions/9/pay`, { paymentDate: '2026-11-10' }).subscribe();
@@ -862,6 +872,16 @@ describe('offlineInterceptor', () => {
     it('escrita fora da fila cuja resposta se perdeu (status 0) também conta: o servidor pode ter aplicado', async () => {
       http.post(`${API}/transaction-groups/3/end`, {}).subscribe({ error: () => undefined });
       backend.expectOne(`${API}/transaction-groups/3/end`).error(new ProgressEvent('error'), { status: 0 });
+      const { received, request } = read();
+
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(received).not.toHaveBeenCalled();
+      request.flush(NEW);
+    });
+
+    it.each([502, 504])('escrita fora da fila com %s também conta: o servidor pode ter aplicado', async (status) => {
+      http.post(`${API}/transaction-groups/3/end`, {}).subscribe({ error: () => undefined });
+      backend.expectOne(`${API}/transaction-groups/3/end`).flush('', { status, statusText: 'Bad Gateway' });
       const { received, request } = read();
 
       await jest.advanceTimersByTimeAsync(6_000);

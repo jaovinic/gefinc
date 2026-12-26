@@ -29,11 +29,12 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
  * DELETE}), alterar o valor e encerrar um lançamento fixo. Também cobre as transferências entre
  * contas ({@code POST /transfers}, {@code PUT} e {@code DELETE /transfers/{id}}) e os aportes e
  * resgates de metas ({@code POST} e {@code DELETE /goals/{id}/contributions}), que exigem conexão
- * mas podem ser reenviados pelo cliente com a mesma chave. Só age quando o cabeçalho {@code
- * Idempotency-Key} vem em uma requisição autenticada de um desses verbos e caminhos (a query
- * string, como o {@code ?confirm=true} da exclusão, não faz parte do caminho); todo o resto passa
- * direto. Fica depois da autenticação na cadeia de segurança, e a chave vale por usuário (Princípio
- * III).
+ * mas podem ser reenviados pelo cliente com a mesma chave, assim como o pagamento e a quitação de
+ * fatura ({@code POST /accounts/{id}/invoices/{mês}/payments} e {@code .../payments/settle}). Só
+ * age quando o cabeçalho {@code Idempotency-Key} vem em uma requisição autenticada de um desses
+ * verbos e caminhos (a query string, como o {@code ?confirm=true} da exclusão, não faz parte do
+ * caminho); todo o resto passa direto. Fica depois da autenticação na cadeia de segurança, e a
+ * chave vale por usuário (Princípio III).
  */
 public class IdempotencyFilter extends OncePerRequestFilter {
 
@@ -45,7 +46,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
           "POST",
           Pattern.compile(
               "^/(transaction-groups|transfers|transactions/\\d+/(pay|unpay)"
-                  + "|transaction-groups/\\d+/(amount-changes|end|anticipate)|goals/\\d+/contributions)$"),
+                  + "|transaction-groups/\\d+/(amount-changes|end|anticipate)|goals/\\d+/contributions"
+                  + "|accounts/\\d+/invoices/\\d{4}-\\d{2}/payments(/settle)?)$"),
           "PATCH",
           Pattern.compile("^/transactions/\\d+$"),
           "PUT",

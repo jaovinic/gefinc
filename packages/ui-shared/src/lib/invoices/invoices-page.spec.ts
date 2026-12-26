@@ -1,9 +1,9 @@
-import { HttpTestingController } from '@angular/common/http/testing';
+import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { currentMonth, monthLabelBR, todayIso } from '@gefinc/utils';
 import { API, CATEGORIES, clickButton, configureHttpTesting, fillDate, type } from '../../testing/testbed';
-import { NoticeService } from '../api';
+import { NoticeService, SessionService } from '../api';
 import { Viewport } from '../viewport/viewport';
 import { InvoicesPage } from './invoices-page';
 
@@ -503,6 +503,309 @@ describe('InvoicesPage', () => {
         http.expectNone({ method: 'POST', url: settleUrl });
         reload(http);
       });
+    });
+  });
+
+  describe('repetição de um pagamento (Idempotency-Key)', () => {
+    const invoiceUrl = `${API}/accounts/2/invoices/${month}`;
+    const AMBIGUOUS = 'Não foi possível confirmar se o pagamento foi registrado. Confira a lista de pagamentos antes de tentar de novo.';
+    const REPLAYED = 'Este pagamento já tinha sido enviado; nada foi lançado agora. Confira a lista de pagamentos: se ele não estiver lá, ou se quiser pagar outro igual, registre novamente.';
+    let originalUUID: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      let sequence = 0;
+      originalUUID = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+      Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => `chave-${++sequence}` });
+    });
+
+    afterEach(() => {
+      if (originalUUID) {
+        Object.defineProperty(crypto, 'randomUUID', originalUUID);
+      } else {
+        delete (crypto as { randomUUID?: unknown }).randomUUID;
+      }
+    });
+
+    type Ctx = Awaited<ReturnType<typeof setup>>;
+
+    async function stable(ctx: Ctx) {
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      ctx.fixture.detectChanges();
+    }
+
+    async function open(ctx: Ctx, label: 'Pagar parte' | 'Quitar fatura' = 'Pagar parte') {
+      clickButton(ctx.el, label);
+      await stable(ctx);
+    }
+
+    /** Clica em "Confirmar" (no parcial, depois de digitar o valor) e devolve o POST enviado. */
+    async function send(ctx: Ctx, cents?: string) {
+      if (cents) {
+        type(ctx.el, '[role="dialog"] gef-money-input input', cents);
+        await stable(ctx);
+      }
+      clickButton(ctx.el, 'Confirmar');
+      return ctx.http.expectOne((r) => r.method === 'POST' && r.url.startsWith(`${invoiceUrl}/payments`));
+    }
+
+    const keyOf = (post: TestRequest) => post.request.headers.get('Idempotency-Key');
+
+    /** Responde o POST com falha; a releitura silenciosa, quando há, devolve `inv`. */
+    async function fail(ctx: Ctx, post: TestRequest, status: number, body: object = {}, inv: object = invoice()) {
+      if (status === 0) {
+        post.error(new ProgressEvent('error'));
+      } else {
+        post.flush(body, { status, statusText: 'Falha' });
+      }
+      await stable(ctx);
+      ctx.http.match((r) => r.method === 'GET' && r.url === invoiceUrl).forEach((r) => r.flush(inv));
+      await stable(ctx);
+    }
+
+    async function succeed(ctx: Ctx, post: TestRequest, headers: Record<string, string> = {}, inv: object = invoice()) {
+      post.flush(inv, { status: 201, statusText: 'Created', headers });
+      reload(ctx.http, inv);
+      await stable(ctx);
+    }
+
+    const alertText = (el: HTMLElement) => el.querySelector('#payment-error')?.textContent?.trim();
+
+    const kept: [string, number, object][] = [
+      ['sem resposta', 0, {}],
+      ['502', 502, {}],
+      ['504', 504, {}],
+      ['500', 500, {}],
+      ['429', 429, { code: 'TOO_MANY_REQUESTS' }],
+      ['409 em processamento', 409, { code: 'IDEMPOTENCY_IN_PROGRESS' }],
+    ];
+    for (const [name, status, body] of kept) {
+      it(`${name}: o novo "Confirmar" reenvia a mesma chave`, async () => {
+        const ctx = await setup();
+        await open(ctx);
+        const first = await send(ctx, '30000');
+        expect(keyOf(first)).toBe('chave-1');
+        await fail(ctx, first, status, body);
+
+        const second = await send(ctx);
+        expect(keyOf(second)).toBe('chave-1');
+        await succeed(ctx, second);
+      });
+    }
+
+    it('401 sem renovar a sessão: o novo "Confirmar" reenvia a mesma chave', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      const first = await send(ctx, '30000');
+      first.flush({}, { status: 401, statusText: 'Unauthorized' });
+      await stable(ctx);
+      ctx.http.expectOne(`${API}/auth/refresh`).flush({}, { status: 400, statusText: 'Bad Request' });
+      await stable(ctx);
+
+      const second = await send(ctx);
+      expect(keyOf(second)).toBe('chave-1');
+      await succeed(ctx, second);
+    });
+
+    it('fechar e reabrir o painel com o mesmo valor mantém a chave', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      await fail(ctx, await send(ctx, '30000'), 0);
+      clickButton(ctx.el, 'Cancelar');
+      await stable(ctx);
+      await open(ctx);
+
+      const second = await send(ctx, '30000');
+      expect(keyOf(second)).toBe('chave-1');
+      await succeed(ctx, second);
+    });
+
+    it('cada valor tem a sua chave: voltar ao primeiro reusa a chave dele', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      await fail(ctx, await send(ctx, '10000'), 0);
+      const other = await send(ctx, '15000');
+      expect(keyOf(other)).toBe('chave-2');
+      await fail(ctx, other, 0);
+
+      const back = await send(ctx, '10000');
+      expect(keyOf(back)).toBe('chave-1');
+      await succeed(ctx, back);
+    });
+
+    it('depois do sucesso, um pagamento igual usa chave nova', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      await succeed(ctx, await send(ctx, '30000'));
+      await open(ctx);
+
+      const second = await send(ctx, '30000');
+      expect(keyOf(second)).toBe('chave-2');
+      await succeed(ctx, second);
+    });
+
+    it('recusa definitiva descarta a chave', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      await fail(ctx, await send(ctx, '30000'), 409, { code: 'INVOICE_BALANCE_VIOLATION', detail: 'Acima do restante.' });
+      expect(alertText(ctx.el)).toBe('Acima do restante.');
+
+      const second = await send(ctx);
+      expect(keyOf(second)).toBe('chave-2');
+      await succeed(ctx, second);
+    });
+
+    for (const path of ['diálogo', 'aviso'] as const) {
+      const paid = invoice({ remaining: '700.00', payments: [{ id: 5, amount: '300.00', paidAt: todayIso() }] });
+
+      async function failThenUndo(undoStatus: number) {
+        const ctx = await setup(paid);
+        const notices = TestBed.inject(NoticeService);
+        await open(ctx);
+        // Um pagamento registrado (dá o "Desfazer" do aviso) e outro, igual, que fica sem resposta.
+        await succeed(ctx, await send(ctx, '30000'), {}, paid);
+        await open(ctx);
+        await fail(ctx, await send(ctx, '10000'), 0, {}, paid);
+        clickButton(ctx.el, 'Cancelar');
+        await stable(ctx);
+        if (path === 'aviso') {
+          const toast = notices.toasts().find((t) => t.undo);
+          notices.runUndo(toast?.id as number);
+        } else {
+          (ctx.el.querySelector('button[aria-label^="Desfazer pagamento"]') as HTMLButtonElement).click();
+          await stable(ctx);
+          clickButton(ctx.el.querySelector('gef-confirm-dialog') as HTMLElement, 'Desfazer pagamento');
+        }
+        const del = ctx.http.expectOne({ method: 'DELETE', url: `${API}/invoice-payments/5` });
+        if (undoStatus === 200) {
+          del.flush(invoice());
+          reload(ctx.http);
+        } else {
+          del.flush({}, { status: undoStatus, statusText: 'Falha' });
+          if (path === 'diálogo') {
+            await stable(ctx);
+            clickButton(ctx.el.querySelector('gef-confirm-dialog') as HTMLElement, 'Cancelar');
+          }
+        }
+        await stable(ctx);
+        await open(ctx);
+        return ctx;
+      }
+
+      it(`desfazer com sucesso pelo ${path} descarta as chaves da fatura`, async () => {
+        const ctx = await failThenUndo(200);
+
+        const again = await send(ctx, '10000');
+        expect(keyOf(again)).toBe('chave-3');
+        await succeed(ctx, again);
+      });
+
+      it(`desfazer que falha pelo ${path} mantém a chave`, async () => {
+        const ctx = await failThenUndo(500);
+
+        const again = await send(ctx, '10000');
+        expect(keyOf(again)).toBe('chave-2');
+        await succeed(ctx, again);
+      });
+    }
+
+    it('sair da conta apaga as chaves', async () => {
+      const ctx = await setup();
+      const session = TestBed.inject(SessionService);
+      session.authenticated.set(true);
+      await stable(ctx);
+      await open(ctx);
+      await fail(ctx, await send(ctx, '30000'), 0);
+
+      session.authenticated.set(false);
+      await stable(ctx);
+
+      const second = await send(ctx);
+      expect(keyOf(second)).toBe('chave-2');
+      await succeed(ctx, second);
+    });
+
+    for (const mode of ['Pagar parte', 'Quitar fatura'] as const) {
+      it(`replay em "${mode}" avisa que já estava registrado, sem "Desfazer", e libera um novo pagamento`, async () => {
+        const ctx = await setup();
+        const notices = TestBed.inject(NoticeService);
+        const cents = mode === 'Pagar parte' ? '30000' : undefined;
+        await open(ctx, mode);
+        await fail(ctx, await send(ctx, cents), 0);
+        const retry = await send(ctx);
+        await succeed(ctx, retry, { 'Idempotent-Replayed': 'true' }, invoice({ payments: [{ id: 5, amount: '300.00', paidAt: todayIso() }] }));
+
+        const [toast] = notices.toasts();
+        expect(toast.message).toBe(REPLAYED);
+        expect(toast.undo).toBeUndefined();
+        expect(toast.durationMs).toBe(10_000);
+
+        await open(ctx, mode);
+        const next = await send(ctx, cents);
+        expect(keyOf(next)).toBe('chave-2');
+        await succeed(ctx, next);
+      });
+    }
+
+    for (const status of [0, 502]) {
+      it(`resultado ambíguo (${status}) mantém o painel, explica e relê a fatura sem trocar a tela`, async () => {
+        const ctx = await setup();
+        await open(ctx);
+        const post = await send(ctx, '30000');
+        if (status === 0) {
+          post.error(new ProgressEvent('error'));
+        } else {
+          post.flush({}, { status, statusText: 'Falha' });
+        }
+        await stable(ctx);
+        ctx.http
+          .expectOne({ method: 'GET', url: invoiceUrl })
+          .flush(invoice({ remaining: '700.00', payments: [{ id: 5, amount: '300.00', paidAt: todayIso() }] }));
+        await stable(ctx);
+
+        expect(alertText(ctx.el)).toBe(AMBIGUOUS);
+        expect(ctx.el.querySelector('[role="dialog"].gef-sheet')).not.toBeNull();
+        expect(ctx.el.textContent).toContain('R$ 700,00');
+        expect(ctx.el.textContent).toContain('Pagamentos da fatura');
+      });
+    }
+
+    it('falha na releitura silenciosa não troca a tela pelo erro', async () => {
+      const ctx = await setup();
+      await open(ctx);
+      (await send(ctx, '30000')).error(new ProgressEvent('error'));
+      await stable(ctx);
+      ctx.http.expectOne({ method: 'GET', url: invoiceUrl }).error(new ProgressEvent('error'));
+      await stable(ctx);
+
+      expect(ctx.el.querySelector('gef-error')).toBeNull();
+      expect(ctx.el.textContent).toContain('R$ 1.000,00');
+      expect(alertText(ctx.el)).toBe(AMBIGUOUS);
+    });
+
+    const known: [string, number, object, string][] = [
+      ['manutenção', 503, { code: 'MAINTENANCE', detail: 'Sistema em manutenção.' }, 'Sistema em manutenção.'],
+      ['sem conexão no app', 0, { code: 'OFFLINE_REQUIRES_CONNECTION' }, 'Esta ação precisa de conexão com a internet. Conecte-se e tente de novo.'],
+    ];
+    for (const [name, status, body, message] of known) {
+      it(`${name} mantém a mensagem atual e não relê a fatura`, async () => {
+        const ctx = await setup();
+        await open(ctx);
+        (await send(ctx, '30000')).flush(body, { status, statusText: 'Falha' });
+        await stable(ctx);
+
+        expect(alertText(ctx.el)).toBe(message);
+      });
+    }
+
+    it('sem crypto.randomUUID o pagamento sai sem o cabeçalho', async () => {
+      Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined });
+      const ctx = await setup();
+      await open(ctx);
+
+      const post = await send(ctx, '30000');
+      expect(post.request.headers.has('Idempotency-Key')).toBe(false);
+      await succeed(ctx, post);
     });
   });
 
