@@ -5,9 +5,11 @@ jest.mock('@capacitor/preferences', () => ({
     get: jest.fn(async ({ key }: { key: string }) => ({ value: prefs.get(key) ?? null })),
     set: jest.fn(async ({ key, value }: { key: string; value: string }) => void prefs.set(key, value)),
     remove: jest.fn(async ({ key }: { key: string }) => void prefs.delete(key)),
+    keys: jest.fn(async () => ({ keys: [...prefs.keys()] })),
   },
 }));
 
+import { Preferences } from '@capacitor/preferences';
 import { TestBed } from '@angular/core/testing';
 import { CACHE_KEY_STORAGE, CacheCrypto } from './cache-crypto';
 import { PENDING_SCHEMA, PendingQueue } from './pending-queue';
@@ -159,6 +161,76 @@ describe('PendingQueue (operações feitas sem conexão)', () => {
 
     expect(q.ops()).toEqual([]);
     expect(prefs.size).toBe(0);
+  });
+
+  describe('gravações em andamento e troca de usuário', () => {
+    /** Segura a criação da chave, e com ela a cifra da primeira gravação, até `release()`. */
+    function holdKey() {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      keys.write = async (value: string) => {
+        await gate;
+        keys.value = value;
+      };
+      return () => release();
+    }
+
+    it('uma gravação em andamento não recria a fila descartada', async () => {
+      const q = queue();
+      const release = holdKey();
+      const enqueued = q.enqueue(create('A'));
+
+      const discarded = q.discardAll();
+      release();
+      await Promise.all([enqueued, discarded]);
+
+      expect(prefs.has('gefinc.pending-ops.7')).toBe(false);
+    });
+
+    it('a sessão que expira durante a gravação não descarta a última operação', async () => {
+      const q = queue();
+      const release = holdKey();
+      const enqueued = q.enqueue(create('A'));
+
+      user = null;
+      release();
+      await enqueued;
+
+      expect(prefs.has('gefinc.pending-ops.7')).toBe(true);
+    });
+
+    it('um carregamento atrasado não aparece na sessão de outro usuário', async () => {
+      await queue().enqueue(create('da Ana'));
+      const q = queue();
+
+      const loading = q.load();
+      user = '8';
+      await loading;
+
+      expect(q.ops()).toEqual([]);
+    });
+
+    it('uma gravação que falha chega a quem pediu e não trava as seguintes', async () => {
+      const q = queue();
+      jest.mocked(Preferences.set).mockRejectedValueOnce(new Error('sem espaço'));
+
+      await expect(q.enqueue(create('A'))).rejects.toThrow('sem espaço');
+      await q.enqueue(create('B'));
+
+      expect(prefs.has('gefinc.pending-ops.7')).toBe(true);
+    });
+
+    it('hasStored: só conta fila legível e com operações', async () => {
+      const q = queue();
+      expect(await q.hasStored()).toBe(false);
+
+      prefs.set('gefinc.pending-ops.9', 'lixo');
+      prefs.set('outra.chave', 'x');
+      expect(await q.hasStored()).toBe(false);
+
+      await q.enqueue(create('A'));
+      expect(await q.hasStored()).toBe(true);
+    });
   });
 
   describe('edições e exclusões (fase B)', () => {
