@@ -1040,6 +1040,15 @@ describe('TransactionsPage', () => {
   describe('no celular (layout compacto)', () => {
     const compact = { compact: true };
 
+    it('a busca tem exemplo curto, com reticências se não couber, sem mudar o nome do campo', async () => {
+      const { el } = await setup(undefined, compact);
+      const input = el.querySelector('input[type="search"]') as HTMLInputElement;
+
+      expect(input.placeholder).toBe('Buscar lançamentos…');
+      expect(input.classList.contains('text-ellipsis')).toBe(true);
+      expect(input.getAttribute('aria-label')).toBe('Pesquisar por descrição ou observação');
+    });
+
     it('mostra cartões em vez de tabela, com data, categoria, conta, valor e status', async () => {
       const { el } = await setup(undefined, compact);
 

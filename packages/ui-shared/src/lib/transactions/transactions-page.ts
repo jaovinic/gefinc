@@ -149,11 +149,11 @@ export const IMPACT_WAIT_MS = 3_000;
         <gef-icon class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gefinc-muted" name="search" [size]="18" />
         <input
           type="search"
-          class="gef-input pl-10"
+          class="gef-input text-ellipsis pl-10"
           [class.pr-11]="searchInput().length > 0"
           maxlength="120"
           aria-label="Pesquisar por descrição ou observação"
-          placeholder="Pesquisar por descrição ou observação…"
+          placeholder="Buscar lançamentos…"
           [ngModel]="searchInput()"
           (ngModelChange)="onSearchInput($event)"
         />
