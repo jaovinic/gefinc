@@ -28,6 +28,15 @@ Chart.register(
   Legend,
 );
 
+/** Valores abreviados do eixo no celular ("R$ 10 mil"); fica aqui, no pedaço carregado sob demanda, e não em utils. */
+const AXIS_BRL = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  notation: 'compact',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 1,
+});
+
 /** Gráfico de evolução histórica: barras agrupadas de Receitas × Despesas e linha de Resultado líquido. */
 @Component({
   selector: 'gef-history-chart',
@@ -65,6 +74,7 @@ export class HistoryChart implements OnDestroy {
       const muted = this.token('--color-gefinc-muted', '#94a3b8');
       const border = this.token('--color-gefinc-border', '#334155');
       const labels = pts.map((p) => monthLabelBR(p.month));
+      const compact = this.compact();
 
       const data = {
         labels,
@@ -118,13 +128,26 @@ export class HistoryChart implements OnDestroy {
         },
         scales: {
           x: {
-            ticks: { color: muted, maxRotation: 0, autoSkip: true, maxTicksLimit: this.compact() ? 6 : 12 },
+            ticks: {
+              color: muted,
+              maxRotation: 0,
+              // No celular os 6 meses cabem em duas linhas ("jul" / "26"); com 12 o gráfico pula rótulos.
+              autoSkip: !compact || pts.length > 6,
+              maxTicksLimit: compact ? 6 : 12,
+              ...(compact && {
+                callback: (value: string | number) => {
+                  const [month, year] = labels[Number(value)].split('/');
+                  return [month, year.slice(-2)];
+                },
+              }),
+            },
             grid: { display: false },
           },
           y: {
             ticks: {
               color: muted,
-              callback: (value: string | number) => formatBRL(Number(value).toFixed(2)),
+              callback: (value: string | number) =>
+                compact ? AXIS_BRL.format(Number(value)) : formatBRL(Number(value).toFixed(2)),
             },
             grid: { color: border },
           },

@@ -63,7 +63,11 @@ import { CreditLimitBar } from './credit-limit-bar';
             @for (option of holderFilters; track option.value) {
               <label class="gef-segment border-transparent px-1.5 text-center has-[:checked]:border-gefinc-primary sm:px-3 text-caption leading-tight sm:min-h-[2.125rem] sm:whitespace-nowrap sm:py-1 sm:text-body-base">
                 <input type="radio" name="holderFilter" [checked]="holderFilter() === option.value" (change)="holderFilter.set(option.value)" />
-                <span>{{ option.label }}</span>
+                @if (viewport.compact() && option.value !== 'ALL') {
+                  <span><span aria-hidden="true">{{ option.value }}</span><span class="sr-only">{{ option.label }}</span></span>
+                } @else {
+                  <span>{{ option.label }}</span>
+                }
               </label>
             }
           </div>

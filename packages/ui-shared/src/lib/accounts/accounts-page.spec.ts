@@ -411,6 +411,15 @@ describe('AccountsPage', () => {
     expect(names()).toHaveLength(3);
   });
 
+  it('em telas largas o filtro de titular escreve os nomes por extenso', () => {
+    const { el, fixture, expectList } = setup();
+    expectList(false).flush([itau, inter]);
+    fixture.detectChanges();
+
+    const labels = Array.from(el.querySelectorAll('[data-field="holderFilter"] label')).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(['Todas', 'Pessoa física', 'Pessoa jurídica']);
+  });
+
   it('esconde o filtro quando só existe um tipo de titular', async () => {
     const { el, fixture, expectList } = setup();
     expectList(false).flush([itau, carteira]);
@@ -456,6 +465,17 @@ describe('AccountsPage', () => {
   });
 
   describe('no celular (layout compacto)', () => {
+    it('o filtro de titular mostra PF e PJ e mantém o nome por extenso para leitores de tela', () => {
+      const { el, fixture, expectList } = setup(true);
+      expectList(false).flush([itau, inter]);
+      fixture.detectChanges();
+
+      const labels = Array.from(el.querySelectorAll('[data-field="holderFilter"] label'));
+      expect(labels.map((l) => l.querySelector('[aria-hidden="true"]')?.textContent?.trim() ?? null)).toEqual([null, 'PF', 'PJ']);
+      expect(labels.map((l) => l.querySelector('.sr-only')?.textContent?.trim() ?? null)).toEqual([null, 'Pessoa física', 'Pessoa jurídica']);
+      expect(labels[0].textContent?.trim()).toBe('Todas');
+    });
+
     it('mostra cartões em vez de tabela, com os dados do cartão e ações acessíveis', async () => {
       const { el, fixture, expectList } = setup(true);
       expectList(false).flush([nubank, carteira]);

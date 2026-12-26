@@ -1,18 +1,21 @@
-const created: { type: string; data: { labels: string[]; datasets: { data: number[]; backgroundColor: string[] }[] }; destroyed: boolean; updated: number }[] = [];
+const created: { type: string; data: { labels: string[]; datasets: { data: number[]; backgroundColor: string[] }[] }; options?: unknown; destroyed: boolean; updated: number }[] = [];
 
 jest.mock('chart.js', () => {
   class Chart {
     static register = jest.fn();
     data: unknown;
+    options: unknown;
     record: (typeof created)[number];
-    constructor(_canvas: unknown, config: { type: string; data: (typeof created)[number]['data'] }) {
-      this.record = { type: config.type, data: config.data, destroyed: false, updated: 0 };
+    constructor(_canvas: unknown, config: { type: string; data: (typeof created)[number]['data']; options?: unknown }) {
+      this.record = { type: config.type, data: config.data, options: config.options, destroyed: false, updated: 0 };
       this.data = config.data;
+      this.options = config.options;
       created.push(this.record);
     }
     update() {
       this.record.updated++;
       this.record.data = this.data as (typeof created)[number]['data'];
+      this.record.options = this.options;
     }
     destroy() {
       this.record.destroyed = true;
@@ -31,6 +34,7 @@ jest.mock('chart.js', () => {
     PointElement: {},
     Filler: {},
     Tooltip: {},
+    Legend: {},
   };
 });
 
@@ -40,6 +44,7 @@ import { CardBars } from './card-bars';
 import { CashflowChart, type CashflowChartPoint } from './cashflow-chart';
 import { CategoryDonut } from './category-donut';
 import { ChartSlice } from './chart-slice';
+import { HistoryChart } from './history-chart';
 
 const slices: ChartSlice[] = [
   { label: 'Alimentação', value: '240.50', color: '#F97316' },
@@ -269,5 +274,94 @@ describe('distribuição por cartão (barras em HTML)', () => {
     const canvas = (fixture.nativeElement as HTMLElement).querySelector('canvas');
     expect(canvas?.getAttribute('aria-label')).toContain('Depois');
     expect(canvas?.getAttribute('aria-label')).toContain('-R$ 200,00');
+  });
+});
+
+interface HistoryOptions {
+  plugins: { tooltip: { callbacks: { label: (ctx: { dataset: { label?: string }; parsed: { y: number } }) => string } } };
+  scales: {
+    x: { ticks: { autoSkip: boolean; maxTicksLimit: number; callback?: (value: number) => string | string[] } };
+    y: { ticks: { callback: (value: number) => string } };
+  };
+}
+
+function monthsFrom(start: string, count: number) {
+  const [year, month] = start.split('-').map(Number);
+  return Array.from({ length: count }, (_, i) => ({
+    month: new Date(Date.UTC(year, month - 1 + i, 1)).toISOString().slice(0, 7),
+    income: '10000.00',
+    expense: '1500.00',
+    net: '8500.00',
+  }));
+}
+
+describe('evolução histórica', () => {
+  beforeEach(() => (created.length = 0));
+
+  async function render(compact: boolean, points = monthsFrom('2026-07', 6)) {
+    const fixture = TestBed.createComponent(HistoryChart);
+    fixture.componentRef.setInput('points', points);
+    fixture.componentRef.setInput('compact', compact);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return { fixture, chart: created[0], options: created[0].options as HistoryOptions };
+  }
+
+  it('no celular rotula os 6 meses, em duas linhas com o ano', async () => {
+    const { options } = await render(true);
+    const x = options.scales.x.ticks;
+
+    expect(x.autoSkip).toBe(false);
+    expect([0, 1, 2, 3, 4, 5].map((i) => x.callback?.(i))).toEqual(
+      ['jul', 'ago', 'set', 'out', 'nov', 'dez'].map((m) => [m, '26']),
+    );
+  });
+
+  it('no celular com 12 meses deixa o gráfico pular rótulos para não sobrepor', async () => {
+    const { options } = await render(true, monthsFrom('2026-01', 12));
+
+    expect(options.scales.x.ticks.autoSkip).toBe(true);
+    expect(options.scales.x.ticks.maxTicksLimit).toBe(6);
+  });
+
+  it('na virada de ano cada rótulo diz o seu ano', async () => {
+    const { options } = await render(true, monthsFrom('2026-12', 2));
+
+    expect(options.scales.x.ticks.callback?.(0)).toEqual(['dez', '26']);
+    expect(options.scales.x.ticks.callback?.(1)).toEqual(['jan', '27']);
+  });
+
+  it('no celular abrevia os valores do eixo', async () => {
+    const { options } = await render(true);
+    const y = options.scales.y.ticks.callback;
+
+    expect(y(0)).toMatch(/^R\$\s0$/);
+    expect(y(1500)).toMatch(/^R\$\s1,5\smil$/);
+    expect(y(10000)).toMatch(/^R\$\s10\smil$/);
+    expect(y(-10000)).toMatch(/^-R\$\s10\smil$/);
+  });
+
+  it('o rótulo completo continua nos dados, no tooltip e na descrição', async () => {
+    const { fixture, chart, options } = await render(true);
+
+    expect(chart.data.labels[0]).toBe('jul/2026');
+    expect(options.plugins.tooltip.callbacks.label({ dataset: { label: 'Receitas' }, parsed: { y: 10000 } })).toMatch(
+      /^Receitas: R\$\s10\.000,00$/,
+    );
+    expect((fixture.nativeElement as HTMLElement).querySelector('canvas')?.getAttribute('aria-label')).toContain('dez/2026');
+  });
+
+  it('em telas largas mantém o mês por extenso e a moeda completa, inclusive ao voltar do celular', async () => {
+    const { fixture, chart } = await render(true);
+    fixture.componentRef.setInput('compact', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const options = chart.options as HistoryOptions;
+
+    expect(options.scales.x.ticks.callback).toBeUndefined();
+    expect(options.scales.x.ticks.autoSkip).toBe(true);
+    expect(options.scales.x.ticks.maxTicksLimit).toBe(12);
+    expect(chart.data.labels[0]).toBe('jul/2026');
+    expect(options.scales.y.ticks.callback(10000)).toMatch(/^R\$\s10\.000,00$/);
   });
 });
