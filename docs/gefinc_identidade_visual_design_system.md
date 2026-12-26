@@ -154,9 +154,9 @@ Cada token `--color-gefinc-<nome>` gera os utilitários `bg-gefinc-<nome>`, `tex
 | `muted` | `#94a3b8` | `#475569` |
 | `text` | `#f8fafc` | `#0b1220` |
 | `primary` | `#00e599` | `#04694b` |
-| `secondary` | `#00b4d8` | `#0e7490` |
+| `secondary` | `#00b4d8` | `#155e75` |
 | `accent` | `#7c3aed` | `#6d28d9` |
-| `danger` | `#f5536f` | `#be123c` |
+| `danger` | `#f5536f` | `#9f1239` |
 | `warning` | `#f59e0b` | `#92400e` |
 | `focus` | `#94a3b8` | `#475569` |
 | `on-accent` | `#090d16` | igual |
