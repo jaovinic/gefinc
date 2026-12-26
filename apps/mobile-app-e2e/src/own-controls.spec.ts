@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page, expect, test } from '@playwright/test';
 import { installNativeDoubles, pressAndroidBack } from './native-doubles';
-import { apiGet, apiPost, chooseOption, newUser, selectTrigger, settle, signIn, todayIso } from './support';
+import { apiGet, apiPost, categoryId, chooseAction, chooseOption, newUser, selectTrigger, settle, signIn, todayIso } from './support';
 
 /** Controles que, no Android, abrem a interface do sistema (lista, calendário, relógio, seletor de cor). */
 const NATIVE_CONTROLS = 'select, input[type="date"], input[type="color"], input[type="month"], input[type="time"], input[type="datetime-local"], input[type="week"], ion-select, ion-datetime';
@@ -257,6 +257,114 @@ test.describe('controles próprios: nada de lista, calendário ou seletor de cor
       expect(gaps.actions as number, `rodapé (${position})`).toBeLessThanOrEqual(1.5);
     }
     await expect(sheet.getByRole('button', { name: 'Fechar' })).toBeInViewport();
+  });
+
+  test('painel de edição: Salvar e Cancelar inteiros, cabeçalho e rodapé opacos e nenhum campo focado (#78)', async ({ page, request }) => {
+    test.setTimeout(120_000); // dois casos, em duas alturas e dois temas
+    const user = await seed(request);
+    const [itau] = (await apiGet(request, user, '/accounts')) as { id: number }[];
+    const store = await apiPost(request, user, '/accounts', { name: 'Loja', type: 'STORE_CREDIT' });
+    const food = await categoryId(request, user, 'Alimentação');
+    const home = await categoryId(request, user, 'Moradia');
+    const tagIds: number[] = [];
+    for (const name of ['Viagem', 'Trabalho', 'Reembolsável', 'Família']) {
+      tagIds.push((await apiPost(request, user, '/tags', { name, colorHex: '#3B82F6' })).id);
+    }
+    const common = { categoryId: food, purchaseDate: todayIso(), firstDueDate: todayIso(), tagIds };
+    await apiPost(request, user, '/transaction-groups', {
+      ...common, recurrenceType: 'INSTALLMENT', totalInstallments: 3, description: 'Geladeira', totalAmount: '900.00', accountId: store.id,
+    });
+    await apiPost(request, user, '/transaction-groups', {
+      ...common, recurrenceType: 'VARIABLE', description: 'Feira', totalAmount: '90.00', accountId: itau.id,
+      splits: [{ categoryId: food, amount: '60.00' }, { categoryId: home, amount: '30.00' }],
+    });
+    await signIn(page, user.email);
+
+    const sheet = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    const buttons = [sheet.getByRole('button', { name: 'Salvar' }), sheet.getByRole('button', { name: 'Cancelar' })];
+    const close = sheet.getByRole('button', { name: 'Fechar' });
+    const open = async (description: string) => {
+      await chooseAction(page, description, 'Editar');
+      await expect(sheet).toBeVisible();
+      await settle(page);
+    };
+    const buttonsInView = async (where: string) => {
+      for (const button of buttons) {
+        await expect(button, where).toBeInViewport({ ratio: 1 });
+      }
+    };
+    /** Opacidade (alfa) do fundo de cabeçalho e rodapé: nada pode aparecer por trás deles. */
+    const alphas = () =>
+      sheet.evaluate((el) =>
+        ['.gef-sheet-head', '.gef-sheet-actions'].map((selector) => {
+          const color = getComputedStyle(el.querySelector(selector) as Element).backgroundColor;
+          const parts = color.match(/[\d.]+/g) ?? [];
+          return color.startsWith('rgba') ? Number(parts[3]) : color.startsWith('rgb') ? 1 : 0;
+        }),
+      );
+    const fullScreen = async () => {
+      const inner = page.locator('.gef-sheet-backdrop').last();
+      await expect(page.locator('.gef-sheet-backdrop')).toHaveCount(2);
+      const viewport = page.viewportSize() as { width: number; height: number };
+      expect(await inner.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+    };
+
+    for (const height of [640, 480]) {
+      await page.setViewportSize({ width: 360, height });
+      await page.goto('/lancamentos');
+      for (const description of ['Geladeira', 'Feira']) {
+        await test.step(`${description} em 360x${height}`, async () => {
+          await open(description);
+          await expect(close).toBeFocused();
+          await buttonsInView('ao abrir');
+          if (description === 'Geladeira') {
+            await chooseOption(page, sheet, 'Categoria', 'Moradia');
+            await expect(sheet.getByRole('group', { name: 'Aplicar a nova categoria em' })).toBeAttached();
+          } else {
+            await expect(sheet.locator('gef-split-editor')).toBeAttached();
+          }
+          expect(await sheet.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+          for (const position of [0, 0.5, 1]) {
+            await sheet.evaluate((el, at) => (el.scrollTop = (el.scrollHeight - el.clientHeight) * at), position);
+            await buttonsInView(`rolagem em ${position}`);
+            await expect(close).toBeInViewport({ ratio: 1 });
+          }
+          await close.click();
+          await expect(sheet).toHaveCount(0);
+        });
+      }
+    }
+
+    // celular deitado: passa da largura compacta, mas o ponteiro grosso mantém o foco fora dos campos
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.goto('/lancamentos');
+    await open('Feira');
+    await expect(close).toBeFocused();
+    await close.click();
+
+    await page.setViewportSize({ width: 360, height: 640 });
+    for (const scheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto('/lancamentos');
+      await open('Feira');
+      for (const glass of ['blur', 'flat']) {
+        await page.evaluate((value) => document.documentElement.setAttribute('data-glass', value), glass);
+        expect(await alphas(), `${scheme}, ${glass}`).toEqual([1, 1]);
+      }
+      await close.click();
+    }
+
+    // listas e calendário abertos de dentro do painel seguem cobrindo a tela
+    await open('Feira');
+    await sheet.getByRole('button', { name: 'Abrir calendário' }).click();
+    await fullScreen();
+    await expect(page.getByRole('dialog', { name: 'Escolha a data' }).locator('.gef-day:focus')).toHaveCount(1);
+    await page.keyboard.press('Escape'); // fecha só o calendário
+    await expect(page.locator('.gef-sheet-backdrop')).toHaveCount(1);
+    await close.click();
+    await open('Geladeira');
+    await sheet.getByTestId('edit-category').locator('button[aria-haspopup="dialog"]').click();
+    await fullScreen();
   });
 
   test('o formulário de Lançamentos usa as listas e datas próprias, e o filtro de Status escolhe pela lista', async ({ page, request }) => {

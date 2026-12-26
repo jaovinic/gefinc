@@ -941,11 +941,19 @@ describe('theme.css - cabeçalho e rodapé fixos do painel (3ª rodada)', () => 
     expect(mobile).not.toMatch(/\n\s+padding-bottom:/);
   });
 
+  it.each(['.gef-sheet-head', '.gef-sheet .gef-sheet-actions'])(
+    '%s é opaco: cor de superfície embaixo do tom do painel, para nada aparecer por trás ao rolar (#78)',
+    (selector) => {
+      const block = rule(selector);
+      expect(block).toContain('background-color: var(--color-gefinc-surface)');
+      expect(block).toContain('background-image: linear-gradient(var(--glass-sheet-bg), var(--glass-sheet-bg))');
+    },
+  );
+
   it('o cabeçalho do painel é sticky, com o fundo do painel, e nunca recebe filtro, desfoque nem transformação', () => {
     const head = rule('.gef-sheet-head');
     expect(head).toContain('position: sticky');
     expect(head).toContain('top: -1rem'); // o sticky conta da borda interna do respiro (1rem): negativo para colar na borda
-    expect(head).toContain('background-color: var(--glass-sheet-bg)');
     expect(head).not.toMatch(/(backdrop-filter|\bfilter|transform)\b/);
   });
 
@@ -966,7 +974,6 @@ describe('theme.css - cabeçalho e rodapé fixos do painel (3ª rodada)', () => 
     expect(actions).toContain('position: sticky');
     expect(actions).toContain('bottom: calc(-1 * var(--gef-sheet-pb))');
     expect(actions).toContain('padding: 0.75rem 1rem var(--gef-sheet-pb)');
-    expect(actions).toContain('background-color: var(--glass-sheet-bg)');
     expect(actions).toContain('border-top: 1px solid var(--glass-sheet-border)');
     expect(actions).not.toMatch(/(backdrop-filter|\bfilter|transform)\b/);
     expect(css).not.toMatch(/\n {2}\.gef-sheet-actions \{/);

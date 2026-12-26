@@ -664,14 +664,16 @@ table td {
   /* Cabeçalho do painel de baixo: fica à vista ao rolar. Só fundo opaco do painel, nunca filtro nem transformação
      (qualquer um dos dois faria o painel virar referência de `fixed` dos painéis dentro dele). O `sticky` conta a partir
      da borda interna do respiro do painel, por isso o deslocamento é negativo: o cabeçalho (e o rodapé) colam na borda
-     do painel e o texto rolando não aparece nos 16 px de respiro. */
+     do painel e o texto rolando não aparece nos 16 px de respiro.
+     Cabeçalho e rodapé são opacos: a superfície por baixo do tom (translúcido) do painel, para nada vazar por trás. */
   .gef-sheet-head {
     position: sticky;
     top: -1rem;
     z-index: 1;
     margin: -1rem -1rem 0;
     padding: 1rem 1rem 0.75rem;
-    background-color: var(--glass-sheet-bg);
+    background-color: var(--color-gefinc-surface);
+    background-image: linear-gradient(var(--glass-sheet-bg), var(--glass-sheet-bg));
   }
   /* Ações do painel (Salvar/Cancelar, Confirmar/Voltar): rodapé sempre à vista, também sem filtro. */
   .gef-sheet .gef-sheet-actions {
@@ -680,7 +682,8 @@ table td {
     z-index: 1;
     margin: 1rem -1rem calc(-1 * var(--gef-sheet-pb));
     padding: 0.75rem 1rem var(--gef-sheet-pb);
-    background-color: var(--glass-sheet-bg);
+    background-color: var(--color-gefinc-surface);
+    background-image: linear-gradient(var(--glass-sheet-bg), var(--glass-sheet-bg));
     border-top: 1px solid var(--glass-sheet-border);
   }
   .gef-sheet-backdrop-left {

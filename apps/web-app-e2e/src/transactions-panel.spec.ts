@@ -62,11 +62,12 @@ test.describe('painel das ações em lista maior que a tela', () => {
     await openList(page, await seed(request));
     const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
 
-    for (const [description, action] of [
-      [FIXED, 'Pagar'],
-      [FIXED, 'Editar'],
-      [FIXED, 'Alterar valor daqui'],
-      [INSTALLMENT, 'Antecipar parcelas'],
+    // no desktop o foco vai ao campo principal; a antecipação carrega depois de aberta e fica no "Fechar"
+    for (const [description, action, field] of [
+      [FIXED, 'Pagar', '#paymentDate'],
+      [FIXED, 'Editar', '#editDescription'],
+      [FIXED, 'Alterar valor daqui', 'gef-money-input input'],
+      [INSTALLMENT, 'Antecipar parcelas', 'button[aria-label="Fechar"]'],
     ]) {
       await test.step(`${action} em ${description}`, async () => {
         const button = actionsButton(page, description);
@@ -75,7 +76,7 @@ test.describe('painel das ações em lista maior que a tela', () => {
 
         await chooseAction(page, description, action);
         await expect(dialog).toBeInViewport();
-        await expect(dialog.getByRole('button', { name: 'Fechar' })).toBeFocused();
+        await expect(dialog.locator(field)).toBeFocused();
 
         await dialog.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialog).toHaveCount(0);
@@ -83,6 +84,30 @@ test.describe('painel das ações em lista maior que a tela', () => {
         expect(Math.abs((await top(button)) - before)).toBeLessThan(3);
       });
     }
+  });
+
+  test('Editar foca a descrição, Tab fica no painel e Escape devolve o foco ao lançamento (#78)', async ({ page, request }) => {
+    await openList(page, await seed(request));
+    const dialog = page.getByRole('dialog', { name: 'Ação no lançamento' });
+    const button = actionsButton(page, FIXED);
+    await chooseAction(page, FIXED, 'Editar');
+    await expect(dialog.locator('#editDescription')).toBeFocused();
+
+    const inside = () => dialog.evaluate((el) => el.contains(document.activeElement));
+    const close = dialog.getByRole('button', { name: 'Fechar' });
+    await close.focus();
+    await page.keyboard.press('Shift+Tab'); // do primeiro focável vai ao último, sem sair do painel
+    await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      expect(await inside()).toBe(true);
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
   });
 
   test('Escape com a lista de tags aberta fecha só a lista, sem perder o que foi digitado', async ({ page, request }) => {

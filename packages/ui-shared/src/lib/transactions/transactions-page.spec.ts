@@ -1176,8 +1176,9 @@ describe('TransactionsPage', () => {
       }
     }
 
-    it.each(actions)('no desktop, %s / "%s" abre um gef-sheet com o foco dentro', async (description, action) => {
-      const { http, el, fixture } = await setup(all);
+    /** Abre o painel da ação e devolve o diálogo, já com o foco assentado. */
+    async function openPanel(description: string, action: string, options: { compact?: boolean } = {}) {
+      const { http, el, fixture } = await setup(all, options);
       chooseAction(fixture, el, description, action);
       flushGroup(http, action);
       await settle(fixture);
@@ -1185,7 +1186,47 @@ describe('TransactionsPage', () => {
       const dialog = panelOf(el) as HTMLElement;
       expect(dialog.getAttribute('aria-label')).toBe('Ação no lançamento');
       expect(dialog.contains(document.activeElement)).toBe(true);
+      return dialog;
+    }
+
+    it.each([
+      ['Mercado', 'Pagar', '#paymentDate'],
+      ['Mercado', 'Editar', '#editDescription'],
+      ['Salário', 'Alterar valor daqui', 'gef-money-input input'],
+    ])('no desktop, %s / "%s" abre o gef-sheet com o foco no campo principal', async (description, action, field) => {
+      const dialog = await openPanel(description, action);
+      expect(dialog.querySelector(field)).not.toBeNull();
+      expect(document.activeElement).toBe(dialog.querySelector(field));
+    });
+
+    it('no desktop, a antecipação (carregada depois de aberta) mantém o foco em "Fechar"', async () => {
+      await openPanel('Notebook', 'Antecipar parcelas');
       expect(document.activeElement?.getAttribute('aria-label')).toBe('Fechar');
+    });
+
+    it.each(actions)('na tela compacta, %s / "%s" não foca campo (o teclado não abre)', async (description, action) => {
+      await openPanel(description, action, { compact: true });
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Fechar');
+    });
+
+    describe('tela larga com ponteiro grosso (celular deitado, tablet)', () => {
+      const original = window.matchMedia;
+      beforeEach(() => {
+        window.matchMedia = ((query: string) => ({
+          matches: query === '(pointer: coarse)',
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })) as unknown as typeof window.matchMedia;
+      });
+      afterEach(() => {
+        window.matchMedia = original;
+      });
+
+      it.each(actions)('%s / "%s" não foca campo', async (description, action) => {
+        await openPanel(description, action, { compact: false });
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Fechar');
+      });
     });
 
     it.each(actions)('Cancelar em %s / "%s" fecha o painel e devolve o foco ao menu do lançamento', async (description, action) => {
