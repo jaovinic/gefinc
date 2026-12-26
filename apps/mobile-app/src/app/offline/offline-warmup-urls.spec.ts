@@ -110,7 +110,14 @@ describe('aquecimento x telas: as URLs que a tela pede ao abrir são as que o aq
     jest.setSystemTime(NOW);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: API_BASE_URL, useValue: API }],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: API },
+        // Faturas guarda as chaves de pagamento enquanto há sessão.
+        { provide: SessionService, useValue: { authenticated: signal(true) } },
+      ],
     });
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(component);

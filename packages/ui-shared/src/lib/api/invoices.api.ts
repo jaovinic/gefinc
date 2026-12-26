@@ -1,8 +1,12 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams, type HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { CashflowDaily, CashflowMonth, HolderType, Invoice, InvoiceProjection, Money, Month } from '@gefinc/core-models';
 import { Observable } from 'rxjs';
 import { API_BASE_URL } from './api.tokens';
+
+function idempotencyHeader(key: string | undefined): Record<string, string> {
+  return key ? { 'Idempotency-Key': key } : {};
+}
 
 /** Faturas de cartão, pagamentos de fatura, projeção e fluxo de caixa mensal. */
 @Injectable({ providedIn: 'root' })
@@ -14,18 +18,22 @@ export class InvoicesApi {
     return this.http.get<Invoice>(`${this.base}/accounts/${accountId}/invoices/${month}`);
   }
 
-  pay(accountId: number, month: Month, amount: Money, paidAt: string): Observable<Invoice> {
-    return this.http.post<Invoice>(`${this.base}/accounts/${accountId}/invoices/${month}/payments`, {
-      amount,
-      paidAt,
-    });
+  /** `observe: 'response'`: `Idempotent-Replayed` diz se o servidor já tinha registrado esta chave. */
+  pay(accountId: number, month: Month, amount: Money, paidAt: string, idempotencyKey?: string): Observable<HttpResponse<Invoice>> {
+    return this.http.post<Invoice>(
+      `${this.base}/accounts/${accountId}/invoices/${month}/payments`,
+      { amount, paidAt },
+      { headers: idempotencyHeader(idempotencyKey), observe: 'response' },
+    );
   }
 
   /** Paga a fatura pelo saldo restante total. */
-  settle(accountId: number, month: Month, paidAt: string): Observable<Invoice> {
-    return this.http.post<Invoice>(`${this.base}/accounts/${accountId}/invoices/${month}/payments/settle`, {
-      paidAt,
-    });
+  settle(accountId: number, month: Month, paidAt: string, idempotencyKey?: string): Observable<HttpResponse<Invoice>> {
+    return this.http.post<Invoice>(
+      `${this.base}/accounts/${accountId}/invoices/${month}/payments/settle`,
+      { paidAt },
+      { headers: idempotencyHeader(idempotencyKey), observe: 'response' },
+    );
   }
 
   undoPayment(paymentId: number): Observable<Invoice> {

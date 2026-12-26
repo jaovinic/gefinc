@@ -1,7 +1,9 @@
 import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Invoice, InvoicePayment, InvoiceProjection, Transaction } from '@gefinc/core-models';
-import { DATA_FRESHNESS, InvoicesApi, NoticeService, PROJECTION_MONTHS, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem } from '../api';
+import { DATA_FRESHNESS, InvoicesApi, NoticeService, PROJECTION_MONTHS, ReferenceData, formatSyncedAt, isOfflineProblem, messageFor, toProblem, type ApiProblem } from '../api';
+import { isDefinitiveRefusal } from '../api/idempotency';
+import { PaymentAttempts } from '../api/payment-attempts';
 import { AccountBadge, type AccountLike } from '../accounts/account-badge';
 import { AccountPicker } from '../accounts/account-picker';
 import { CreditLimitBar } from '../accounts/credit-limit-bar';
@@ -17,6 +19,20 @@ import { SplitBadge } from '../transactions/split-badge';
 import { Viewport } from '../viewport/viewport';
 import { currentMonth, formatBRL, isoToBR, monthLabelBR, todayIso } from '@gefinc/utils';
 import type { Subscription } from 'rxjs';
+
+const REPLAYED_PAYMENT =
+  'Este pagamento já tinha sido enviado; nada foi lançado agora. Confira a lista de pagamentos: se ele não estiver lá, ou se quiser pagar outro igual, registre novamente.';
+const REPLAYED_TOAST_MS = 10_000;
+const UNCONFIRMED_PAYMENT =
+  'Não foi possível confirmar se o pagamento foi registrado. Confira a lista de pagamentos antes de tentar de novo.';
+
+/** Sem resposta ou falha do servidor depois do envio; offline e manutenção recusam antes de executar. */
+function mayHaveBeenRecorded(problem: ApiProblem): boolean {
+  if (problem.status === 0) {
+    return problem.code !== 'OFFLINE_REQUIRES_CONNECTION';
+  }
+  return problem.status >= 500 && problem.code !== 'MAINTENANCE';
+}
 
 /** Faturas de cartão: itens, pagamento parcial ou total, desfazer e projeção dos próximos meses (FR-027, FR-034 a FR-039). */
 @Component({
@@ -310,6 +326,7 @@ import type { Subscription } from 'rxjs';
 export class InvoicesPage implements OnInit {
   private readonly api = inject(InvoicesApi);
   private readonly notices = inject(NoticeService);
+  private readonly attempts = inject(PaymentAttempts);
   protected readonly reference = inject(ReferenceData);
   protected readonly viewport = inject(Viewport);
   private readonly freshness = inject(DATA_FRESHNESS);
@@ -528,28 +545,62 @@ export class InvoicesPage implements OnInit {
       this.paymentError.set('Informe uma data válida (dd/mm/aaaa).');
       return;
     }
+    const { accountId, month } = invoice;
+    const route = mode === 'settle' ? 'settle' : 'pay';
+    const paidAt = this.paidAt;
+    const body = route === 'settle' ? { paidAt } : { amount: amount as string, paidAt };
+    const key = this.attempts.keyFor(accountId, month, route, body);
     const request =
-      mode === 'settle'
-        ? this.api.settle(invoice.accountId, invoice.month, this.paidAt)
-        : this.api.pay(invoice.accountId, invoice.month, amount as string, this.paidAt);
+      route === 'settle'
+        ? this.api.settle(accountId, month, paidAt, key)
+        : this.api.pay(accountId, month, amount as string, paidAt, key);
     this.message.set(null);
     this.paymentError.set(null);
     this.acting.set(true);
     request.subscribe({
-      next: (updated) => {
+      next: (response) => {
         this.acting.set(false);
+        this.attempts.forget(accountId, month, route, body);
         this.reloadAfterAction();
         this.reference.refresh();
+        // Replay: o pagamento é o de antes, talvez não o último; sem "Desfazer" e com mais tempo para ler.
+        if (response.headers.get('Idempotent-Replayed') === 'true') {
+          this.notices.toast(REPLAYED_PAYMENT, { durationMs: REPLAYED_TOAST_MS });
+          return;
+        }
         // O último pagamento da fatura é o que acabou de ser registrado; "Desfazer" o remove.
-        const latest = [...(updated.payments ?? [])].sort((a, b) => b.id - a.id)[0];
+        const latest = [...(response.body?.payments ?? [])].sort((a, b) => b.id - a.id)[0];
         this.notices.toast(mode === 'settle' ? 'Fatura quitada.' : 'Pagamento da fatura registrado.', {
-          undo: latest ? () => this.doUndo(latest.id, false) : undefined,
+          undo: latest ? () => this.doUndo(latest.id, accountId, month, false) : undefined,
         });
       },
       error: (e: unknown) => {
         this.acting.set(false);
-        this.paymentError.set(messageFor(toProblem(e)));
+        const problem = toProblem(e);
+        if (isDefinitiveRefusal(problem)) {
+          this.attempts.forget(accountId, month, route, body);
+        }
+        if (mayHaveBeenRecorded(problem)) {
+          this.paymentError.set(UNCONFIRMED_PAYMENT);
+          this.rereadQuietly(accountId, month);
+        } else {
+          this.paymentError.set(messageFor(problem));
+        }
       },
+    });
+  }
+
+  /** Relê a fatura sem "carregando" nem erro: serve só para conferir os pagamentos. */
+  private rereadQuietly(accountId: number, month: string): void {
+    const seq = this.loadSeq;
+    this.api.invoice(accountId, month).subscribe({
+      next: (invoice) => {
+        if (seq === this.loadSeq && this.cardId() === accountId && this.month() === month) {
+          this.invoice.set(invoice);
+          this.staleAt.set(this.freshness());
+        }
+      },
+      error: () => undefined,
     });
   }
 
@@ -576,9 +627,12 @@ export class InvoicesPage implements OnInit {
     }
     this.acting.set(true);
     this.undoError.set(null);
+    const accountId = this.cardId();
+    const month = this.month();
     this.api.undoPayment(payment.id).subscribe({
       next: () => {
         this.acting.set(false);
+        this.attempts.forgetInvoice(accountId, month);
         this.confirmingUndo.set(null);
         this.reloadAfterAction();
         this.reference.refresh();
@@ -592,13 +646,14 @@ export class InvoicesPage implements OnInit {
   }
 
   /** Desfazer sem diálogo: só para o "Desfazer" do aviso logo após registrar o pagamento. */
-  protected doUndo(paymentId: number, announce = true): void {
+  protected doUndo(paymentId: number, accountId: number, month: string, announce = true): void {
     this.message.set(null);
     this.closeOutdatedPayment();
     this.pendingUndos.update((n) => n + 1);
     this.api.undoPayment(paymentId).subscribe({
       next: () => {
         this.pendingUndos.update((n) => n - 1);
+        this.attempts.forgetInvoice(accountId, month);
         this.reloadAfterAction();
         this.reference.refresh();
         if (announce) {

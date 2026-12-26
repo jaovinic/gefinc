@@ -28,6 +28,7 @@ import type {
 import { ERROR_CODES } from '@gefinc/core-models';
 import { compareMoney, formatBRL, isoToBR, todayIso } from '@gefinc/utils';
 import { ActionMenu, type ActionMenuItem } from '../action-menu/action-menu';
+import { isDefinitiveRefusal, newIdempotencyKey } from '../api/idempotency';
 import { IconPicker } from '../accounts/icon-picker';
 import {
   DATA_FRESHNESS,
@@ -73,12 +74,6 @@ function contributionMessage(mode: 'deposit' | 'withdraw', replayed: boolean): s
   return mode === 'deposit' ? 'Aporte registrado.' : 'Resgate registrado.';
 }
 
-function newIdempotencyKey(): string | undefined {
-  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : undefined;
-}
-
 type GoalField = 'name' | 'targetAmount' | 'initialAmount' | 'targetDate' | 'icon' | 'colorHex';
 type ContributionField = 'amount' | 'accountId' | 'note';
 
@@ -93,18 +88,6 @@ function isWithdrawal(entry: GoalContribution): boolean {
 /** Movimentação que nunca passou por conta (saldo inicial ou anotação anterior): excluir não mexe em conta. */
 function hasNoAccount(entry: GoalContribution): boolean {
   return entry.funding === 'EXTERNAL' || !entry.accountId;
-}
-
-/**
- * Resposta definitiva (4xx): a mesma chave repetiria o erro guardado. Sem resposta, com falha do servidor,
- * ainda em processamento ou recusado antes de chegar à operação (401, 429), o reenvio precisa da mesma
- * chave para não duplicar a operação.
- */
-function isDefinitiveRefusal(problem: ApiProblem): boolean {
-  const refusedBeforeRunning = problem.status === 401 || problem.status === 429;
-  return (
-    problem.status >= 400 && problem.status < 500 && !refusedBeforeRunning && problem.code !== 'IDEMPOTENCY_IN_PROGRESS'
-  );
 }
 
 const CURRENT_TAB = '.gef-seg-btn[aria-pressed="true"]';
