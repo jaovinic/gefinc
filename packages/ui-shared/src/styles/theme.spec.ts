@@ -706,7 +706,8 @@ describe('theme.css - painel (.gef-sheet) opaco e véu forte, sem texto da pági
 
   it('o vidro forte compartilhado (barras, avisos) não é alterado: continua translúcido', () => {
     expect(pick(':root', '--glass-bg-strong')[3]).toBe(0.74);
-    expect(pick("html[data-theme='light']", '--glass-bg-strong')[3]).toBe(0.8);
+    // O claro passou de 0,8 para 0,66 na #80, para o vidro aparecer; o contraste é conferido em "vidro e aurora".
+    expect(pick("html[data-theme='light']", '--glass-bg-strong')[3]).toBe(0.66);
   });
 
   it('o painel lê o fundo e a borda das variáveis próprias e continua sem nenhum filtro', () => {
@@ -1073,5 +1074,123 @@ describe('mobile styles.css - largura simétrica entre a ilha e o CTA flutuante'
     expect(quickActions).toContain('margin-inline: auto;');
     expect(quickActions).not.toMatch(/\bleft-4\b|\bright-4\b/);
     expect(quickActions).not.toMatch(/(backdrop-filter|\bfilter|transform)\b/);
+  });
+});
+
+describe('tema claro: vidro e aurora (#80)', () => {
+  const light = "html[data-theme='light']";
+  const lightColor = (name: string): Rgba => parseColor(token(light, name));
+  const bg = () => lightColor('--color-gefinc-bg');
+  const textColor = (name: string) => lightColor(`--color-gefinc-${name}`);
+  const withAlpha = ([r, g, b]: Rgba, alpha: number): Rgba => [r, g, b, alpha];
+  /** Aurora a e b inteiras uma sobre a outra: limite pessimista do ponto mais forte do fundo. */
+  const strongPoint = () => over(lightColor('--aurora-a'), over(lightColor('--aurora-b'), bg()));
+  const card = (behind: Rgba) => over(lightColor('--glass-bg'), behind);
+  const texts = ['text', 'muted', 'primary', 'secondary', 'danger', 'warning'];
+
+  function expectAA(samples: [string, Rgba, Rgba][], minimum = 4.5) {
+    const failures = samples
+      .map(([label, fg, background]) => ({ label, ratio: contrast(fg, background) }))
+      .filter(({ ratio }) => ratio < minimum)
+      .map(({ label, ratio }) => `${label}: ${ratio.toFixed(2)}`);
+    expect(failures).toEqual([]);
+  }
+
+  it.each([
+    ['--aurora-a', 0.14, 0.18],
+    ['--aurora-b', 0.14, 0.18],
+    ['--aurora-c', 0.08, 0.1],
+    ['--glass-bg', 0.55, 0.6],
+    ['--glass-bg-strong', 0.65, 0.7],
+  ])('%s fica na faixa em que o vidro aparece (%s a %s)', (name, min, max) => {
+    const alpha = lightColor(name)[3];
+    expect(alpha).toBeGreaterThanOrEqual(min);
+    expect(alpha).toBeLessThanOrEqual(max);
+  });
+
+  it('o cartão se separa do fundo pela borda, quase como no escuro', () => {
+    const separation = (scope: string, background: Rgba) =>
+      contrast(over(parseColor(token(scope, '--glass-border')), over(parseColor(token(scope, '--glass-bg')), background)), background);
+    const onLight = separation(light, bg());
+    expect(onLight).toBeGreaterThanOrEqual(1.4);
+    expect(onLight).toBeGreaterThanOrEqual(separation(':root', parseColor(token('@theme', '--color-gefinc-bg'))) - 0.1);
+  });
+
+  it('texto solto e nos cartões passa em AA sobre o ponto mais forte da aurora', () => {
+    const points: [string, Rgba][] = [['a+b', strongPoint()], ['c', over(lightColor('--aurora-c'), bg())]];
+    expectAA(
+      texts.flatMap((name) =>
+        points.flatMap(([at, point]): [string, Rgba, Rgba][] => [
+          [`${name} no fundo (${at})`, textColor(name), point],
+          [`${name} no cartão (${at})`, textColor(name), card(point)],
+        ]),
+      ),
+    );
+  });
+
+  it('caixas tingidas (alertas e pílulas) passam em AA onde as auroras se cruzam', () => {
+    const a = lightColor('--aurora-a');
+    const b = lightColor('--aurora-b');
+    // Uma aurora inteira mais 35% da outra: perto da geometria real no celular.
+    const points: [string, Rgba][] = [
+      ['a', over(a, over(withAlpha(b, b[3] * 0.35), bg()))],
+      ['b', over(b, over(withAlpha(a, a[3] * 0.35), bg()))],
+    ];
+    expectAA(
+      ['primary', 'danger', 'warning'].flatMap((name) =>
+        points.flatMap(([at, point]) =>
+          ([['fundo', point], ['cartão', card(point)]] as [string, Rgba][]).map(
+            ([base, background]): [string, Rgba, Rgba] => [
+              `${name} a 10% no ${base} (${at})`,
+              textColor(name),
+              over(withAlpha(textColor(name), 0.1), background),
+            ],
+          ),
+        ),
+      ),
+    );
+  });
+
+  it('a aba de seletor pressionada (primary a 15%) passa em AA sobre o vidro no ponto forte', () => {
+    const primary = textColor('primary');
+    expectAA([['primary a 15%', primary, over(withAlpha(primary, 0.15), card(strongPoint()))]]);
+  });
+
+  it('o destaque do saldo (gradiente da aurora sobre o cartão) mantém o texto em AA', () => {
+    const behind = card(over(lightColor('--aurora-a'), bg()));
+    expectAA(
+      ['text', 'muted', 'primary', 'danger'].flatMap((name) =>
+        ['--aurora-a', '--aurora-b'].map(
+          (tint): [string, Rgba, Rgba] => [`${name} no destaque (${tint})`, textColor(name), over(lightColor(tint), behind)],
+        ),
+      ),
+    );
+  });
+
+  it('o vidro forte (toast e barras) com conteúdo atrás continua legível', () => {
+    const background = bg();
+    const text = textColor('text');
+    const mean = [0, 1, 2].map((i) => (background[i] + text[i]) / 2).concat(1) as Rgba;
+    const strong = over(lightColor('--glass-bg-strong'), mean);
+    expectAA(['muted', 'primary', 'danger'].map((name): [string, Rgba, Rgba] => [name, textColor(name), strong]));
+  });
+
+  it('a borda dos campos mantém 3:1 sobre o ponto forte', () => {
+    const border = parseColor(token('@theme', '--color-gefinc-field-border'));
+    expectAA([['borda no fundo', border, strongPoint()], ['borda no cartão', border, card(strongPoint())]], 3);
+  });
+
+  it.each([
+    [':root', '--glass-bg', 'rgb(19 27 46 / 0.62)'],
+    [':root', '--glass-bg-strong', 'rgb(19 27 46 / 0.74)'],
+    [':root', '--glass-border', 'rgb(148 163 184 / 0.2)'],
+    [':root', '--glass-shadow', '0 10px 28px -14px rgb(0 0 0 / 0.65)'],
+    [':root', '--aurora-a', 'rgb(0 229 153 / 0.1)'],
+    [':root', '--aurora-b', 'rgb(0 180 216 / 0.1)'],
+    [':root', '--aurora-c', 'rgb(124 58 237 / 0.06)'],
+    ['@theme', '--color-gefinc-secondary', '#00b4d8'],
+    ['@theme', '--color-gefinc-danger', '#f5536f'],
+  ])('o escuro não muda: %s %s', (scope, name, expected) => {
+    expect(token(scope, name)).toBe(expected);
   });
 });
