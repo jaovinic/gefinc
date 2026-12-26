@@ -51,14 +51,17 @@ describe('GlassToggle', () => {
     expect(description?.textContent?.trim().length).toBeGreaterThan(10);
   });
 
-  it('o host é de bloco, com respiro entre o interruptor e a descrição, alinhada ao texto do rótulo', () => {
+  it('a descrição fica na coluna do título, dentro da linha, sem entrar no nome do interruptor', () => {
     const { el, input } = render();
     const host = el.querySelector('gef-glass-toggle') as HTMLElement;
-    expect(host.className).toContain('block');
-    expect(host.className).toContain('space-y-1.5');
+    const row = el.querySelector('label') as HTMLElement;
     const description = el.querySelector(`#${input.getAttribute('aria-describedby')}`) as HTMLElement;
-    expect(description.classList.contains('pl-14')).toBe(true);
-    expect(input.closest('label')).not.toBeNull();
+
+    expect(host.className).toContain('block');
+    expect(row.contains(description)).toBe(true);
+    expect(description.parentElement?.textContent).toContain('Desfoque (vidro)');
+    expect(description.classList.contains('block')).toBe(true);
+    expect(input.getAttribute('aria-label')).toBe('Desfoque (vidro)');
   });
 
   it('começa ligado e desligar grava "flat" (e ligar grava "blur")', () => {

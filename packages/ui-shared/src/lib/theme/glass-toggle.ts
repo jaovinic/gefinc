@@ -18,12 +18,15 @@ let nextId = 0;
         role="switch"
         class="gef-switch"
         [checked]="glass.enabled()"
+        aria-label="Desfoque (vidro)"
         [attr.aria-describedby]="hint"
         (change)="glass.set($any($event.target).checked ? 'blur' : 'flat')"
       />
-      <span class="min-w-0">Desfoque (vidro)</span>
+      <span class="min-w-0">
+        <span class="block">Desfoque (vidro)</span>
+        <span [id]="hint" class="block text-caption font-normal text-gefinc-muted">Borra o fundo atrás da barra de navegação, dos botões e dos painéis. Desligue para ter superfícies sólidas.</span>
+      </span>
     </label>
-    <p [id]="hint" class="pl-14 text-caption text-gefinc-muted">Borra o fundo atrás da barra de navegação, dos botões e dos painéis. Desligue para ter superfícies sólidas.</p>
     @if (glass.forcedFlat()) {
       <p class="gef-alert-warning" role="status" data-testid="glass-forced-notice">
         Seu aparelho pede menos transparência ou mais contraste, então o desfoque está desligado por enquanto.
