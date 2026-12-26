@@ -2272,6 +2272,8 @@ paths:
       description: |
         Valor deve ser > 0 e ≤ restante. Se o restante chegar a zero, todos os itens
         pendentes passam a pagos (FR-036). Acima do restante: `409 INVOICE_BALANCE_VIOLATION`. Cartão inativo ainda aceita pagamento.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -2280,11 +2282,18 @@ paths:
       responses:
         '201':
           description: Pagamento registrado; retorna a fatura atualizada
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Invoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Valor acima do restante (`INVOICE_BALANCE_VIOLATION`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
   /accounts/{accountId}/invoices/{month}/payments/settle:
@@ -2294,6 +2303,8 @@ paths:
     post:
       tags: [Invoices]
       summary: Paga a fatura pelo saldo restante total (FR-037)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -2306,11 +2317,19 @@ paths:
       responses:
         '201':
           description: Fatura quitada
+          headers:
+            Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Invoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Fatura já quitada (`CONFLICT`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   /invoice-payments/{paymentId}:
     parameters:
@@ -2890,7 +2909,7 @@ components:
       description: |
         UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
         excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-        excluir movimentações de metas). A query string (ex.:
+        excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
         `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
         mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
         o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com

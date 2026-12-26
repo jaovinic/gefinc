@@ -3460,7 +3460,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3700,7 +3700,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3773,7 +3773,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3863,7 +3863,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -3913,7 +3913,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4013,7 +4013,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4085,7 +4085,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4153,7 +4153,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4314,7 +4314,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4376,7 +4376,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4448,7 +4448,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4551,7 +4551,18 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
                 path: {
                     accountId: components["parameters"]["AccountId"];
                     /** @description Mês do vencimento da fatura */
@@ -4568,14 +4579,24 @@ export interface paths {
                 /** @description Pagamento registrado; retorna a fatura atualizada */
                 201: {
                     headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["Invoice"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
-                409: components["responses"]["Conflict"];
+                /** @description Valor acima do restante (`INVOICE_BALANCE_VIOLATION`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 422: components["responses"]["ValidationError"];
             };
         };
@@ -4602,7 +4623,18 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /**
+                     * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
+                     *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
+                     *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
+                     *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
+                     *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
+                     *     outro caminho ou corpo responde `422` (`IDEMPOTENCY_KEY_REUSED`); chave que não é UUID, `400`.
+                     */
+                    "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                };
                 path: {
                     accountId: components["parameters"]["AccountId"];
                     /** @description Mês do vencimento da fatura */
@@ -4622,14 +4654,25 @@ export interface paths {
                 /** @description Fatura quitada */
                 201: {
                     headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["Invoice"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 404: components["responses"]["NotFound"];
-                409: components["responses"]["Conflict"];
+                /** @description Fatura já quitada (`CONFLICT`) ou chave de idempotência em processamento (`IDEMPOTENCY_IN_PROGRESS`) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["ValidationError"];
             };
         };
         delete?: never;
@@ -4781,7 +4824,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4865,7 +4908,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -4912,7 +4955,7 @@ export interface paths {
                     /**
                      * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
                      *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-                     *     excluir movimentações de metas). A query string (ex.:
+                     *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
                      *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
                      *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
                      *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
@@ -7404,7 +7447,7 @@ export interface components {
         /**
          * @description UUID gerado pelo cliente (operações feitas offline no aplicativo: criar, pagar, desfazer, editar e
          *     excluir lançamentos, alterar valor e encerrar; criar, editar e excluir transferências; aportar, resgatar e
-         *     excluir movimentações de metas). A query string (ex.:
+         *     excluir movimentações de metas; pagar e quitar fatura de cartão). A query string (ex.:
          *     `confirm=true`) não conta na identidade. Repetir a mesma chave, com o
          *     mesmo caminho e corpo, devolve a resposta original com `Idempotent-Replayed: true` sem repetir
          *     o efeito. Chave em processamento responde `409` (`IDEMPOTENCY_IN_PROGRESS`); chave usada com
