@@ -52,7 +52,8 @@ IndexedDB `gefinc-cache`, objeto `entries`:
 | `size` | bytes, para o limite de 20 MB (descarta os mais antigos primeiro) |
 
 A chave AES é gerada na primeira gravação e guardada no armazenamento seguro; se for perdida, o
-cache é apagado e refeito (sem perda de dado do usuário).
+cache é apagado e refeito (sem perda de dado do usuário). A chave é única no aparelho: sair ou excluir
+a conta só a apaga quando não resta fila de operações legível de nenhum usuário.
 
 ### Operação pendente (`PendingOperation`)
 

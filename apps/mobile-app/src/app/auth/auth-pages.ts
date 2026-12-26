@@ -1,5 +1,5 @@
 import { Component, input } from '@angular/core';
-import { ForgotPassword, Login, Register, ResetPassword } from '@gefinc/ui-shared';
+import { ForgotPassword, Login, Register, ResetPassword, SessionCheck } from '@gefinc/ui-shared';
 
 /** Páginas que apenas envolvem as telas de acesso compartilhadas com o web em uma tela rolável. */
 @Component({
@@ -31,4 +31,14 @@ export class ForgotPasswordPage {}
 })
 export class ResetPasswordPage {
   readonly token = input<string>();
+}
+
+/** Aviso de sessão não verificada; repassa o `?retorno=` à tela compartilhada. */
+@Component({
+  selector: 'gef-session-check-page',
+  imports: [SessionCheck],
+  template: '<div class="gef-screen"><gef-session-check [retorno]="retorno()" /></div>',
+})
+export class SessionCheckPage {
+  readonly retorno = input<string | string[]>();
 }

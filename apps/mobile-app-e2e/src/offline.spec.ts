@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { apiGet, apiPost, categoryId, chooseAccount, chooseAction, chooseOption, fillDate, newUser, openMore, openTab, signIn, todayIso } from './support';
+import { APP_API, apiGet, apiPost, categoryId, chooseAccount, chooseAction, chooseOption, expireToken, fillDate, newUser, openMore, openTab, signIn, todayIso } from './support';
 
 const card = (page: Page, description: string) => page.getByTestId('transaction-card').filter({ hasText: description });
 const banner = (page: Page) => page.getByTestId('offline-banner');
@@ -220,5 +220,33 @@ test.describe('uso sem internet', () => {
     await (await openMore(page)).getByRole('button', { name: 'Sair' }).click();
     await page.getByRole('dialog', { name: 'Operações não enviadas' }).getByRole('button', { name: 'Sair e descartar' }).click();
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  });
+
+  test('outra pessoa entrar e sair no mesmo aparelho não inutiliza a fila de quem teve a sessão expirada', async ({ page, request }) => {
+    const ana = await seed(request);
+    const bia = await newUser(request);
+    await signIn(page, ana.email);
+    await openTab(page, 'Lançamentos');
+    await expect(card(page, 'Mercado')).toBeVisible();
+    await page.route('**/api/v1/transaction-groups', (route) => route.abort('connectionrefused'));
+    await newExpense(page, 'Padaria', '1200');
+    await expect(banner(page)).toContainText('1 operação pendente de envio');
+
+    await expireToken(page, 'recusada');
+    await page.reload(); // o app volta a ler da API, leva 401 e a renovação é recusada
+    await expect(page).toHaveURL(/\/login/);
+    await page.unroute(`${APP_API}/**`);
+
+    await signIn(page, bia.email);
+    await expect(banner(page)).toHaveCount(0);
+    await (await openMore(page)).getByRole('button', { name: 'Sair' }).click();
+    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+
+    expect(await countOf(request, ana, 'Padaria')).toBe(0);
+    await page.unroute('**/api/v1/transaction-groups');
+    await signIn(page, ana.email);
+    await expect.poll(() => countOf(request, ana, 'Padaria'), { timeout: 20_000 }).toBe(1);
+    await expect(banner(page)).toHaveCount(0);
+    expect(await countOf(request, bia, 'Padaria')).toBe(0);
   });
 });
